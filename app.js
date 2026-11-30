@@ -606,8 +606,8 @@ function drawChart(host, spec) {
         const f = spec.sky.cloudAt(new Date(t));
         if (f != null) c = mix(c, pal.cloud, clamp((alt + 6) / 14, 0, 1) * 0.7 * f);
       }
-      // v39: fog is milky by day and by night (the night tint is otherwise untouched by cloud)
-      if (spec.sky.fogAt && spec.sky.fogAt(new Date(t))) c = mix(c, pal.fog, FOG_TINT);
+      // v39: fog is milky by day and by night (the night tint is otherwise untouched by cloud), fading in and out
+      if (spec.sky.fogLevel) { const fl = spec.sky.fogLevel(new Date(t)); if (fl > 0) c = mix(c, pal.fog, FOG_TINT * fl); }
       grad.appendChild(svgEl('stop', { offset: ((t - t0) / (t1 - t0)).toFixed(4), 'stop-color': `rgb(${c[0]},${c[1]},${c[2]})` }));
     }
     defs.appendChild(grad);
@@ -1459,7 +1459,22 @@ const cloudAt = t => { const w = weatherAt(t); return w && w.cloud != null ? w.c
 // the visibility, not the icon: drizzle in fog (30 nov 2026, 08:00) is a rain icon in a milky sky
 const fogAt = t => { const w = weatherAt(t); return !!w && w.vis != null && w.vis < FOG_VIS; };
 const FOG_TINT = 0.55; // how far an hour of fog pulls the chart's sky towards --sky-fog
-const skyOf = () => ({ lat: state.loc.lat, lon: state.loc.lon, weatherAt, cloudAt, fogAt });
+/* How milky the sky of a chart is at t (0..1): the share of fog hours within FOG_FADE either side of t, eased. So the
+   tint fades in over two hours around the hour fog starts and out around the hour it lifts, instead of jumping at
+   the hour line, as fog does. Hours without data do not count (the edge of the forecast keeps its own tint). */
+const FOG_FADE = HOUR;
+function fogLevel(t) {
+  const a = t.getTime() - FOG_FADE, b = t.getTime() + FOG_FADE;
+  let s = 0, n = 0;
+  for (let h0 = Math.floor(a / HOUR) * HOUR; h0 < b; h0 += HOUR) {
+    const ov = Math.min(b, h0 + HOUR) - Math.max(a, h0), w = weatherAt(new Date(h0 + HOUR / 2));
+    if (!w || ov <= 0) continue;
+    n += ov; if (w.vis != null && w.vis < FOG_VIS) s += ov;
+  }
+  const x = n ? s / n : 0;
+  return x * x * (3 - 2 * x);
+}
+const skyOf = () => ({ lat: state.loc.lat, lon: state.loc.lon, weatherAt, cloudAt, fogLevel });
 
 /* ---- actuele metingen: KNMI-stations via de Buienradar-feed (10-minutenwaarden) ---- */
 const obsUrl = 'https://data.buienradar.nl/2.0/feed/json';
@@ -4188,6 +4203,10 @@ function runTests() {
       const d0 = state.forecast.days[0], d1 = state.forecast.days[1];
       eq(JSON.stringify(d0.fog), '["nacht","ochtend","avond"]', 'za 31 okt'); eq(JSON.stringify(d1.fog), '["nacht"]', 'zo 1 nov: tot 7 uur, de ochtend heeft maar één mistuur');
       eq(fogAt(new Date(2026, 9, 31, 22, 10)), true); eq(weatherAt(new Date(2026, 9, 31, 22, 10)).vis, 300); eq(fogAt(new Date(2026, 9, 31, 20, 30)), false); eq(fogAt(new Date(2026, 9, 31, 8, 30)), true, 'vandaag voor nu: wat het model verwachtte');
+      const fl = (hr, mi = 0) => fogLevel(new Date(2026, 9, 31, hr, mi));
+      eq(fl(19, 59), 0, 'ruim een uur voor de mist: geen tint'); eq(fl(21), 0.5, 'op het uur dat de mist begint: half');
+      near(fl(20, 30), 0.15625, 1e-9, 'een half uur ervoor: zacht ingezet'); eq(fl(22), 1, 'een uur in de mist: helemaal');
+      ok(fl(20, 45) < fl(21, 15) && fl(21, 15) < fl(21, 45), 'loopt geleidelijk op');
       eq(fogAhead(state.forecast.models.harmonie, NOW).getHours(), 21, 'eerste mistuur vooruit');
       ok(weatherLine(NOW).includes('en droog, vanavond mist.'), weatherLine(NOW));
       ok(weatherLine(NOW).includes('Vannacht mist, morgen'), 'morgen: ' + weatherLine(NOW));
