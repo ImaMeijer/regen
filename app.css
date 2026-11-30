@@ -27,8 +27,7 @@
   --sky-dawn: #fce9d0;   /* golden hour */
   --sky-night: #ebedf5;  /* cool night */
   --sun: #f0a020;
-  --sky-cloud: #d9dbe0;  /* grey the daylight pulls towards under cloud */
-  --sky-fog: #eceef1;    /* milky white of an hour of fog (v39), by day and by night */
+  --sky-cloud: #d9dbe0;  /* grey the daylight of the header pulls towards under cloud (charts: sun only, v39) */
   --cloud-lo: #c6c8ce;   /* clear */
   --cloud-mid: #8e9097;
   --cloud-hi: #4a4b51;   /* overcast */
@@ -86,7 +85,6 @@
     --sky-night: #131318;
     --sun: #f5b342;
     --sky-cloud: #232326;
-    --sky-fog: #3b3d42;
     --cloud-lo: #4a4a50;
     --cloud-mid: #8a8a90;
     --cloud-hi: #d2d2d6;
@@ -122,7 +120,6 @@
   --sky-night: #131318;
   --sun: #f5b342;
   --sky-cloud: #232326;
-  --sky-fog: #3b3d42;
   --cloud-lo: #4a4a50;
   --cloud-mid: #8a8a90;
   --cloud-hi: #d2d2d6;
@@ -654,7 +651,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   --warn-bg: rgba(60, 44, 10, 0.55); --warn-fg: #ffd98a;
   --bg: rgba(0, 8, 24, 0.28); /* wells inside a card: fields, the segmented control */
   --sky-day: #55627c; --sky-dawn: #7a5f58; --sky-night: #0c1222; --sky-cloud: #4a505c; /* the plot of a chart, see-through below */
-  --sky-fog: #a3abb7; /* v39: milky over day and night alike */
+  --sky-day-chart: #b8a272; /* v39: daytime in a chart, a soft gold (half see-through, rect.sky); the header keeps --sky-day */
   --s2: #ff8a55; --s3: #3fd69c;
 }
 .screen.sky .top { text-shadow: 0 1px 10px rgba(0, 0, 20, 0.28); }

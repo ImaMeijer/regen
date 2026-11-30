@@ -230,12 +230,20 @@ function skyColor(alt, pal) {
   if (alt >= SUN_ASTRO) return mix(dawn, night, 0.9 + 0.1 * ((-alt - 12) / 6));
   return night;
 }
+/* v39: the sky of a chart shows the sun only (day, twilight, night); its daytime is a soft gold (--sky-day-chart,
+   else --sky-day) so that it stands out a little without the chart losing its contrast. The weather is in the icons
+   above the plot. Until v38 cloud greyed the daylight, and a draft of v39 made fog hours milky; with both the plot
+   got hard to read. */
 const tokenStyle = () => getComputedStyle($('screen') || document.documentElement); // the pages have tokens of their own (glass over the sky)
 function skyPalette() {
   const cs = tokenStyle();
   const get = (n, fb) => hexToRgb(cs.getPropertyValue(n) || fb);
-  return { day: get('--sky-day', '#fffaeb'), dawn: get('--sky-dawn', '#fde8cf'), night: get('--sky-night', '#e4e7f1'), cloud: get('--sky-cloud', '#d8dae0'),
-    fog: get('--sky-fog', '#e9ebee') };
+  return { day: get('--sky-day', '#fffaeb'), dawn: get('--sky-dawn', '#fde8cf'), night: get('--sky-night', '#e4e7f1'), cloud: get('--sky-cloud', '#d8dae0') };
+}
+/* the palette of a chart's sky: the same, with the soft gold of daytime where the theme has one */
+function chartSkyPalette() {
+  const pal = skyPalette(), v = tokenStyle().getPropertyValue('--sky-day-chart');
+  return v && v.trim() ? { ...pal, day: hexToRgb(v) } : pal;
 }
 /* Grey for cloud cover: light grey when clear, dark grey when overcast (inverted in dark mode via tokens). */
 function cloudGrey(pct) {
@@ -589,25 +597,17 @@ function drawChart(host, spec) {
 
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': spec.aria || '' });
 
-  // sky: day/twilight/night tint from the sun's altitude at this location
+  // sky: day/twilight/night tint from the sun's altitude at this location, nothing else (v39)
   let sunEvents = [];
   if (spec.sky) {
     const { lat, lon } = spec.sky;
-    const pal = skyPalette();
+    const pal = chartSkyPalette();
     const gid = 'sky' + Math.random().toString(36).slice(2, 8);
     const defs = svgEl('defs');
     const grad = svgEl('linearGradient', { id: gid, x1: 0, x2: 1, y1: 0, y2: 0 });
     const stepMs = (t1 - t0) <= 6 * HOUR ? 5 * 60e3 : 10 * 60e3;
     for (let t = t0; t <= t1; t += stepMs) {
-      const alt = sunAltitude(new Date(t), lat, lon);
-      let c = skyColor(alt, pal);
-      // clouds grey the daylight: full overcast pulls the day tint 70 % towards neutral grey; night is untouched
-      if (spec.sky.cloudAt) {
-        const f = spec.sky.cloudAt(new Date(t));
-        if (f != null) c = mix(c, pal.cloud, clamp((alt + 6) / 14, 0, 1) * 0.7 * f);
-      }
-      // v39: fog is milky by day and by night (the night tint is otherwise untouched by cloud), fading in and out
-      if (spec.sky.fogLevel) { const fl = spec.sky.fogLevel(new Date(t)); if (fl > 0) c = mix(c, pal.fog, FOG_TINT * fl); }
+      const c = skyColor(sunAltitude(new Date(t), lat, lon), pal);
       grad.appendChild(svgEl('stop', { offset: ((t - t0) / (t1 - t0)).toFixed(4), 'stop-color': `rgb(${c[0]},${c[1]},${c[2]})` }));
     }
     defs.appendChild(grad);
@@ -1453,28 +1453,11 @@ function weatherAt(t) {
   const iv = H.interval.find(p => ms >= p.t.getTime() && ms < p.tEnd.getTime());
   const r = (iv && H.instant.find(p => p.t.getTime() === iv.t.getTime())) || best;
   const kind = hourKind(iv, r);
-  return { cloud: tintCover(kind, r.cloud_cover), rain: iv ? iv.precipitation : null, kind, vis: r.visibility };
+  return { cloud: tintCover(kind, r.cloud_cover), rain: iv ? iv.precipitation : null, kind };
 }
 const cloudAt = t => { const w = weatherAt(t); return w && w.cloud != null ? w.cloud / 100 : null; };
-// the visibility, not the icon: drizzle in fog (30 nov 2026, 08:00) is a rain icon in a milky sky
-const fogAt = t => { const w = weatherAt(t); return !!w && w.vis != null && w.vis < FOG_VIS; };
-const FOG_TINT = 0.55; // how far an hour of fog pulls the chart's sky towards --sky-fog
-/* How milky the sky of a chart is at t (0..1): the share of fog hours within FOG_FADE either side of t, eased. So the
-   tint fades in over two hours around the hour fog starts and out around the hour it lifts, instead of jumping at
-   the hour line, as fog does. Hours without data do not count (the edge of the forecast keeps its own tint). */
-const FOG_FADE = HOUR;
-function fogLevel(t) {
-  const a = t.getTime() - FOG_FADE, b = t.getTime() + FOG_FADE;
-  let s = 0, n = 0;
-  for (let h0 = Math.floor(a / HOUR) * HOUR; h0 < b; h0 += HOUR) {
-    const ov = Math.min(b, h0 + HOUR) - Math.max(a, h0), w = weatherAt(new Date(h0 + HOUR / 2));
-    if (!w || ov <= 0) continue;
-    n += ov; if (w.vis != null && w.vis < FOG_VIS) s += ov;
-  }
-  const x = n ? s / n : 0;
-  return x * x * (3 - 2 * x);
-}
-const skyOf = () => ({ lat: state.loc.lat, lon: state.loc.lon, weatherAt, cloudAt, fogLevel });
+// the charts' sky follows the sun only (v39); weatherAt dresses the sunrise and sunset glyphs
+const skyOf = () => ({ lat: state.loc.lat, lon: state.loc.lon, weatherAt });
 
 /* ---- actuele metingen: KNMI-stations via de Buienradar-feed (10-minutenwaarden) ---- */
 const obsUrl = 'https://data.buienradar.nl/2.0/feed/json';
@@ -1974,14 +1957,13 @@ function renderDayPage(c) {
 }
 /* Per uur for an ECMWF day, as the KNMI plume shows it: temperature as the median with a band holding 90 % of
    the members, rain per hour the same (the median drawn as a line, as the plume does), per hour the median icon,
-   and the little trees with the wind of the middle run. The sky greys with the median sky cover. */
+   and the little trees with the wind of the middle run. The sky follows the sun only, as on every chart (v39). */
 function renderEnsDay(c, d) {
   dayHero(c, d);
   const a = d.day, b = new Date(a); b.setDate(b.getDate() + 1);
   const hrs = ensDayHours(a), blocks = hrs.filter(p => p.t < b);
   const mid = p => new Date(p.t.getTime() + HOUR / 2);
-  const cloudAt = t => { const p = blocks.find(q => t >= q.t && t < q.tEnd); return p ? p.cover / 100 : null; };
-  const sky = { lat: state.loc.lat, lon: state.loc.lon, cloudAt,
+  const sky = { lat: state.loc.lat, lon: state.loc.lon,
     weatherAt: t => { const p = blocks.find(q => t >= q.t && t < q.tEnd); return p ? { cloud: p.cover, rain: p.pMed } : null; } };
   const icons = blocks.map(p => ({ t: mid(p), kind: p.kind, night: sunAltitude(mid(p), state.loc.lat, state.loc.lon) < SUN_RISESET, hour: p.t }));
   const trees = blocks.map(p => ({ t: mid(p), kmh: p.kmh, dir: p.dir, rain: p.pMed }));
@@ -2637,7 +2619,7 @@ function renderInfo(c) {
   const SEE = [
     'De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>, dat temperatuur en weerbeeld per uur naast elkaar zet. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn wat het model verwachtte, geen metingen); voor de dagen na morgen komt die uit het ECMWF-ensemble: de lijn is de middelste van de 51 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de boompjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>. Alles begint op Overzicht; er is geen tabbalk.',
     'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan staat de tegel na een ogenblik weer op de dag of op nu.',
-    'De achtergrond van elke grafiek volgt de zon: warm bij daglicht, grijzer naarmate er meer bewolking is, donker in de nacht, met schemer ertussen, en melkwit in de uren met mist, ook \'s nachts. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
+    'De achtergrond van elke grafiek volgt alleen de zon: licht met een zachte gele gloed overdag, donker in de nacht, met schemer ertussen. Het weer (bewolking, mist, regen) staat in de icoontjes erboven. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
     'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen. Het weerbeeld van nu in de tegel komt uit de metingen.',
     'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als ICON-D2 vooruit rekent (tot 48 uur): het icoontje met dezelfde regels als de uurrij op Per uur en de temperatuur van ICON-D2. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
     'Het <b>weerbeeld van een dag</b> in Overzicht kijkt alleen naar de uren dat het licht is. Elk licht uur krijgt zijn eigen icoontje, met dezelfde regels als de uurrij op Per uur. Regent het in minstens de helft van die uren, dan is de dag regen. Anders telt de app op hoe bewolkt de dag was: een zonnig uur telt voor 0%, half bewolkt en dunne bewolking voor 50%, bewolkt en regen voor 100%. Is het gemiddelde lager dan 25%, dan is de dag zonnig; vanaf 65% bewolkt; daartussen half bewolkt. Half bewolkt moet wel echt zijn voorgekomen (minstens twee uur half bewolkt of dunne bewolking); anders wint de zon onder 50% en de bewolking daarboven. Hing er in minstens de helft van de lichte uren een sluier, dan is zo\'n dag daartussen dunne bewolking. Een bewolkte dag wordt alleen dunne bewolking als er minstens twee keer zoveel uren met een sluier waren als uren met een dik wolkendek of regen. Een strak blauwe dag die in de laatste twee lichte uren dichttrekt, blijft zo een zonnige dag. Een uur <b>mist</b> telt als bewolkt; de dag noemt de mist apart (in de tegel van de dag en in de zin bovenaan Overzicht) als die in de nacht, ochtend, middag of avond minstens twee uur aanhoudt, ook \'s nachts, want dan ontstaat mist meestal. Dat kan alleen voor de dagen van HARMONIE: het ECMWF-ensemble heeft geen zicht. Laagste en hoogste temperatuur gaan over de hele dag. Het getal met de druppel onder het icoontje is de kans op een natte dag: het deel van de ensembleberekeningen met minstens 0,5 mm in de lichte uren van die dag, getoond vanaf 10%; regen in de nacht telt niet mee, net als bij het icoontje. De balk loopt van laagste naar hoogste temperatuur op de schaal van alle dagen samen; de stip is de temperatuur van nu.',
@@ -4178,6 +4160,21 @@ function runTests() {
     ok(fog.slice(2, 18).every(Boolean), 'ook 05:00 (2,3 km in het model) blijft mist');
     eq(medianAt([null, 500, null], 1), 500); eq(medianAt([5000, 300], 0), 5000, 'rand: de eigen waarde'); eq(medianAt([1, null], 1), null);
   });
+  test('grafieklucht v39: alleen de zon, overdag zacht goud; mist en bewolking kleuren hem niet', () => {
+    const pal = chartSkyPalette(), [r, g, b] = pal.day;
+    ok(r > b + 60 && g > b + 40, 'daglucht van de grafiek is warm geel, kreeg ' + pal.day);
+    eq(pal.night.join(), skyPalette().night.join(), 'de nacht blijft zoals hij was');
+    const host = h('div'); host.style.width = '360px'; document.body.appendChild(host);
+    try {
+      const t0 = new Date(2026, 10, 30, 0, 0), pts = Array.from({ length: 24 }, (_, i) => ({ t: new Date(t0.getTime() + i * HOUR), tEnd: new Date(t0.getTime() + (i + 1) * HOUR), v: 0 }));
+      const mist = { lat: 52.37, lon: 4.9, weatherAt: () => ({ kind: 'fog', cloud: 100, rain: 0 }) };
+      drawChart(host, { sky: mist, tMin: t0, tMax: new Date(t0.getTime() + 24 * HOUR), ticks: 'days', unit: 'mm', series: [{ kind: 'bar', name: 'x', color: 'red', points: pts }], fmt: fmtMm, tipTime: () => '', yOpts: { zero: true } });
+      const sky = host.querySelector('linearGradient');
+      const at = hr => [...sky.querySelectorAll('stop')].find(s => Math.abs(+s.getAttribute('offset') - hr / 24) < 1e-3).getAttribute('stop-color');
+      eq(at(12), `rgb(${pal.day.join(',')})`, 'middag in de mist: gewoon de daglucht');
+      eq(at(2), `rgb(${pal.night.join(',')})`, 'nacht in de mist: gewoon de nacht');
+    } finally { host.remove(); }
+  });
   test('mist v39: woorden, zicht en icoontje', () => {
     eq(fmtVis(380), '400 m'); eq(fmtVis(20), '50 m'); eq(fmtVis(980), '950 m', 'onder 1 km nooit "1000 m"'); eq(fmtVis(1840), '1,8 km'); eq(fmtVis(24000), '24 km');
     eq(kindWord('fog', false, 150), 'dichte mist', 'onder 200 m gemeten'); eq(kindWord('fog', false, 400), 'mist'); eq(kindWord('fog', true, null), 'mist', 'model: nooit dichte mist');
@@ -4202,11 +4199,8 @@ function runTests() {
       state.forecast = withDays(json, NOW, 52.37, 4.9); state.obs = null; state.ens = null; state.ecmwf = null; state.nowcast = null;
       const d0 = state.forecast.days[0], d1 = state.forecast.days[1];
       eq(JSON.stringify(d0.fog), '["nacht","ochtend","avond"]', 'za 31 okt'); eq(JSON.stringify(d1.fog), '["nacht"]', 'zo 1 nov: tot 7 uur, de ochtend heeft maar één mistuur');
-      eq(fogAt(new Date(2026, 9, 31, 22, 10)), true); eq(weatherAt(new Date(2026, 9, 31, 22, 10)).vis, 300); eq(fogAt(new Date(2026, 9, 31, 20, 30)), false); eq(fogAt(new Date(2026, 9, 31, 8, 30)), true, 'vandaag voor nu: wat het model verwachtte');
-      const fl = (hr, mi = 0) => fogLevel(new Date(2026, 9, 31, hr, mi));
-      eq(fl(19, 59), 0, 'ruim een uur voor de mist: geen tint'); eq(fl(21), 0.5, 'op het uur dat de mist begint: half');
-      near(fl(20, 30), 0.15625, 1e-9, 'een half uur ervoor: zacht ingezet'); eq(fl(22), 1, 'een uur in de mist: helemaal');
-      ok(fl(20, 45) < fl(21, 15) && fl(21, 15) < fl(21, 45), 'loopt geleidelijk op');
+      const kindAt = (hr, mi = 0) => weatherAt(new Date(2026, 9, 31, hr, mi)).kind;
+      eq(kindAt(22, 10), 'fog'); eq(kindAt(20, 30), 'partly'); eq(kindAt(8, 30), 'fog', 'vandaag voor nu: wat het model verwachtte');
       eq(fogAhead(state.forecast.models.harmonie, NOW).getHours(), 21, 'eerste mistuur vooruit');
       ok(weatherLine(NOW).includes('en droog, vanavond mist.'), weatherLine(NOW));
       ok(weatherLine(NOW).includes('Vannacht mist, morgen'), 'morgen: ' + weatherLine(NOW));
