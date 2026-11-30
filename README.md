@@ -1,16 +1,23 @@
 # Regen · prototype
 
-Smartphone-prototype van een buienapp op basis van fijnmazige weermodellen. Drie bestanden, geen build-stap:
+Smartphone-prototype van een buienapp op basis van fijnmazige weermodellen. Geen build-stap:
 
-- `index.html` – schermopbouw, tabbar, locatiepaneel
+- `index.html` – schermopbouw, locatiepaneel
 - `app.css` – ontwerp (licht en donker, telefoonkader op desktop)
-- `app.js` – datalaag, grafiekmotor, vier tabs, zelftests
+- `app.js` – datalaag, grafiekmotor, pagina's
+- `tests.js` – zelftests, alleen geladen met `?test=1`
+- `sw.js`, `manifest.json`, `icon.svg` – app-schil voor het beginscherm
+- `.github/` – zelftests en publiceren via GitHub Actions
 
 ## Starten
 
 Open `index.html` via een lokale webserver (bijvoorbeeld `..\buienalarm\serve.ps1 -Root .. -Port 8765` en dan `http://localhost:8765/regenapp/`). Rechtstreeks openen als bestand werkt in Chrome ook, omdat beide API's externe aanroepen toestaan.
 
-Zelftests: `index.html?test=1` toont een paneel met alle zelftests (56 bij versie 14). Donker thema forceren: `?theme=dark`.
+Zelftests: `index.html?test=1` laadt `tests.js` en toont een paneel met alle zelftests (92 bij versie 40). GitHub Actions draait ze bij elke push in headless Chrome, zonder netwerk naar buiten (`.github/scripts/zelftest.sh`). Donker thema forceren: `?theme=dark`.
+
+## Publiceren
+
+Push naar `main`. GitHub Actions (`.github/workflows/publiceren.yml`) draait eerst de zelftests; pas als die allemaal slagen, gaat de site naar GitHub Pages. De cachenaam in `sw.js` krijgt daarbij de commitcode erbij (`regen-v40-abc1234`), zodat telefoons de nieuwe versie altijd ophalen. Het versienummer in `CACHE` ophogen blijft de manier om een versie een nummer te geven: de eerste keer dat een nieuw nummer live gaat, krijgt die commit de tag `vNN`. Op andere branches draaien alleen de tests.
 
 ## Databronnen
 
@@ -18,10 +25,9 @@ Zelftests: `index.html?test=1` toont een paneel met alle zelftests (56 bij versi
 |---|---|---|---|
 | Nowcast neerslag | Buienradar raintext (radar) | 5 min | 2 uur |
 | Hoofdmodel | KNMI UWC-West HARMONIE-AROME Cy43, NL-domein | 2 km, per uur | ±58 uur |
-| Vergelijking | DWD ICON-D2 | 2,2 km, per uur | ±48 uur |
-| Vergelijking | Météo-France AROME France HD | 1,5 km, per uur | ±48 uur |
+| Temperatuur | DWD ICON-D2 | 2,2 km, per uur | ±48 uur |
 
-Modellen komen via Open-Meteo in één aanroep (`models=knmi_harmonie_arome_netherlands,icon_d2,meteofrance_arome_france_hd`). Open-Meteo is gratis voor niet-commercieel gebruik; de data zelf is CC BY 4.0.
+Modellen komen via Open-Meteo in één aanroep (`models=knmi_harmonie_arome_netherlands,icon_d2`). Open-Meteo is gratis voor niet-commercieel gebruik; de data zelf is CC BY 4.0.
 
 ## Wetenschappelijke keuzes
 
@@ -30,10 +36,7 @@ Modellen komen via Open-Meteo in één aanroep (`models=knmi_harmonie_arome_neth
 - **Raintext-formule:** mm/u = 10^((waarde − 109) / 32); 0 betekent droog.
 - **Geen kansen.** Alle drie de modellen zijn deterministisch. Een kans vereist een ensemble.
 - **Toepasbaarheid per locatie:** een model telt mee als het vanaf nu minstens 12 uur met waarden levert. Buiten zijn domein geeft Open-Meteo `null`.
-- **Afwijking tussen modellen (regen-tab):** vergeleken over maximaal 48 uur.
-  - *Hoeveelheid:* som verschilt ≥ 1 mm én verhouding ≥ 1,5.
-  - *Timing:* ≥ 0,5 mm in een uur waar het andere model in dat uur en beide buururen < 0,1 mm geeft. Een bui die één uur verschoven is, geeft dus geen melding.
-- **AROME levert geen totale bewolking.** Die wordt afgeleid uit laag/midden/hoog met random overlap: 1 − (1−L)(1−M)(1−H), en zo gemarkeerd in de legenda.
+- **Totale bewolking ontbreekt soms.** Dan wordt ze afgeleid uit laag/midden/hoog met random overlap: 1 − (1−L)(1−M)(1−H), en zo gemarkeerd.
 - **Windrichting** is meteorologisch (waar de wind vandaan komt); de pijlen in de grafiek wijzen waar de wind heen waait. Beaufort volgt uit de uursnelheid in km/u.
 - **Tijdzone:** Buienradar levert Nederlandse tijd zonder zone-aanduiding; de browser wordt in Nederlandse tijd verondersteld.
 
@@ -64,7 +67,7 @@ De 2,5-daagse grafieken delen één horizon-instelling: "nu t/m x uur vooruit". 
 
 ## Installeren op je telefoon
 
-De app is statisch: zet de map `regenapp/` op een HTTPS-host (GitHub Pages, Cloudflare Pages, Netlify) en open de link in Safari of Chrome. Kies "Zet op beginscherm". `manifest.json` zorgt voor naam, icoon (`icon.svg`) en schermvullende weergave; `sw.js` cachet de app-schil en het laatste API-antwoord, zodat de app zonder netwerk opent met de laatst opgehaalde data. De service worker registreert alleen op HTTPS. iOS gebruikt geen SVG als beginschermicoon en valt terug op een schermafbeelding; voor een strak icoon op iPhone is een 180×180 PNG als `apple-touch-icon` nodig. Bij een nieuwe versie: verhoog `CACHE` in `sw.js`.
+De app is statisch: zet de map `regenapp/` op een HTTPS-host (GitHub Pages, Cloudflare Pages, Netlify) en open de link in Safari of Chrome. Kies "Zet op beginscherm". `manifest.json` zorgt voor naam, icoon (`icon.svg`) en schermvullende weergave; `sw.js` cachet de app-schil en het laatste API-antwoord, zodat de app zonder netwerk opent met de laatst opgehaalde data. De service worker registreert alleen op HTTPS. iOS gebruikt geen SVG als beginschermicoon en valt terug op een schermafbeelding; voor een strak icoon op iPhone is een 180×180 PNG als `apple-touch-icon` nodig. Een nieuwe versie gaat live via GitHub Actions; zie Publiceren.
 
 Open-Meteo is gratis voor niet-commercieel gebruik tot 10.000 aanroepen per dag; een paar gebruikers die elke 5 minuten verversen blijven daar ruim onder.
 
@@ -624,3 +627,15 @@ HARMONIE zag de mist een dag vooraf al, met het begin een uur te vroeg en het op
 - **Eén mistnacht.** De grens van 1 km in het model, het middelste zicht over drie uur en de twee uur per dagdeel zijn op 29–30 november gezet. Het model trok de mist toen drie uur te laat op; of dat vaker zo is, moet een check per dag naast Schiphol uitwijzen (voorstel: `verificatie/mist.md`, zoals de iconen-check).
 - **Mist boven een heldere hemel** (stralingsmist) is nog niet voorgekomen; die geeft overdag in de stations veel zon en in het model misschien weinig bewolking.
 - **Een station binnen 30 km** kan in de mist staan terwijl het hier helder is, of andersom.
+
+## Versie 40: het huis op orde (stap 1 van het stappenplan naar de backend)
+
+Op verzoek van Ima (30 november 2026), als eerste stap richting backend en app-winkel (audit F15, F16, F17).
+
+- **Vaste map.** De code staat in `C:\Users\ImaMeijer\Code\regen` in plaats van in `AppData\Local\Temp\regen-site`, die Windows mocht opruimen. De drie geplande taken (iconen, aanlooptijd, mist) schrijven hun logboek nu daar.
+- **Tags.** Elke versie heeft een tag: `v1` tot en met `v39` achteraf (de laatste commit met "cache vNN" op `main`; versie 28 heeft nooit op `main` gestaan), daarna automatisch.
+- **LICENSE:** alle rechten voorbehouden. De code is openbaar in te zien, niet om te hergebruiken; de web-app mag iedereen gebruiken.
+- **Zelftests in een eigen bestand.** `tests.js` (ruim 1100 regels) wordt alleen geladen met `?test=1`; `app.js` krijgt een kleine lader die de interne functies meegeeft. `app.js` gaat van 330 naar 233 kB.
+- **Tests als poort.** GitHub Actions draait de zelftests bij elke push in headless Chrome, zonder netwerk naar buiten en in Nederlandse tijd; `main` gaat pas live als ze allemaal slagen. GitHub Pages publiceert sindsdien via Actions in plaats van rechtstreeks vanaf de branch. De cachenaam krijgt bij het publiceren de commitcode erbij.
+- **Dode code weg:** `compareRain` met `COMPARE_HOURS` en zijn zeven tests, `ensembleCard`, `horizonFoot`, `ensFoot`, `state.rainModel` en AROME in `MODELS` (werd sinds versie 13 niet meer opgevraagd). ICON-D2 blijft: de temperatuur komt daarvandaan. De test van afgeleide bewolking gebruikt nu ICON-D2 zonder `cloud_cover`.
+- Cache v40. Zelftests: 92 (min de zeven van `compareRain`; drie AROME-tests herschreven naar ICON-D2).

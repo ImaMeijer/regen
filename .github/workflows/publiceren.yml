@@ -1,0 +1,67 @@
+# Bij elke push: zelftests in headless Chrome. Op main gaat de site daarna pas live als alles slaagt.
+# De cachenaam in sw.js krijgt bij het publiceren de commitcode erbij (regen-v40-abc1234), zodat telefoons
+# de nieuwe versie altijd ophalen, ook als CACHE niet is opgehoogd. Een nieuw versienummer krijgt een tag.
+name: Zelftests en publiceren
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publiceren-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  zelftests:
+    name: Zelftests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zelftests in headless Chrome (zonder netwerk naar buiten)
+        run: bash .github/scripts/zelftest.sh
+
+  publiceren:
+    name: Publiceren
+    needs: zelftests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # tag per versie
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # bestaande tags meenemen
+      - name: Site samenstellen
+        run: |
+          mkdir _site
+          cp index.html app.css app.js tests.js manifest.json icon.svg sw.js README.md LICENSE _site/
+          versie=$(sed -n "s/^const CACHE = 'regen-v\([0-9]*\)';.*/\1/p" sw.js)
+          if [ -z "$versie" ]; then echo "::error file=sw.js::const CACHE = 'regen-vNN'; niet gevonden"; exit 1; fi
+          sed -i "s/^const CACHE = 'regen-v$versie';/const CACHE = 'regen-v$versie-${GITHUB_SHA::7}';/" _site/sw.js
+          grep -q "regen-v$versie-${GITHUB_SHA::7}" _site/sw.js
+          echo "VERSIE=$versie" >> "$GITHUB_ENV"
+          echo "Versie $versie, cache regen-v$versie-${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Tag voor een nieuw versienummer
+        run: |
+          if git rev-parse -q --verify "refs/tags/v$VERSIE" >/dev/null; then
+            echo "v$VERSIE bestaat al"
+          else
+            git tag "v$VERSIE" "$GITHUB_SHA"
+            git push origin "v$VERSIE"
+            echo "Tag v$VERSIE gezet" >> "$GITHUB_STEP_SUMMARY"
+          fi
