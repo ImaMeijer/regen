@@ -573,3 +573,14 @@ Nagerekend met de HARMONIE-uren van 2 t/m 19 november en de formules van de app.
 
 - Info legt de sluierregel uit bij "weerbeeld" en "weerbeeld van een dag".
 - Cache v37. Zelftests: 93 (de icoontest en de dagtest uitgebreid met de uren en dagen van de check).
+
+## Versie 38: het icoontje van nu regent alleen als de radar regent
+
+Het icoontje van nu (tegel, eerste cel van de uurstrook, Per uur) gaf soms regen terwijl de radar droog was, bijvoorbeeld op 29 november om 16:42 na een bui rond 16:00. De regen van eerder in het uur telde al niet meer mee (de radar telt voor het lopende uur alleen vanaf nu). De oorzaak was de omschrijving van het dichtstbijzijnde meetstation: stond daar "regen" of "bui" in, dan won die van de radar. Zo'n meting mag tot een uur oud zijn, het station kan kilometers verderop staan, en de omschrijving gaat soms over de afgelopen periode.
+
+- **De radar beslist over regen** zodra die een blokje van 5 minuten voor dit moment heeft (`radarNow`): regen bij 0,1 mm/u of meer, anders droog. Dat is dezelfde regel als "Nu regen" in de regenbalk, dus icoontje en balk zeggen altijd hetzelfde. Het icoontje verandert binnen het uur mee, want de app haalt elke 5 minuten nieuwe radar op.
+- **Regen later in het uur maakt het nu niet meer nat.** Voorheen gaf regen die de radar om 16:55 verwachtte om 16:42 al een regenicoontje.
+- **Droog volgens de radar** houdt de bewolking uit de stations (zon rondom of omschrijving zonder regen); valt er niets anders te zeggen, dan bewolkt.
+- **Zonder radar** (ophalen mislukt, verouderd) blijft het zoals het was: de omschrijving van het station of het lopende uur.
+- Het tafereel achter Overzicht en de zin bovenaan volgen dezelfde `nowKind`. Info zegt bij "weerbeeld van nu" dat de radar over regen beslist.
+- Cache v38. Zelftests: één test erbij (zes gevallen, waaronder 29 november 16:42).

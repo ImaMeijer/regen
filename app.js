@@ -2172,14 +2172,24 @@ function hourIcons(H) {
   });
 }
 /* Weather of this moment for the tile: what the stations around measure, the model only without a reading.
-   Rain comes from the station's wording or the current hour, which already holds the radar. */
+   Rain (v38): when the radar has a slot for this moment it alone decides, the same way the rain bar says
+   "Nu regen" (nextRain), so the icon turns dry within the hour as soon as the radar does. Before, the
+   station's wording (up to an hour old, kilometres away, sometimes about the past) or rain later in the
+   current hour could keep a rain icon under a dry radar. Without radar: the station's wording or the hour. */
+function radarNow(now) {
+  const nc = state.nowcast, ms = now.getTime();
+  const slot = nc && nc.find(p => p.t.getTime() <= ms && ms < p.t.getTime() + MIN5);
+  return slot ? slot.v >= 0.1 : null; // null: no radar for this moment
+}
 function nowKind(now) {
-  const w = weatherAt(now), o = state.obs;
-  if (!o) return w ? w.kind : 'clear';
+  const w = weatherAt(now), o = state.obs, rn = radarNow(now);
+  const dry = k => (k === 'rain' ? 'cloud' : k); // radar dry: the sky of the hour without its rain
+  if (!o) return rn === true ? 'rain' : !w ? 'clear' : rn === false ? dry(w.kind) : w.kind;
   const dk = descKind(o.desc);
-  if (dk === 'rain' || (w && w.rain != null && w.rain >= 0.1)) return 'rain';
+  if (rn === true) return 'rain';
+  if (rn == null && (dk === 'rain' || (w && w.rain != null && w.rain >= 0.1))) return 'rain';
   if (o.sky != null) return sunWeatherKind({ cloud: o.sky, rain: null });
-  return dk || (w ? w.kind : 'clear');
+  return dk && dk !== 'rain' ? dk : w ? dry(w.kind) : 'cloud';
 }
 /* How sure a day is, in one word (UX-audit C4), from the band (8 of the 10 members) around its highest
    temperature: narrower than 2° zeker, 2 to 4° vrij zeker, 4° or more onzeker. ECMWF days from the members'
@@ -2514,7 +2524,7 @@ function renderInfo(c) {
   ];
   const SRC = [
     '<b>Nu-waarden</b> (temperatuur, wind) zijn echte metingen van het dichtstbijzijnde KNMI-weerstation, elke 10 minuten bijgewerkt, via de feed van Buienradar. De tegel noemt het station en de afstand.',
-    'Het <b>weerbeeld van nu</b> in de tegel komt ook uit metingen: overdag uit hoeveel zon de KNMI-stations binnen 40 km de afgelopen 10 minuten kregen, vergeleken met een heldere hemel, waarbij dichterbij zwaarder telt. Eén wolkje boven één station maakt het dan nog niet bewolkt. Bij lage zon en \'s nachts telt de omschrijving van het dichtstbijzijnde station, en zonder meting het model.',
+    'Het <b>weerbeeld van nu</b> in de tegel komt ook uit metingen: overdag uit hoeveel zon de KNMI-stations binnen 40 km de afgelopen 10 minuten kregen, vergeleken met een heldere hemel, waarbij dichterbij zwaarder telt. Eén wolkje boven één station maakt het dan nog niet bewolkt. Bij lage zon en \'s nachts telt de omschrijving van het dichtstbijzijnde station, en zonder meting het model. Over <b>regen</b> beslist de radar van dit moment, net als de regenbalk ("Nu regen"): houdt de bui op, dan verdwijnt de regen uit het icoontje binnen het uur. Alleen zonder radar telt de omschrijving van het station of het lopende uur.',
     '<b>Radar</b> voor de komende 2 uur: Buienradar-nowcast, een verplaatsing van het actuele radarbeeld.',
     '<b>Verwachting per uur</b> (neerslag, wind, bewolking): het KNMI-weermodel HARMONIE-AROME, dat elk uur opnieuw rekent op een raster van 2 bij 2 km. In een eigen verificatie tegen KNMI-metingen bleek dit model voor regen op 1 tot 2 dagen vooruit het beste van de fijnmazige modellen.',
     '<b>Temperatuur</b>: het model ICON-D2 van de Duitse weerdienst (2,2 km). In dezelfde verificatie zat HARMONIE gemiddeld een halve graad te warm en zat ICON-D2 er duidelijk dichter bij.',
@@ -4013,6 +4023,24 @@ function runTests() {
       state.obs = { desc: 'Zwaar bewolkt en regen', sky: 0 }; eq(nowKind(new Date()), 'rain');
       state.obs = null; eq(nowKind(new Date()), 'clear', 'zonder meting en model: helder (zoals sunWeatherKind)');
     } finally { state.forecast = saved; state.obs = savedObs; }
+  });
+  test('tegel v38: de radar beslist over regen, ook binnen het uur', () => {
+    const saved = state.forecast, savedObs = state.obs, savedNc = state.nowcast;
+    const now = new Date(2026, 10, 29, 16, 42), t0 = new Date(2026, 10, 29, 16, 40);
+    const radar = vs => vs.map((v, i) => ({ t: new Date(t0.getTime() + i * MIN5), v }));
+    try {
+      state.forecast = null;
+      state.obs = { desc: 'Zwaar bewolkt met wat lichte regen', sky: 90 };
+      state.nowcast = radar([0, 0, 0, 0]); eq(nowKind(now), 'cloud', '29 nov 16:42: station zegt regen, radar droog → geen regen');
+      state.nowcast = radar([0, 0, 2.5, 3]); eq(nowKind(now), 'cloud', 'regen pas om 16:50: nu nog droog, zoals "Regen om 16:50"');
+      state.obs = { desc: 'Zwaar bewolkt', sky: 90 };
+      state.nowcast = radar([0.3, 0, 0]); eq(nowKind(now), 'rain', 'radar regent nu, station niet → regen, zoals "Nu regen"');
+      state.obs = { desc: 'Zwaar bewolkt met wat lichte regen', sky: null };
+      state.nowcast = radar([0, 0]); eq(nowKind(now), 'cloud', 'nacht, radar droog: omschrijving zonder regen');
+      state.nowcast = null; eq(nowKind(now), 'rain', 'zonder radar: de omschrijving zoals voorheen');
+      state.nowcast = radar([0, 0]); state.obs = { desc: 'Regen', sky: null };
+      eq(nowKind(new Date(2026, 10, 29, 16, 52)), 'rain', 'radar dekt dit moment niet: terugval op de omschrijving');
+    } finally { state.forecast = saved; state.obs = savedObs; state.nowcast = savedNc; }
   });
   test('nu-label: tijd onderaan onder de streep, botsend uurlabel verdwijnt', () => {
     const host = h('div'); host.style.width = '360px'; document.body.appendChild(host);
