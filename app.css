@@ -651,7 +651,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   --warn-bg: rgba(60, 44, 10, 0.55); --warn-fg: #ffd98a;
   --bg: rgba(0, 8, 24, 0.28); /* wells inside a card: fields, the segmented control */
   --sky-day: #55627c; --sky-dawn: #7a5f58; --sky-night: #0c1222; --sky-cloud: #4a505c; /* the plot of a chart, see-through below */
-  --sky-day-chart: #b8a272; /* v39: daytime in a chart, a soft gold (half see-through, rect.sky); the header keeps --sky-day */
+  --sky-day-chart: #8a836d; /* v39: daytime in a chart, a soft gold (half see-through, rect.sky); the header keeps --sky-day */
   --s2: #ff8a55; --s3: #3fd69c;
 }
 .screen.sky .top { text-shadow: 0 1px 10px rgba(0, 0, 20, 0.28); }

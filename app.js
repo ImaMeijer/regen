@@ -4162,7 +4162,8 @@ function runTests() {
   });
   test('grafieklucht v39: alleen de zon, overdag zacht goud; mist en bewolking kleuren hem niet', () => {
     const pal = chartSkyPalette(), [r, g, b] = pal.day;
-    ok(r > b + 60 && g > b + 40, 'daglucht van de grafiek is warm geel, kreeg ' + pal.day);
+    ok(r > b + 15 && g > b + 10, 'daglucht van de grafiek is warm, kreeg ' + pal.day);
+    ok(Math.max(r, g, b) - Math.min(r, g, b) < 50, 'en rustig: geen fel geel, zodat de band van 8 van de 10 te zien blijft');
     eq(pal.night.join(), skyPalette().night.join(), 'de nacht blijft zoals hij was');
     const host = h('div'); host.style.width = '360px'; document.body.appendChild(host);
     try {
