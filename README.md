@@ -584,3 +584,43 @@ Het icoontje van nu (tegel, eerste cel van de uurstrook, Per uur) gaf soms regen
 - **Zonder radar** (ophalen mislukt, verouderd) blijft het zoals het was: de omschrijving van het station of het lopende uur.
 - Het tafereel achter Overzicht en de zin bovenaan volgen dezelfde `nowKind`. Info zegt bij "weerbeeld van nu" dat de radar over regen beslist.
 - Cache v38. Zelftests: één test erbij (zes gevallen, waaronder 29 november 16:42).
+
+## Versie 39 (branch `mist`): mist
+
+Op verzoek van Ima (30 november 2026): de nacht van 29 op 30 november en de ochtend erna waren mistig, en de app liet dat nergens zien. Mist viel onder bewolkt, ook als het station "mist" meldde; alleen de levende lucht achter Overzicht kon mist tonen.
+
+### Wat de data liet zien (Amsterdam)
+
+| Bron | Mist (zicht onder 1 km) | Zicht |
+|---|---|---|
+| Schiphol, gemeten (METAR) | 29 nov 18:00 tot 30 nov 09:25, daarna nevel tot 12:00 | 250 tot 600 m |
+| HARMONIE, een dag vooraf | 17:00 tot 13:00 | 80 tot 160 m |
+| HARMONIE, laatste run | 20:00 tot 11:00 (05:00 één uur 2,3 km) | 80 tot 220 m |
+| ICON-D2, laatste run | 19:00 tot 12:00 | 100 tot 960 m |
+
+HARMONIE zag de mist een dag vooraf al, met het begin een uur te vroeg en het optrekken drie uur te laat. Het zicht in het model is te laag om "dichte mist" op te baseren.
+
+### De nieuwe situatie
+
+- **Zicht erbij:** `visibility` zit in de bestaande Open-Meteo-aanroep (`VARS`). Per uur het middelste zicht van het uur en de uren ervoor en erna (`medianAt`): dat haalt het uur van 2,3 km om 05:00 weg en houdt het begin en einde van de mist op hun plek.
+- **Per uur** (`forecastKind`): na regen, vóór al het andere: zicht onder 1 km (`FOG_VIS`) is **mist** (`fog`). Icoontje: vier mistbanen zonder zon of maan; bij zonsopkomst en -ondergang een bleke zon achter drie banen.
+- **Per dag** (`dayKindOf`): een mistuur telt als bewolkt (`DAY_COVER.fog = 1`, ook in de sluierregel). Het dagicoontje blijft dus de lucht; de mist wordt apart genoemd (`fogParts`, `fogWords`): per dagdeel (nacht, ochtend, middag, avond) met minstens twee misturen (`FOG_PART_MIN`), over alle 24 uur, want mist ontstaat 's nachts. Dat staat in de tegel van een dag ("overdag droog · mist in de nacht en ochtend") en in het aria-label van de weekrij. Alleen voor de dagen van HARMONIE; het ECMWF-ensemble heeft geen zicht.
+- **De zin bovenaan Overzicht:** in mist het gemeten zicht ("Mist, zicht 400 m."); anders mist die het model binnen 12 uur ziet (`fogAhead`, "Bewolkt en droog, vanavond mist.") en mist van morgen voor het weer van morgen ("Vannacht en morgenochtend mist, morgen bewolkt tot 7°.").
+- **Nu** (`nowKind`): na de radar beslist het **gemeten zicht** van het dichtstbijzijnde station binnen 30 km dat zicht meet (`obsVis`, `OBS_VIS_KM`; IJmuiden en Wijk aan Zee meten het niet). Onder 1 km mist, onder 200 m **dichte mist** (`DENSE_FOG`, de grens van de KNMI-waarschuwing; `kindWord`). Een gemeten zicht van 1 km of meer is geen mist, ook als de omschrijving of het model dat zegt. Zonder zichtmeting in de buurt: de omschrijving ("mist"; "nevel" blijft bewolkt), dan het model. Per uur en de tooltip van de zin noemen het zicht en het station.
+- **Grafieken:** de mist staat in de icoontjes boven de grafiek en in de uitlezing bij het scrubben ("mist"), niet in de achtergrond. Een melkwitte lucht bij mist (ook met een zachte overgang over twee uur) en een voorstel met een gouden zonlicht-waas die grijs werd onder bewolking en wit in mist zijn geprobeerd; Ima vond de grafiek daarmee te onduidelijk.
+- **Achtergrond van de grafiek: alleen de zon.** Dag, schemer en nacht zoals voorheen, de nacht ongewijzigd, met overdag een **rustige, warm grijze daglucht** (`--sky-day-chart: #8a836d` in het glasthema, via `chartSkyPalette`; de kop van Overzicht houdt `--sky-day`). Geprobeerd en te druk bevonden: felgoud (`#e2bd62`), zacht goud (`#b8a272`, de band van 8 van de 10 om de temperatuurlijn viel er overdag tegen weg) en een gele gloed als aparte laag (die de dag lichtgrijs maakte). Deze laat de dag net zien en houdt de band en de lijn goed leesbaar. **Bewolking maakt de daglucht niet meer grijs** (dat deed ze sinds versie 5, ook op de ECMWF-dagen met de mediane bedekking); het weer staat in de icoontjes. De kop van Overzicht (`skyNow`) kleurt nog wel mee met de bewolking.
+- **Levende lucht:** mist volgt nu `nowKind`, niet meer de omschrijving of de weercode van het model los.
+- Info legt mist uit bij "weerbeeld", "weerbeeld van een dag" en "weerbeeld van nu", en zegt bij de achtergrond van de grafiek dat die alleen de zon volgt.
+- Cache v39. Zelftests: vijf erbij (per uur met de HARMONIE-uren van 29–30 november, woorden en icoontje, dag en zin, tegel uit het gemeten zicht, grafieklucht met gloed en zonder mist).
+
+### De keuzes, en waarom
+
+- **1 km** is de meteorologische grens van mist; daarboven is het nevel.
+- **Het model zegt alleen óf het mist**, de meting hoe dicht. In deze nacht zat HARMONIE op 100 m waar Schiphol 250 tot 600 m mat.
+- **Mist telt als bewolkt in het dagicoontje**, zodat een ochtend mist met een zonnige middag een zonnige dag blijft (met "mist in de ochtend" erbij) en een bewolkte dag niet verdwijnt achter vier uur mist.
+
+### Wat nog niet is opgelost of getoetst
+
+- **Eén mistnacht.** De grens van 1 km in het model, het middelste zicht over drie uur en de twee uur per dagdeel zijn op 29–30 november gezet. Het model trok de mist toen drie uur te laat op; of dat vaker zo is, moet een check per dag naast Schiphol uitwijzen (voorstel: `verificatie/mist.md`, zoals de iconen-check).
+- **Mist boven een heldere hemel** (stralingsmist) is nog niet voorgekomen; die geeft overdag in de stations veel zon en in het model misschien weinig bewolking.
+- **Een station binnen 30 km** kan in de mist staan terwijl het hier helder is, of andersom.
