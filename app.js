@@ -11,7 +11,6 @@ const HOUR = 3600e3, MIN5 = 300e3;
 const MODELS = [
   { id: 'knmi_harmonie_arome_netherlands', key: 'harmonie', name: 'HARMONIE', long: 'KNMI HARMONIE-AROME', org: 'KNMI', res: '2 km', color: 'var(--s1)' },
   { id: 'icon_d2',                         key: 'icon',     name: 'ICON-D2',  long: 'DWD ICON-D2',         org: 'DWD',  res: '2,2 km', color: 'var(--s2)' },
-  { id: 'meteofrance_arome_france_hd',     key: 'arome',    name: 'AROME',    long: 'Météo-France AROME HD', org: 'Météo-France', res: '1,5 km', color: 'var(--s3)' },
 ];
 const PRIMARY = MODELS[0];
 // Temperature comes from ICON-D2: in the own verification HARMONIE was +0,3 to +0,6 °C too warm and its error
@@ -22,7 +21,6 @@ const VARS = ['precipitation', 'rain', 'snowfall', 'temperature_2m', 'apparent_t
   'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'weather_code', 'shortwave_radiation', 'visibility'];
 const INTERVAL_VARS = new Set(['precipitation', 'rain', 'snowfall', 'shortwave_radiation']); // value at t = sum or mean over (t-1h, t]
 const CLOUD_VARS = new Set(['cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high']);
-const COMPARE_HOURS = 48;
 
 const $ = id => document.getElementById(id);
 const nl = 'nl-NL';
@@ -345,26 +343,6 @@ function parseForecast(json, now = new Date()) {
       horizon: hours ? times[end - 1] : null };
   }
   return { startHour, models };
-}
-
-/* Compare a model's hourly precipitation with the primary model over the overlap (max COMPARE_HOURS).
-   Returns null (agree) or { kind:'amount'|'timing', ... }. Thresholds are deliberately conservative:
-   amount: ≥1 mm apart AND ≥1.5× ratio; timing: ≥0.5 mm in an hour where the other model stays <0.1 mm
-   in that hour and both neighbours. */
-function compareRain(primary, other, hours = COMPARE_HOURS) {
-  const n = Math.min(primary.length, other.length, hours);
-  if (n < 6) return null;
-  const P = primary.slice(0, n), O = other.slice(0, n);
-  const sum = a => a.reduce((s, r) => s + r.precipitation, 0);
-  const sP = sum(P), sO = sum(O);
-  const dryAround = (arr, i) => Math.max(arr[Math.max(0, i - 1)].precipitation, arr[i].precipitation, arr[Math.min(n - 1, i + 1)].precipitation) < 0.1;
-  for (let i = 0; i < n; i++) {
-    if (O[i].precipitation >= 0.5 && dryAround(P, i)) return { kind: 'timing', who: 'other', t: O[i].t, mm: O[i].precipitation, hours: n, sumP: sP, sumO: sO };
-    if (P[i].precipitation >= 0.5 && dryAround(O, i)) return { kind: 'timing', who: 'primary', t: P[i].t, mm: P[i].precipitation, hours: n, sumP: sP, sumO: sO };
-  }
-  const lo = Math.max(0.5, Math.min(sP, sO)), hi = Math.max(sP, sO);
-  if (Math.abs(sP - sO) >= 1 && hi / lo >= 1.5) return { kind: 'amount', hours: n, sumP: sP, sumO: sO };
-  return null;
 }
 
 /* ======================================================================
@@ -995,7 +973,7 @@ const b = txt => { const n = h('b', null, txt); return n; };
 const DEFAULT_LOC = { name: 'Amsterdam', admin: 'Noord-Holland', lat: 52.37, lon: 4.90 };
 const HORIZON_MIN = 6; // uren
 /* horizon: hoeveel uur vooruit de 2,5-daagse grafieken tonen, altijd vanaf nu; null = alles tot de modelhorizon */
-const state = { loc: DEFAULT_LOC, tab: 'overview', nowcast: null, forecast: null, updated: null, rainModel: 'harmonie', errors: {}, horizon: null, fetched: {} };
+const state = { loc: DEFAULT_LOC, tab: 'overview', nowcast: null, forecast: null, updated: null, errors: {}, horizon: null, fetched: {} };
 try {
   const l = JSON.parse(localStorage.getItem('regen.loc') || 'null');
   if (l && Number.isFinite(l.lat) && Number.isFinite(l.lon)) state.loc = l;
@@ -1548,9 +1526,6 @@ function renderSunline() {
 }
 
 function modelsAvail() { return state.forecast ? MODELS.map(m => state.forecast.models[m.key]).filter(m => m.applicable) : []; }
-function horizonFoot(models) {
-  return models.map(m => `${m.name} t/m ${fmtDayTime(m.horizon)}`).join(' · ');
-}
 /* Time span of the multi-day charts: from the current hour up to the model horizon, or shorter when the
    user zoomed in. The start never moves: zooming is "nu t/m x uur vooruit". */
 const HORIZON_MAX = 48; // de app kijkt nooit verder dan 48 uur vooruit
@@ -1697,7 +1672,6 @@ function ensBand(v, color = 'var(--s1)') {
   return [{ kind: 'band', name: 'ensemble', color, points: e.bands[v].map(r => ({ t: r.t, lo: r.lo, hi: r.hi })) }];
 }
 function ensLegend(color = 'var(--s1)') { return state.ens ? [{ name: BAND_NAME, color, band: true }] : []; }
-function ensFoot(H) { return state.ens ? ` · band t/m ${fmtDayTime(state.ens.horizon)}` : ''; }
 
 /* ---------------- Week ---------------- */
 const WEEK_DAYS = 7;
@@ -2071,34 +2045,6 @@ function renderWeek(c) {
 
 /* ---------------- shared for temp/wind/cloud ---------------- */
 function instantPts(m, v) { return m.instant.map(p => ({ t: p.t, v: p[v], row: p })); }
-function ensembleCard(c, title, v, opts) {
-  const avail = modelsAvail();
-  const k = card(title, [`${avail.length} fijnmazige modellen · ${opts.label}`]);
-  c.appendChild(k.el);
-  if (avail.length < 2) { k.body.appendChild(h('p', 'empty', 'Maar één model beschikbaar voor deze locatie.')); return; }
-  const series = [];
-  // spread band over models that have a value at each hour
-  const H = state.forecast.models.harmonie;
-  const band = H.instant.map(p => {
-    const vs = avail.map(m => { const q = m.instant.find(r => r.t.getTime() === p.t.getTime()); return q ? q[v] : null; }).filter(x => x != null);
-    return vs.length >= 2 ? { t: p.t, lo: Math.min(...vs), hi: Math.max(...vs) } : { t: p.t, lo: null, hi: null };
-  });
-  series.push({ kind: 'band', points: band });
-  for (const m of avail) series.push({ kind: 'line', name: m.name, color: m.color, points: instantPts(m, v) });
-  drawChart(k.body, { sky: skyOf(),
-    ...spanFor(avail), unit: opts.unit, unitTip: opts.unitTip, ticks: 'days', now: new Date(),
-    yFixed: opts.yFixed, yOpts: opts.yOpts, series, fmt: opts.fmt, tipTime: p => fmtDayTime(p.t),
-    tipNote: opts.tipNote, aria: `${title}: vergelijking van ${avail.map(m => m.name).join(', ')}`,
-  });
-  legend(k.el, avail.map(m => ({ name: m.name, color: m.color, note: (opts.note && opts.note(m)) || m.res })));
-  // largest disagreement
-  let worst = null;
-  for (const p of band) if (p.lo != null && (!worst || p.hi - p.lo > worst.d)) worst = { t: p.t, d: p.hi - p.lo };
-  const foot = worst ? `Grootste verschil tussen de modellen: ${opts.fmt(worst.d)} ${opts.unitTip} op ${fmtDayTime(worst.t)} · ` : '';
-  k.el.appendChild(h('p', 'foot', foot + horizonFoot(avail)));
-  k.tableHost.appendChild(dataTable(H.instant, [{ label: 'Uur', get: p => fmtDayTime(p.t) },
-    ...avail.map(m => ({ label: m.name, num: true, get: p => { const q = m.instant.find(r => r.t.getTime() === p.t.getTime()); return q && q[v] != null ? opts.fmt(q[v]) : '–'; } }))]));
-}
 function heroBlock(c, iconSvg, label, big, hint) {
   const hero = h('section', 'hero');
   hero.innerHTML = iconSvg;
@@ -3418,7 +3364,7 @@ $('sheetBackdrop').addEventListener('click', closeSheet);
 const saveLoc = () => { try { localStorage.setItem('regen.loc', JSON.stringify(state.loc)); localStorage.setItem('regen.follow', state.follow ? '1' : '0'); } catch (e) {} };
 /* a place chosen from the list stays put; only "Volg mijn locatie" (locate) passes follow */
 function setLocation(loc, follow = false) {
-  state.loc = loc; state.follow = follow; state.rainModel = 'harmonie';
+  state.loc = loc; state.follow = follow;
   saveLoc(); geoSync();
   closeSheet();
   state.nowcast = null; state.forecast = null; state.ecmwf = null; state.updated = null; render();
@@ -3576,7 +3522,7 @@ $('content').addEventListener('wheel', e => {
 /* ======================================================================
    6. Self-tests (open with ?test=1)
    ====================================================================== */
-const api = { raintextToMmh, parseRaintext, deriveCloudTotal, beaufort, compass, cloudWord, niceScale, parseForecast, parseEnsemble, parseObs, haversineKm, monotonePath, quantile, tickStepHours, compareRain, drawChart, tempColor, weatherIcon, hourIcons, treeView, setTree, makeTree, windTree, catmullRomPath, setWindField, makeWindField, BEAUFORT, spanFor, maxHorizonHours, sunAltitude, solarEvents, skyColor, sunPhase, sunGlyph, sunWeatherKind, weatherAt, MODELS, state,
+const api = { raintextToMmh, parseRaintext, deriveCloudTotal, beaufort, compass, cloudWord, niceScale, parseForecast, parseEnsemble, parseObs, haversineKm, monotonePath, quantile, tickStepHours, drawChart, tempColor, weatherIcon, hourIcons, treeView, setTree, makeTree, windTree, catmullRomPath, setWindField, makeWindField, BEAUFORT, spanFor, maxHorizonHours, sunAltitude, solarEvents, skyColor, sunPhase, sunGlyph, sunWeatherKind, weatherAt, MODELS, state,
   fmtProb, nextRain, freshOnly, storeSave, storeLoad, tempModel, todayRange, blendRain };
 window.Regen = api;
 
@@ -3617,7 +3563,7 @@ function runTests() {
   });
 
   // synthetic Open-Meteo payload: 2026-10-31 00:00 .. +95h, now = 31 okt 20:18
-  const mkJson = (hoursValid = { harmonie: 70, icon: 60, arome: 60 }, mut = () => {}) => {
+  const mkJson = (hoursValid = { harmonie: 70, icon: 60 }, mut = () => {}) => {
     const time = []; const base = new Date(2026, 9, 31, 0, 0);
     for (let i = 0; i < 96; i++) time.push(new Date(base.getTime() + i * HOUR).toISOString().slice(0, 16));
     // ISO slice gives UTC; rebuild as local wall-clock strings instead
@@ -3626,7 +3572,6 @@ function runTests() {
     for (const m of MODELS) {
       const n = hoursValid[m.key];
       for (const v of VARS) {
-        if (m.key === 'arome' && ['rain', 'snowfall', 'cloud_cover', 'weather_code'].includes(v)) { hourly[`${v}_${m.id}`] = Array(96).fill(null); continue; }
         hourly[`${v}_${m.id}`] = Array.from({ length: 96 }, (_, i) => (i < n ? (v === 'precipitation' ? 0 : v.startsWith('cloud') ? 40 : v === 'wind_direction_10m' ? 200 : v === 'visibility' ? 20000 : 10) : null));
       }
     }
@@ -3634,14 +3579,14 @@ function runTests() {
     return { hourly };
   };
   const NOW = new Date(2026, 9, 31, 20, 18);
-  test('parseForecast: start op huidig uur, horizon per model, AROME-bewolking afgeleid', () => {
-    const f = parseForecast(mkJson(), NOW);
+  test('parseForecast: start op huidig uur, horizon per model, bewolking afgeleid als cloud_cover ontbreekt', () => {
+    const f = parseForecast(mkJson(undefined, hh => { hh['cloud_cover_icon_d2'] = Array(96).fill(null); }), NOW);
     eq(f.startHour.getHours(), 20);
     eq(f.models.harmonie.instant[0].t.getHours(), 20, 'eerste instant-uur');
     eq(f.models.harmonie.instant.length, 70 - 20, 'HARMONIE uren');
     eq(f.models.icon.instant.length, 60 - 20, 'ICON uren');
-    ok(f.models.harmonie.applicable && f.models.icon.applicable && f.models.arome.applicable, 'alle drie toepasbaar');
-    eq(f.models.arome.instant[0].cloud_cover, deriveCloudTotal(40, 40, 40)); ok(f.models.arome.instant[0].cloud_derived, 'gemarkeerd als afgeleid');
+    ok(f.models.harmonie.applicable && f.models.icon.applicable, 'beide toepasbaar');
+    eq(f.models.icon.instant[0].cloud_cover, deriveCloudTotal(40, 40, 40)); ok(f.models.icon.instant[0].cloud_derived, 'gemarkeerd als afgeleid');
     ok(f.models.harmonie.instant[0].cloud_derived !== true, 'HARMONIE niet afgeleid');
   });
   test('parseForecast: neerslagstaaf hoort bij het uur ERVOOR (waarde 21:00 → staaf 20:00–21:00)', () => {
@@ -3651,41 +3596,8 @@ function runTests() {
     eq(f.models.harmonie.interval.length, 70 - 21, 'aantal staven = uren − 1');
   });
   test('parseForecast: model met alleen nulls is niet toepasbaar', () => {
-    const f = parseForecast(mkJson({ harmonie: 70, icon: 60, arome: 0 }), NOW);
-    eq(f.models.arome.applicable, false); eq(f.models.arome.hours, 0);
-  });
-  test('compareRain: gelijke reeksen → geen waarschuwing', () => {
-    const f = parseForecast(mkJson(), NOW);
-    eq(compareRain(f.models.harmonie.interval, f.models.icon.interval), null);
-  });
-  test('compareRain: hoeveelheid 0,4 vs 3,0 mm → amount-waarschuwing', () => {
-    const f = parseForecast(mkJson(undefined, hh => {
-      for (let i = 30; i < 40; i++) { hh['precipitation_icon_d2'][i] = 0.3; hh['precipitation_knmi_harmonie_arome_netherlands'][i] = 0.04; }
-    }), NOW);
-    const r = compareRain(f.models.harmonie.interval, f.models.icon.interval);
-    ok(r && r.kind === 'amount', 'kind amount, kreeg ' + JSON.stringify(r)); near(r.sumO, 3, 1e-6); near(r.sumP, 0.4, 1e-6);
-  });
-  test('compareRain: ICON 1 mm om 14:00 waar HARMONIE droog is → timing, who=other', () => {
-    const f = parseForecast(mkJson(undefined, hh => { hh['precipitation_icon_d2'][38] = 1.0; }), NOW);
-    const r = compareRain(f.models.harmonie.interval, f.models.icon.interval);
-    ok(r && r.kind === 'timing' && r.who === 'other', JSON.stringify(r)); eq(r.t.getHours(), 13, 'staaf start 13:00 voor waarde 14:00'); eq(r.mm, 1);
-  });
-  test('compareRain: HARMONIE nat, ICON droog → timing, who=primary', () => {
-    const f = parseForecast(mkJson(undefined, hh => { hh['precipitation_knmi_harmonie_arome_netherlands'][38] = 0.8; }), NOW);
-    const r = compareRain(f.models.harmonie.interval, f.models.icon.interval);
-    ok(r && r.kind === 'timing' && r.who === 'primary', JSON.stringify(r));
-  });
-  test('compareRain: zelfde bui één uur verschoven → GEEN waarschuwing (buurman-uren tellen mee)', () => {
-    const f = parseForecast(mkJson(undefined, hh => { hh['precipitation_knmi_harmonie_arome_netherlands'][38] = 1.0; hh['precipitation_icon_d2'][39] = 1.0; }), NOW);
-    eq(compareRain(f.models.harmonie.interval, f.models.icon.interval), null);
-  });
-  test('compareRain: klein verschil (0,6 vs 1,0 mm) → geen waarschuwing', () => {
-    const f = parseForecast(mkJson(undefined, hh => { for (let i = 30; i < 40; i++) { hh['precipitation_icon_d2'][i] = 0.1; hh['precipitation_knmi_harmonie_arome_netherlands'][i] = 0.06; } }), NOW);
-    eq(compareRain(f.models.harmonie.interval, f.models.icon.interval), null);
-  });
-  test('compareRain: vergelijkt hoogstens 48 uur', () => {
-    const f = parseForecast(mkJson({ harmonie: 80, icon: 80, arome: 60 }, hh => { hh['precipitation_icon_d2'][21 + 50] = 5; }), NOW);
-    eq(compareRain(f.models.harmonie.interval, f.models.icon.interval), null);
+    const f = parseForecast(mkJson({ harmonie: 70, icon: 0 }), NOW);
+    eq(f.models.icon.applicable, false); eq(f.models.icon.hours, 0);
   });
   test('drawChart: staven zonder NaN, aantal staven = aantal natte uren', () => {
     const host = h('div'); host.style.width = '360px'; document.body.appendChild(host);
@@ -4334,7 +4246,7 @@ function runTests() {
   test('48 uur: spanFor en maxHorizonHours gaan nooit verder dan 48 uur vooruit', () => {
     const saved = { f: state.forecast, hz: state.horizon };
     try {
-      state.forecast = parseForecast(mkJson({ harmonie: 90, icon: 60, arome: 60 }), NOW);
+      state.forecast = parseForecast(mkJson({ harmonie: 90, icon: 60 }), NOW);
       const H = state.forecast.models.harmonie;
       near(maxHorizonHours(), 48, 1e-9); const s = spanFor([H]); eq((s.tMax - s.tMin) / HOUR, 48);
     } finally { state.forecast = saved.f; state.horizon = saved.hz; }
@@ -4498,7 +4410,7 @@ function runTests() {
     try {
       state.forecast = parseForecast(mkJson(undefined, hh => { hh['temperature_2m_icon_d2'][20] = 7; }), NOW);
       eq(tempModel().key, 'icon'); eq(tempModel().instant[0].temperature_2m, 7);
-      state.forecast = parseForecast(mkJson({ harmonie: 70, icon: 0, arome: 0 }), NOW);
+      state.forecast = parseForecast(mkJson({ harmonie: 70, icon: 0 }), NOW);
       eq(tempModel().key, 'harmonie');
       const { mn, mx } = todayRange(state.forecast.models.harmonie); eq(mn, 10); eq(mx, 10);
     } finally { state.forecast = saved; }
