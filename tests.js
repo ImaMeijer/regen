@@ -4,20 +4,21 @@
 window.RegenTests = function runTests(R) {
   'use strict';
   const {
-    $, b, BEAUFORT, beaufort, blendRain, card, catmullRomPath, certainty, chartSkyPalette, clearSky, cloudWord, compass,
-    DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong, deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS,
-    ENS_BAND, ensDayChance, ensLegend, errorNote, errorState, fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis,
-    FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly, geoSync, goBack, h, haversineKm, here, hereStep,
-    heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS, joinNl, KIND_RANK, kindWord, makeTree,
-    makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5, MODELS, monotonePath, nav, navSettle,
-    nextRain, niceScale, nowcastUrl, nowKind, obsSky, pageTitle, parseEcmwf, parseEnsemble, parseForecast, parseObs,
-    parseRaintext, placeFromPdok, placeFromWorld, placeUrlNl, placeUrlWorld, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd,
-    ptrHide, ptrMove, ptrStart, quantile, rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview,
-    renderRain, renderWeek, scrollJump, setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene,
-    smoothAt, solarEvents, spanFor, staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS,
-    sunGlyph, sunPhase, sunWeatherKind, sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel,
-    tickStepHours, tintCover, TIP_GAP, todayRange, tooltipEl, toTop, TREE, treeView, VARS, weatherAt, weatherIcon,
-    weatherLine, weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast
+    $, apiBaseFrom, b, BEAUFORT, beaufort, blendRain, card, catmullRomPath, certainty, chartSkyPalette, clearSky,
+    cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong, deriveCloudTotal, descKind, drawChart,
+    dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState, fmtDayTime, fmtMm, fmtNum, fmtProb,
+    fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly, geoSync, goBack, h, haversineKm,
+    here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS, joinNl, KIND_RANK, kindWord,
+    makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5, MODELS, monotonePath, nav,
+    navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle, parseEcmwf, parseEnsemble,
+    parseForecast, parseObs, parsePoint, parseRaintext, placeFromPdok, placeFromWorld, placeUrlNl, placeUrlWorld,
+    PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile, rainRow, raintextToMmh,
+    readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump, setTree, setWindField,
+    skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor, staleSince, staleText, state,
+    STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind, sunWords, swipe, swipeEnd,
+    swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP, todayRange, tooltipEl, toTop, TREE,
+    treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine, weekDays, whenWords, wholeDeg, WIND_FIELD,
+    windTree, withDays, withPast
   } = R;
 
   const results = [];
@@ -621,7 +622,9 @@ window.RegenTests = function runTests(R) {
     const o = parseObs(json, 52.37, 4.90);
     eq(o.vis, 9950); eq(o.visStation, 'Schiphol'); ok(o.visDist > 10 && o.visDist < 20, 'afstand ' + o.visDist);
     eq(parseObs(json, 52.10, 4.30).visStation, 'Voorschoten', 'Den Haag: Voorschoten is dichterbij');
-    eq(parseObs({ actual: { stationmeasurements: [json.actual.stationmeasurements[2]] } }, 52.37, 4.90).vis, null, 'Voorschoten ligt 42 km van Amsterdam: te ver');
+    eq(parseObs({ actual: { stationmeasurements: [json.actual.stationmeasurements[2]] } }, 52.37, 4.90), null, 'Voorschoten ligt 42 km van Amsterdam: te ver voor een meting (F9, 25 km), en dus ook voor het zicht');
+    const vSchiphol = { actual: { stationmeasurements: [json.actual.stationmeasurements[1], { ...json.actual.stationmeasurements[2], lat: 52.62, lon: 4.95 }] } };
+    eq(parseObs({ actual: { stationmeasurements: [{ ...json.actual.stationmeasurements[1], visibility: null }, vSchiphol.actual.stationmeasurements[1]] } }, 52.37, 4.90).visDist > 25, true, 'zicht mag tot 30 km van verder weg komen');
     const saved = state.forecast, savedObs = state.obs, savedNc = state.nowcast;
     const now = new Date(2026, 10, 30, 7, 0);
     try {
@@ -1025,7 +1028,7 @@ window.RegenTests = function runTests(R) {
       state.errors = {};
       const host = h('div'); renderInfo(host);
       const qs = host.querySelectorAll('.faq details');
-      eq(qs.length, 14, 'veertien vragen'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
+      eq(qs.length, 15, 'vijftien vragen (v41: waarschuwingen)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
       for (const d of qs) ok(d.querySelector('summary').textContent.trim().endsWith('?'), 'een vraag: ' + d.querySelector('summary').textContent);
       for (const words of ['HARMONIE-AROME', 'ICON-D2-EPS', 'Zonder verbinding', 'neerslagstaaf', 'Windpijlen', 'Zoomen', 'weerbeeld van een dag', 'ECMWF-ensemble'])
         ok(host.textContent.includes(words), 'tekst behouden: ' + words);
@@ -1112,6 +1115,57 @@ window.RegenTests = function runTests(R) {
       ok(hint.title.startsWith('8 van de 10 berekeningen: hoogste temperatuur'), 'getallen in de tooltip');
       state.ens = null; eq(certainty({ day: new Date(2026, 10, 9) }), null, 'zonder ensemble geen woord');
     } finally { state.ens = saved.e; state.forecast = saved.f; }
+  });
+
+  test('backend v41: schakelaar alleen voor deze computer en het thuisnetwerk', () => {
+    eq(apiBaseFrom('http://127.0.0.1:8790'), 'http://127.0.0.1:8790');
+    eq(apiBaseFrom('http://localhost:8790/'), 'http://localhost:8790');
+    eq(apiBaseFrom('http://192.168.1.20:8790'), 'http://192.168.1.20:8790');
+    eq(apiBaseFrom('https://ergens.example.com'), null, 'een vreemde server krijgt je locatie niet');
+    eq(apiBaseFrom('http://iemand:geheim@localhost:1'), null);
+    eq(apiBaseFrom('javascript:alert(1)'), null); eq(apiBaseFrom(''), null); eq(apiBaseFrom(null), null); eq(apiBaseFrom('geen adres'), null);
+  });
+  test('backend v41: antwoord van de server → radar, meting en waarschuwingen', () => {
+    const json = { version: 1, lat: 52.37, lon: 4.9,
+      nowcast: { issued: '2026-11-30T16:35:00Z', slots: [{ start: '2026-11-30T16:30:00Z', mmh: 0 }, { start: '2026-11-30T16:35:00Z', mmh: 1.2 }, { start: '2026-11-30T16:40:00Z', mmh: null }] },
+      observations: { time: '2026-11-30T16:30:00Z', stations: [
+        { name: 'Schiphol', lat: 52.3172, lon: 4.7897, dist_km: 9.5, temp: 6.1, feel: 2.3, humidity: 99, pressure: 1025.5, wind_ms: 5.9, gust_ms: 9.1, wind_dir: 188, visibility_m: 3209, sun_wm2: 1, desc: 'Nevel' },
+        { name: 'Assendelft', lat: 52.4819, lon: 4.7258, temp: null, visibility_m: 1456, desc: 'Mist' }] },
+      warnings: { active: [{ phenomenon: 'fog', phenomenon_nl: 'mist', color: 'yellow', color_nl: 'geel', onset: '2026-11-29T18:00:00Z', expires: '2026-11-30T09:00:00Z', headline: 'Plaatselijk dichte mist.' }] } };
+    const p = parsePoint(json, 52.37, 4.90);
+    eq(p.nowcast.length, 2, 'een vakje zonder waarde valt weg'); eq(p.nowcast[1].v, 1.2);
+    eq(p.nowcast[0].t.getTime(), Date.UTC(2026, 10, 30, 16, 30), 'UTC-tijd, los van de tijdzone van de telefoon (F14)');
+    eq(p.obs.station, 'Schiphol'); eq(p.obs.temp, 6.1); eq(p.obs.feel, 2.3); near(p.obs.wind, 5.9 * 3.6, 1e-9); eq(p.obs.vis, 3209);
+    eq(p.obs.time.getTime(), Date.UTC(2026, 10, 30, 16, 30)); eq(p.obs.desc, 'Nevel'); eq(descKind(p.obs.desc), 'cloud');
+    eq(p.warnings.length, 1);
+    eq(parsePoint({ ...json, nowcast: null, observations: null, warnings: null }, 52.37, 4.9).obs, null);
+    let threw = false; try { parsePoint({ version: 2 }, 52, 5); } catch (e) { threw = true; } ok(threw, 'onbekende versie');
+  });
+  test('F9 v41: een meting telt tot 25 km, verder weg zegt de tegel "verwacht"', () => {
+    eq(OBS_MAX_KM, 25);
+    const st = (lat, lon, temperature) => ({ stationname: 'Meetstation X', lat, lon, temperature, timestamp: '2026-11-30T16:30:00Z' });
+    eq(parseObs({ actual: { stationmeasurements: [st(50.91, 5.76, 6.7)] } }, 49.68, 5.81), null, 'Arlon: Maastricht op 138 km');
+    ok(parseObs({ actual: { stationmeasurements: [st(52.3172, 4.7897, 6.1)] } }, 52.37, 4.90), 'Schiphol op 9,5 km telt');
+  });
+  test('waarschuwingen v41: bovenaan Overzicht, met kleur, wat en wanneer; open met de tekst van het KNMI', () => {
+    const now = new Date(Date.UTC(2026, 10, 30, 3, 0));
+    const w = { phenomenon: 'fog', phenomenon_nl: 'mist', color: 'yellow', color_nl: 'geel', onset: '2026-11-29T18:00:00Z', expires: '2026-11-30T09:00:00Z',
+      headline: 'Plaatselijk dichte mist.', instruction: 'Rijd langzamer.', area: 'West-Nederland' };
+    ok(warnWhen(w, now).startsWith('nu, tot '), warnWhen(w, now));
+    ok(warnWhen({ ...w, onset: '2026-11-30T20:00:00Z' }, now).includes(' tot ') && !warnWhen({ ...w, onset: '2026-11-30T20:00:00Z' }, now).startsWith('nu'), 'later: van … tot …');
+    const saved = state.warnings;
+    try {
+      const host = h('div');
+      state.warnings = [w, { ...w, color: 'orange', color_nl: 'oranje', phenomenon_nl: 'wind' }];
+      warnBlock(host, now);
+      const d = host.querySelectorAll('details.alert'); eq(d.length, 2);
+      ok(d[0].classList.contains('alert-yellow') && d[1].classList.contains('alert-orange'), 'kleur per kaart');
+      ok(d[0].querySelector('summary').textContent.startsWith('Code geel: mist · nu, tot '), d[0].querySelector('summary').textContent);
+      ok(d[0].textContent.includes('Rijd langzamer.') && d[0].textContent.includes('Bron: KNMI · West-Nederland'), 'tekst en bron');
+      const e = h('div');
+      state.warnings = []; warnBlock(e, now); eq(e.children.length, 0, 'geen waarschuwing, geen kaart');
+      state.warnings = null; warnBlock(e, now); eq(e.children.length, 0);
+    } finally { state.warnings = saved; }
   });
 
   nav.stack = []; // tests that open a page and do not come back leave it behind; the app is back on a tab

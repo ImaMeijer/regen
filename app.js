@@ -983,6 +983,41 @@ try {
 
 // the radar for where you are, to about 100 m (3 decimals; until v35 two, about 1 km): the radar's own cells are about 1 km
 const nowcastUrl = (lat, lon) => `https://gpsgadget.buienradar.nl/data/raintext?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
+/* v41, phase 1 of the backend: radar, measurements and warnings from the KNMI through our own server, one JSON per
+   place (backend/ in this repo). Until it is live it is switched on with ?api=<address>, only for this computer
+   or the home network, so a link cannot send someone's location to a server of its own choosing. Without it the
+   app uses Buienradar as before. */
+function apiBaseFrom(param) {
+  if (!param) return null;
+  let u;
+  try { u = new URL(param); } catch (e) { return null; }
+  const host = u.hostname;
+  const local = host === 'localhost' || host === '127.0.0.1' || /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) || /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+  if (!local || !/^https?:$/.test(u.protocol) || u.username || u.password) return null;
+  return u.origin + u.pathname.replace(/\/+$/, '');
+}
+const API_BASE = (() => { try { return apiBaseFrom(new URLSearchParams(location.search).get('api')); } catch (e) { return null; } })();
+const pointUrl = (lat, lon) => `${API_BASE}/v1/point?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
+/* The server's JSON (all times UTC) → what the rest of the app already knows: the radar as [{t, v}] with t the start
+   of a 5-minute slot, the measurements through parseObs (the stations put in the shape of the Buienradar feed), and
+   the warnings that cover this place. */
+function parsePoint(json, lat, lon) {
+  if (!json || json.version !== 1) throw new Error('Onbekend antwoord van de server');
+  const nc = json.nowcast && Array.isArray(json.nowcast.slots)
+    ? json.nowcast.slots.filter(s => s && typeof s.start === 'string' && Number.isFinite(s.mmh)).map(s => ({ t: new Date(s.start), v: s.mmh }))
+    : null;
+  const ob = json.observations;
+  const feed = ob && Array.isArray(ob.stations) ? { actual: { stationmeasurements: ob.stations.map(s => ({
+    stationname: s.name, lat: s.lat, lon: s.lon, timestamp: ob.time, temperature: s.temp, feeltemperature: s.feel,
+    humidity: s.humidity, airpressure: s.pressure, windspeed: s.wind_ms, windgusts: s.gust_ms, winddirectiondegrees: s.wind_dir,
+    visibility: s.visibility_m, sunpower: s.sun_wm2, weatherdescription: s.desc,
+  })) } } : null;
+  return {
+    nowcast: nc && nc.length ? nc : null,
+    obs: feed ? parseObs(feed, lat, lon) : null,
+    warnings: json.warnings && Array.isArray(json.warnings.active) ? json.warnings.active : null,
+  };
+}
 const forecastUrl = (lat, lon) => `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
   `&hourly=${VARS.join(',')}&models=${PRIMARY.id},${TEMP_MODEL.id}&forecast_days=4&timezone=Europe%2FAmsterdam`;
 /* ICON-D2-EPS: 20 leden, 2,2 km, ±48 u. Alleen voor kans en spreiding; HARMONIE blijft de verwachting. */
@@ -1198,7 +1233,7 @@ async function fetchOk(url, asText) {
 const STORE_PREFIX = 'regen.data.';
 // oudste bewaarde kopie die nog getoond wordt. Radar maar 30 min: van een oudere nowcast blijft na het weglaten van
 // wat voorbij is een stompje over, en dan komt de uurgrafiek grotendeels uit het model terwijl "Komende 2 uur" droog lijkt
-const MAX_AGE = { nowcast: 30 * 60e3, forecast: 24 * HOUR, ens: 24 * HOUR, ecmwf: 24 * HOUR, obs: 2 * HOUR };
+const MAX_AGE = { nowcast: 30 * 60e3, forecast: 24 * HOUR, ens: 24 * HOUR, ecmwf: 24 * HOUR, obs: 2 * HOUR, point: 2 * HOUR };
 const OBS_MAX_AGE = HOUR; // een meting van meer dan een uur geleden is geen "nu" meer
 const sameLoc = (a, b) => !b || (a && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4);
 function storeSave(key, loc, body, at) {
@@ -1288,14 +1323,26 @@ async function load() {
   $('locName').textContent = loc.name;
   document.body.classList.add('loading');
   const now = new Date();
-  const [nc, fc, en, ob, ec] = await Promise.allSettled([
-    loadSource('nowcast', nowcastUrl(lat, lon), loc, now, (b, at) => parseRaintext(b, at)),
+  const viaApi = API_BASE != null;
+  const none = Promise.resolve(null);
+  let [nc, fc, en, ob, ec, pt] = await Promise.allSettled([
+    viaApi ? none : loadSource('nowcast', nowcastUrl(lat, lon), loc, now, (b, at) => parseRaintext(b, at)),
     loadSource('forecast', forecastUrl(lat, lon), loc, now, b => withDays(JSON.parse(b), now, lat, lon)),
     loadSource('ens', ensembleUrl(lat, lon), loc, now, b => parseEnsemble(JSON.parse(b), now, lat, lon)),
-    loadSource('obs', obsUrl, null, now, b => parseObs(JSON.parse(b), lat, lon)),
+    viaApi ? none : loadSource('obs', obsUrl, null, now, b => parseObs(JSON.parse(b), lat, lon)),
     loadSource('ecmwf', ecmwfUrl(lat, lon), loc, now, b => parseEcmwf(JSON.parse(b), lat, lon, now)),
+    viaApi ? loadSource('point', pointUrl(lat, lon), loc, now, b => parsePoint(JSON.parse(b), lat, lon)) : none,
   ]);
   if (state.loc !== loc) return; // another place was chosen while this was loading
+  state.warnings = null;
+  if (viaApi) {
+    // one answer carries radar, measurements and warnings: split it so the rest of the app sees its usual sources.
+    // A stored copy keeps its radar for 30 minutes only, as before (MAX_AGE.nowcast).
+    const part = k => (pt.status !== 'fulfilled' ? pt : { status: 'fulfilled', value: { ...pt.value,
+      value: k === 'nowcast' && pt.value.stored && now - pt.value.at > MAX_AGE.nowcast ? null : pt.value.value[k] } });
+    nc = part('nowcast'); ob = part('obs');
+    if (pt.status === 'fulfilled') state.warnings = pt.value.value.warnings;
+  }
   state.errors = {}; state.fetched = {};
   const take = (key, r) => {
     if (r.status === 'fulfilled') { state.fetched[key] = { at: r.value.at, stored: r.value.stored }; return r.value.value; }
@@ -1444,7 +1491,9 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
 }
-/* nearest station that reports a temperature; wind in km/u (feed gives m/s) */
+/* nearest station that reports a temperature, within OBS_MAX_KM (v41, audit F9: further away a measurement says
+   little about here, so the tile shows the model's "verwacht" instead); wind in km/u (feed gives m/s) */
+const OBS_MAX_KM = 25;
 function parseObs(json, lat, lon) {
   const list = json && json.actual && json.actual.stationmeasurements;
   if (!Array.isArray(list)) throw new Error('Geen stationsmetingen in de feed');
@@ -1452,7 +1501,7 @@ function parseObs(json, lat, lon) {
   for (const s of list) {
     if (s.temperature == null || !Number.isFinite(s.lat) || !Number.isFinite(s.lon)) continue;
     const d = haversineKm(lat, lon, s.lat, s.lon);
-    if (!best || d < best.dist) best = { dist: d, s };
+    if (d <= OBS_MAX_KM && (!best || d < best.dist)) best = { dist: d, s };
   }
   if (!best) return null;
   const s = best.s;
@@ -1981,8 +2030,34 @@ function renderEnsDay(c, d) {
     { label: 'mm', num: true, get: p => fmtNum(p.pMed, 1) }, { label: 'mm van–tot', num: true, get: p => `${fmtNum(p.pLo, 1)}–${fmtNum(p.pHi, 1)}` }]));
 }
 const openDay = d => openPage('day', d.day);
+/* v41: KNMI weather warnings for this place (only through the backend; the server sorts the most severe first).
+   One <details> per warning: closed it says colour, what and when; opened, the KNMI's own text and advice. */
+function warnWhen(w, now = new Date()) {
+  const a = w.onset ? new Date(w.onset) : null, b = w.expires ? new Date(w.expires) : null;
+  if (a && a > now) return `${fmtWhen(a)} tot ${b ? fmtWhen(b) : 'nader bericht'}`;
+  return b ? `nu, tot ${fmtWhen(b)}` : 'nu';
+}
+function warnBlock(c, now = new Date()) {
+  const ws = state.warnings;
+  if (!Array.isArray(ws) || !ws.length) return;
+  for (const w of ws) {
+    const d = h('details', `card alert alert-${['yellow', 'orange', 'red'].includes(w.color) ? w.color : 'yellow'}`);
+    const s = h('summary');
+    s.appendChild(h('span', 'alert-dot'));
+    const txt = h('span', 'alert-what');
+    txt.appendChild(h('b', null, `Code ${w.color_nl || w.color}: ${w.phenomenon_nl || w.phenomenon}`));
+    txt.appendChild(h('span', 'alert-when', ` · ${warnWhen(w, now)}`));
+    s.appendChild(txt);
+    d.appendChild(s);
+    for (const t of [w.headline, w.description, w.impact, w.instruction]) if (t) d.appendChild(h('p', null, t));
+    d.appendChild(h('p', 'foot', `Bron: KNMI${w.area ? ` · ${w.area}` : ''}`));
+    c.appendChild(d);
+  }
+}
+
 function renderWeek(c) {
   topCard(c);
+  warnBlock(c);
   const days = weekDays();
   if (!days.length) {
     errorNote(c, 'forecast', 'Modelverwachting');
@@ -2572,9 +2647,11 @@ function renderInfo(c) {
     'De dagen in Overzicht gebruiken zolang het kan dezelfde modellen als de rest van de app: HARMONIE voor het weerbeeld, ICON-D2 voor de temperatuur en het ICON-D2-ensemble voor de kans, meestal vandaag en morgen. Voor de dagen daarna komt alles uit het <b>ECMWF-ensemble</b>, dat ook achter de pluim van het KNMI zit: 51 berekeningen op een raster van 25 km. Elke berekening krijgt zijn eigen dag met dezelfde regels; de dag krijgt het middelste icoontje van de 51 en de middelste laagste en hoogste temperatuur, zoals de pluim. Het vage deel van de balk loopt van de lage minimumtemperatuur tot de hoge maximumtemperatuur van 8 van de 10 berekeningen; hoe breder, hoe onzekerder.',
   ];
   const SRC = [
-    '<b>Nu-waarden</b> (temperatuur, wind) zijn echte metingen van het dichtstbijzijnde KNMI-weerstation, elke 10 minuten bijgewerkt, via de feed van Buienradar. De tegel noemt het station en de afstand.',
+    `<b>Nu-waarden</b> (temperatuur, wind) zijn echte metingen van het dichtstbijzijnde KNMI-weerstation binnen ${OBS_MAX_KM} km, elke 10 minuten bijgewerkt, ${API_BASE ? 'rechtstreeks van het KNMI via de server van de app' : 'via de feed van Buienradar'}. De tegel noemt het station en de afstand. Is er binnen ${OBS_MAX_KM} km geen station, dan zegt de tegel "verwacht" en komt de waarde uit het model. Stations op zee tellen niet mee.`,
     'Het <b>weerbeeld van nu</b> in de tegel komt ook uit metingen: overdag uit hoeveel zon de KNMI-stations binnen 40 km de afgelopen 10 minuten kregen, vergeleken met een heldere hemel, waarbij dichterbij zwaarder telt. Eén wolkje boven één station maakt het dan nog niet bewolkt. Bij lage zon en \'s nachts telt de omschrijving van het dichtstbijzijnde station, en zonder meting het model. Over <b>mist</b> beslist het gemeten zicht van het dichtstbijzijnde station binnen 30 km dat zicht meet: onder 1 km is het mist, onder 200 m dichte mist, en de zin bovenaan noemt het zicht. Meet geen station in de buurt het zicht, dan telt de omschrijving ("mist") en anders het model. Over <b>regen</b> beslist de radar van dit moment, net als de regenbalk ("Nu regen"): houdt de bui op, dan verdwijnt de regen uit het icoontje binnen het uur. Alleen zonder radar telt de omschrijving van het station of het lopende uur.',
-    '<b>Radar</b> voor de komende 2 uur: Buienradar-nowcast, een verplaatsing van het actuele radarbeeld.',
+    API_BASE
+      ? '<b>Radar</b> voor de komende 2 uur: de radarverwachting van het KNMI, die het actuele radarbeeld van 5 minuten geleden vooruit verplaatst en laat groeien of afnemen, op een raster van 1 km.'
+      : '<b>Radar</b> voor de komende 2 uur: Buienradar-nowcast, een verplaatsing van het actuele radarbeeld.',
     '<b>Verwachting per uur</b> (neerslag, wind, bewolking): het KNMI-weermodel HARMONIE-AROME, dat elk uur opnieuw rekent op een raster van 2 bij 2 km. In een eigen verificatie tegen KNMI-metingen bleek dit model voor regen op 1 tot 2 dagen vooruit het beste van de fijnmazige modellen.',
     '<b>Temperatuur</b>: het model ICON-D2 van de Duitse weerdienst (2,2 km). In dezelfde verificatie zat HARMONIE gemiddeld een halve graad te warm en zat ICON-D2 er duidelijk dichter bij.',
     '<b>Kans op regen</b> en de <b>onzekerheidsband</b>: het ensemble ICON-D2-EPS van de Duitse weerdienst, twintig berekeningen met kleine verschillen in de beginsituatie. De kans is het aandeel berekeningen met minstens 0,1 mm in dat uur; met twintig berekeningen gaat die in stappen van 5%, dus "< 5%" betekent: geen van de twintig. De band toont waar 8 van de 10 berekeningen zitten; overal in de app is de band dezelfde: grafieken, dagpagina en het vage deel van de balk in de weeklijst. Op een dagpagina staat ook een woord voor hoe zeker de dag is, uit de breedte van die band bij de hoogste temperatuur: smaller dan 2 graden is zeker, 2 tot 4 graden vrij zeker, 4 graden of meer onzeker. Bij temperatuur hoort de band bij hetzelfde model als de lijn; bij neerslag en wind komt hij voorlopig van een ander model dan de verwachting, waardoor ze elkaar soms tegenspreken.',
@@ -2604,6 +2681,9 @@ function renderInfo(c) {
     ['Hoe lees ik de wind en de boom?', [READ[1]]],
     ['Hoe telt de app bewolking?', [READ[2]]],
     ['Wat gebeurt er zonder verbinding?', [SRC[7]]],
+    ['Waarschuwt de app voor gevaarlijk weer?', [API_BASE
+      ? '<b>Waarschuwingen</b> (code geel, oranje en rood) zijn die van het KNMI voor jouw plek, ook als ze pas later ingaan. Ze staan bovenaan Overzicht, de ernstigste eerst; tik erop voor de uitleg en het advies van het KNMI.'
+      : 'Nog niet. Kijk voor code geel, oranje en rood op <a href="https://www.knmi.nl/nederland-nu/weer/waarschuwingen" target="_blank" rel="noopener">knmi.nl</a>.']],
   ];
   const faq = h('section', 'card info faq');
   faq.appendChild(h('h2', null, 'Vragen'));
@@ -2622,8 +2702,9 @@ function renderInfo(c) {
   const src = h('section', 'card info');
   src.appendChild(h('h2', null, 'Bronnen'));
   const SOURCES = [
-    ['Metingen van nu', 'KNMI-stations, via Buienradar', 'elke 10 min'],
-    ['Radar, 2 uur', 'Buienradar-nowcast', 'elke 5 min'],
+    ['Metingen van nu', API_BASE ? 'KNMI-stations' : 'KNMI-stations, via Buienradar', 'elke 10 min'],
+    ['Radar, 2 uur', API_BASE ? 'KNMI-radarverwachting, 1 km' : 'Buienradar-nowcast', 'elke 5 min'],
+    ...(API_BASE ? [['Waarschuwingen', 'KNMI', 'bij elke wijziging']] : []),
     ['Verwachting per uur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'],
     ['Temperatuur', 'DWD ICON-D2, 2,2 km', 'elke 3 uur'],
     ['Kans en band', 'DWD ICON-D2-EPS, 20 berekeningen', 'elke 3 uur'],
@@ -2636,7 +2717,11 @@ function renderInfo(c) {
   for (const row of SOURCES) { const r = body.insertRow(); for (const v of row) r.insertCell().textContent = v; }
   src.appendChild(t);
   const lic = h('p', 'foot');
-  lic.innerHTML = 'Modellen via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0, voorwaarden voor niet-commercieel gebruik); radar en metingen van <a href="https://www.buienradar.nl" target="_blank" rel="noopener">Buienradar.nl</a>. Zon en schemer rekent de app zelf uit.';
+  lic.innerHTML = 'Modellen via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0, voorwaarden voor niet-commercieel gebruik); ' +
+    (API_BASE
+      ? 'radar, metingen en waarschuwingen: bron <a href="https://dataplatform.knmi.nl" target="_blank" rel="noopener">KNMI</a> (CC BY 4.0), door de app omgerekend naar jouw plek.'
+      : 'radar en metingen van <a href="https://www.buienradar.nl" target="_blank" rel="noopener">Buienradar.nl</a>.') +
+    ' Zon en schemer rekent de app zelf uit.';
   src.appendChild(lic);
   c.appendChild(src);
 
@@ -3530,20 +3615,21 @@ window.Regen = api;
    They get the internals they test from here; returns a promise of the results. */
 function runTests() {
   const internals = {
-    $, b, BEAUFORT, beaufort, blendRain, card, catmullRomPath, certainty, chartSkyPalette, clearSky, cloudWord, compass,
-    DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong, deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS,
-    ENS_BAND, ensDayChance, ensLegend, errorNote, errorState, fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis,
-    FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly, geoSync, goBack, h, haversineKm, here, hereStep,
-    heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS, joinNl, KIND_RANK, kindWord, makeTree,
-    makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5, MODELS, monotonePath, nav, navSettle,
-    nextRain, niceScale, nowcastUrl, nowKind, obsSky, pageTitle, parseEcmwf, parseEnsemble, parseForecast, parseObs,
-    parseRaintext, placeFromPdok, placeFromWorld, placeUrlNl, placeUrlWorld, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd,
-    ptrHide, ptrMove, ptrStart, quantile, rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview,
-    renderRain, renderWeek, scrollJump, setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene,
-    smoothAt, solarEvents, spanFor, staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS,
-    sunGlyph, sunPhase, sunWeatherKind, sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel,
-    tickStepHours, tintCover, TIP_GAP, todayRange, tooltipEl, toTop, TREE, treeView, VARS, weatherAt, weatherIcon,
-    weatherLine, weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast
+    $, apiBaseFrom, b, BEAUFORT, beaufort, blendRain, card, catmullRomPath, certainty, chartSkyPalette, clearSky,
+    cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong, deriveCloudTotal, descKind, drawChart,
+    dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState, fmtDayTime, fmtMm, fmtNum, fmtProb,
+    fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly, geoSync, goBack, h, haversineKm,
+    here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS, joinNl, KIND_RANK, kindWord,
+    makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5, MODELS, monotonePath, nav,
+    navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle, parseEcmwf, parseEnsemble,
+    parseForecast, parseObs, parsePoint, parseRaintext, placeFromPdok, placeFromWorld, placeUrlNl, placeUrlWorld,
+    PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile, rainRow, raintextToMmh,
+    readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump, setTree, setWindField,
+    skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor, staleSince, staleText, state,
+    STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind, sunWords, swipe, swipeEnd,
+    swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP, todayRange, tooltipEl, toTop, TREE,
+    treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine, weekDays, whenWords, wholeDeg, WIND_FIELD,
+    windTree, withDays, withPast
   };
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');

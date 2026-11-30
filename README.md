@@ -8,6 +8,7 @@ Smartphone-prototype van een buienapp op basis van fijnmazige weermodellen. Geen
 - `tests.js` – zelftests, alleen geladen met `?test=1`
 - `sw.js`, `manifest.json`, `icon.svg` – app-schil voor het beginscherm
 - `.github/` – zelftests en publiceren via GitHub Actions
+- `backend/` – eigen server voor radar, metingen en waarschuwingen van het KNMI (fase 1, zie `backend/README.md`)
 
 ## Starten
 
@@ -639,3 +640,14 @@ Op verzoek van Ima (30 november 2026), als eerste stap richting backend en app-w
 - **Tests als poort.** GitHub Actions draait de zelftests bij elke push in headless Chrome, zonder netwerk naar buiten en in Nederlandse tijd; `main` gaat pas live als ze allemaal slagen. GitHub Pages publiceert sindsdien via Actions in plaats van rechtstreeks vanaf de branch. De cachenaam krijgt bij het publiceren de commitcode erbij.
 - **Dode code weg:** `compareRain` met `COMPARE_HOURS` en zijn zeven tests, `ensembleCard`, `horizonFoot`, `ensFoot`, `state.rainModel` en AROME in `MODELS` (werd sinds versie 13 niet meer opgevraagd). ICON-D2 blijft: de temperatuur komt daarvandaan. De test van afgeleide bewolking gebruikt nu ICON-D2 zonder `cloud_cover`.
 - Cache v40. Zelftests: 92 (min de zeven van `compareRain`; drie AROME-tests herschreven naar ICON-D2).
+
+## Versie 41: de backend, fase 1 (radar, metingen en waarschuwingen van het KNMI)
+
+Op verzoek van Ima (30 november 2026), stap 2 fase 1 van het stappenplan. Besluiten: gratis app, Capacitor, een kleine VPS in de EU; eerst radar, metingen en waarschuwingen via het KNMI, de modellen later.
+
+- **Backend** in `backend/` (Python): leest de KNMI-radarverwachting (`radar_forecast`), de 10-minutenmetingen en de waarschuwingen, en geeft per plek één JSON (`/v1/point`). Alles in UTC (F14). Nieuwe bestanden komen via de MQTT-meldingen van het KNMI; de sleutel blijft op de server. Details en het JSON-formaat in `backend/README.md`.
+- **De app** gebruikt de backend alleen met `?api=<adres>`, en alleen voor adressen op deze computer of het thuisnetwerk (zodat een link je locatie niet naar een vreemde server kan sturen). Eén verzoek geeft radar, meting en waarschuwingen (`parsePoint`); de app splitst het, zodat de rest van de app zijn gewone bronnen ziet. Zonder de parameter blijft alles bij Buienradar, tot de server live staat.
+- **Waarschuwingen** (F24): met de backend staan ze bovenaan Overzicht als kaart per waarschuwing (`warnBlock`): kleur, wat en wanneer; open met de tekst en het advies van het KNMI. Info heeft er een vraag over; zonder backend verwijst die naar knmi.nl.
+- **Metingen tot 25 km** (F9, `OBS_MAX_KM`): verder weg telt een station niet meer als meting en zegt de tegel "verwacht". Dat geldt ook met Buienradar. Stations op zee laat de backend weg.
+- Vergeleken met Buienradar op 30 november 17:40: temperatuur, vocht, luchtdruk, wind, zicht en zonnekracht zijn dezelfde KNMI-metingen; de gevoelstemperatuur van de backend wijkt hooguit 0,1 °C af. De omschrijving verschilt soms (KNMI "Nevel", Buienradar "Zwaar bewolkt") maar geeft hetzelfde icoontje. Of de radar bij een bui op dezelfde minuut valt is nog niet getoetst (het was droog): `backend/tools/vergelijk_buienradar.py`.
+- Cache v41. Zelftests: 96 (vier erbij: de schakelaar, het antwoord van de server, de grens van 25 km, de waarschuwingskaart; Info telt nu vijftien vragen). Backend: 37 tests, ook in GitHub Actions.

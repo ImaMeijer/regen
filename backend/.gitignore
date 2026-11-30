@@ -1,0 +1,6 @@
+# sleutels en opgehaalde KNMI-bestanden horen niet in de repo
+.env
+data/
+__pycache__/
+*.egg-info/
+.pytest_cache/

@@ -1,0 +1,111 @@
+"""HTTP API: one JSON per location (GET /v1/point?lat=..&lon=..) and a health check (GET /health).
+
+All times are UTC (ISO 8601 with Z). The app gets the radar slots for its point, the land stations within
+STATION_KM (the app picks what it needs: the nearest within 25 km counts as measured, visibility within 30 km,
+sunshine weighted within 40 km) and the warnings that cover its point."""
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import math
+
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from .store import Store, utcnow
+
+API_VERSION = 1
+STATION_KM = 40
+# how old a source may be before /health reports it (the app judges freshness itself from the times it gets)
+MAX_AGE = {'nowcast': dt.timedelta(minutes=20), 'observations': dt.timedelta(minutes=40), 'warnings': dt.timedelta(hours=26)}
+SOURCE_NAMES = {
+    'nowcast': 'KNMI radar_forecast 2.0',
+    'observations': 'KNMI 10-minute-in-situ-meteorological-observations 1.0',
+    'warnings': 'KNMI-public-weather-warnings 1.0',
+}
+ATTRIBUTION = 'Bron: KNMI (CC BY 4.0), https://dataplatform.knmi.nl'
+CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET', 'Vary': 'Origin'}
+
+
+def iso(t: dt.datetime | None) -> str | None:
+    return None if t is None else t.astimezone(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def _round(v, nd=1):
+    return None if v is None else round(v, nd)
+
+
+def point_json(store: Store, lat: float, lon: float, now: dt.datetime | None = None) -> dict:
+    now = now or utcnow()
+    out = {'version': API_VERSION, 'lat': lat, 'lon': lon, 'generated': iso(now), 'attribution': ATTRIBUTION,
+           'nowcast': None, 'observations': None, 'warnings': None}
+
+    e = store.get('nowcast')
+    if e:
+        slots = e.value.point(lat, lon)
+        if slots is not None:
+            out['nowcast'] = {'source': SOURCE_NAMES['nowcast'], 'file': e.filename, 'issued': iso(e.data_time),
+                              'fetched': iso(e.fetched), 'step_minutes': 5,
+                              'slots': [{'start': iso(s['start']), 'mmh': s['mmh']} for s in slots]}
+
+    e = store.get('observations')
+    if e:
+        stations = []
+        for s in e.value.near(lat, lon, STATION_KM):
+            stations.append({
+                'id': s['id'], 'name': s['name'], 'lat': s['lat'], 'lon': s['lon'], 'dist_km': s['dist_km'],
+                'temp': _round(s['temp']), 'feel': _round(s['feel']), 'humidity': _round(s['humidity'], 0),
+                'pressure': _round(s['pressure']), 'wind_ms': _round(s['wind_ms']), 'gust_ms': _round(s['gust_ms']),
+                'wind_dir': _round(s['wind_dir'], 0), 'visibility_m': _round(s['visibility_m'], 0),
+                'ww': s['ww'], 'cloud_okta': s['cloud_okta'], 'sun_wm2': _round(s['sun_wm2'], 0),
+                'rain_mmh': _round(s['rain_mmh'], 2), 'desc': s['desc'],
+            })
+        out['observations'] = {'source': SOURCE_NAMES['observations'], 'file': e.filename, 'time': iso(e.data_time),
+                               'fetched': iso(e.fetched), 'stations': stations}
+
+    e = store.get('warnings')
+    if e:
+        out['warnings'] = {'source': SOURCE_NAMES['warnings'], 'file': e.filename, 'issued': iso(e.data_time),
+                           'fetched': iso(e.fetched), 'active': e.value.at(lat, lon, now)}
+    return out
+
+
+def _coord(req: Request, name: str, lo: float, hi: float) -> float | None:
+    try:
+        v = float(req.query_params[name])
+    except (KeyError, ValueError):
+        return None
+    return round(v, 3) if math.isfinite(v) and lo <= v <= hi else None
+
+
+def create_app(store: Store, on_startup=None) -> Starlette:
+    async def point(req: Request):
+        lat, lon = _coord(req, 'lat', -90, 90), _coord(req, 'lon', -180, 180)
+        if lat is None or lon is None:
+            return JSONResponse({'error': 'lat en lon nodig, in graden'}, status_code=400, headers=CORS)
+        return JSONResponse(point_json(store, lat, lon),
+                            headers={**CORS, 'Cache-Control': 'public, max-age=60'})
+
+    async def health(req: Request):
+        now = utcnow()
+        report, ok = {}, True
+        for kind, max_age in MAX_AGE.items():
+            e, err = store.get(kind), store.errors.get(kind)
+            age = (now - e.data_time) if e else None
+            fresh = e is not None and age <= max_age
+            ok = ok and fresh
+            report[kind] = {'file': e.filename if e else None, 'data_time': iso(e.data_time) if e else None,
+                            'age_minutes': round(age.total_seconds() / 60, 1) if age is not None else None,
+                            'fresh': fresh, 'last_error': {'at': iso(err[0]), 'message': err[1]} if err else None}
+        return JSONResponse({'ok': ok, 'now': iso(now), 'sources': report}, status_code=200 if ok else 503,
+                            headers={**CORS, 'Cache-Control': 'no-store'})
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        if on_startup:
+            on_startup()
+        yield
+
+    return Starlette(routes=[Route('/v1/point', point), Route('/health', health)], lifespan=lifespan)

@@ -695,3 +695,17 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .now-top { padding-bottom: 6px; }
 .now-card .rain-row { min-height: 32px; padding-top: 5px; padding-bottom: 5px; }
 main.ov .card.hours .hour-strip { padding-top: 6px; }
+
+/* v41: KNMI weather warnings on Overzicht, one card per warning that opens to the KNMI's own text */
+.card.alert { padding: var(--sp-2) var(--sp-3); }
+.alert summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--t-body); }
+.alert summary::-webkit-details-marker { display: none; }
+.alert summary::after { content: '›'; margin-left: auto; color: var(--label-3); font-size: 20px; transition: transform var(--dur-fast) var(--ease); }
+.alert[open] summary::after { transform: rotate(90deg); }
+.alert .alert-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--alert); box-shadow: 0 0 0 3px color-mix(in srgb, var(--alert) 35%, transparent); }
+.alert .alert-when { color: var(--label-2); }
+.alert p { margin: 8px 0 0; line-height: 1.4; }
+.alert p.foot { margin-bottom: 6px; }
+.alert-yellow { --alert: #ffd60a; }
+.alert-orange { --alert: #ff9f0a; }
+.alert-red { --alert: #ff453a; }

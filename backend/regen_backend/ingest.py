@@ -1,0 +1,181 @@
+"""Getting KNMI files in: once at start-up (the newest file per source), then live through the KNMI Notification
+Service (MQTT over WebSockets). Polling the API instead counts as abuse under KNMI fair use, so without a
+notification key the server only reads what is already on disk plus one start-up fetch."""
+from __future__ import annotations
+
+import glob
+import json
+import logging
+import os
+import queue
+import ssl
+import threading
+import uuid
+from dataclasses import dataclass
+from typing import Callable
+
+from .config import Settings
+from .knmi import OpenDataClient
+from .observations import read_observations
+from .radar import read_nowcast
+from .store import Store
+from .weather_warnings import read_warnings
+
+log = logging.getLogger('regen.ingest')
+
+
+@dataclass(frozen=True)
+class Source:
+    kind: str
+    dataset: str
+    version: str
+    suffix: str
+    read: Callable[[str], object]
+    time_of: Callable[[object], object]
+
+
+SOURCES = [
+    Source('nowcast', 'radar_forecast', '2.0', '.h5', read_nowcast, lambda v: v.issued),
+    Source('observations', '10-minute-in-situ-meteorological-observations', '1.0', '.nc', read_observations, lambda v: v.time),
+    Source('warnings', 'KNMI-public-weather-warnings', '1.0', '.json', read_warnings, lambda v: v.issued),
+]
+BY_TOPIC = {f'dataplatform/file/v1/{s.dataset}/{s.version}/created': s for s in SOURCES}
+
+
+class Ingest:
+    def __init__(self, settings: Settings, store: Store, client: OpenDataClient | None = None):
+        self.s, self.store = settings, store
+        self.client = client or (OpenDataClient(settings.api_key) if settings.api_key else None)
+        self.jobs: queue.Queue[tuple[Source, str]] = queue.Queue()
+
+    def _dir(self, src: Source) -> str:
+        return os.path.join(self.s.data_dir, src.dataset)
+
+    def load(self, src: Source, path: str) -> bool:
+        try:
+            value = src.read(path)
+        except Exception as e:  # noqa: BLE001 - a bad file must not stop the server
+            log.exception('kon %s niet lezen', path)
+            self.store.fail(src.kind, f'{os.path.basename(path)}: {e}')
+            return False
+        changed = self.store.put(src.kind, value, src.time_of(value), os.path.basename(path))
+        log.info('%s: %s %s', src.kind, os.path.basename(path), 'geladen' if changed else 'ouder dan wat er is, overgeslagen')
+        return changed
+
+    def load_from_disk(self) -> None:
+        """Newest file per source already on disk: data right after a restart, without a request to the KNMI."""
+        for src in SOURCES:
+            files = sorted(glob.glob(os.path.join(self._dir(src), '*' + src.suffix)))
+            if files:
+                self.load(src, files[-1])
+
+    def fetch(self, src: Source, filename: str) -> None:
+        if not filename.endswith(src.suffix):
+            return  # the warnings dataset also publishes CAP XML
+        target = os.path.join(self._dir(src), filename)
+        try:
+            if not os.path.exists(target):
+                if not self.client:
+                    raise RuntimeError('geen KNMI_API_KEY')
+                self.client.download(src.dataset, src.version, filename, self._dir(src))
+        except Exception as e:  # noqa: BLE001
+            log.warning('%s: downloaden van %s mislukt: %s', src.kind, filename, e)
+            self.store.fail(src.kind, f'downloaden mislukt: {e}')
+            return
+        if self.load(src, target):
+            self._prune(src)
+
+    def _prune(self, src: Source) -> None:
+        files = sorted(glob.glob(os.path.join(self._dir(src), '*' + src.suffix)))
+        for old in files[:-self.s.keep_files]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+
+    def fetch_latest(self) -> None:
+        """One listing per source: the newest file. Used at start-up and by `python -m regen_backend fetch`."""
+        for src in SOURCES:
+            try:
+                names = self.client.latest(src.dataset, src.version, 1, src.suffix) if self.client else []
+            except Exception as e:  # noqa: BLE001
+                log.warning('%s: lijst ophalen mislukt: %s', src.kind, e)
+                self.store.fail(src.kind, f'lijst ophalen mislukt: {e}')
+                continue
+            for name in names:
+                self.fetch(src, name)
+
+    # ---- live: KNMI Notification Service ----
+    def _worker(self) -> None:
+        while True:
+            src, name = self.jobs.get()
+            self.fetch(src, name)
+
+    def on_message(self, topic: str, payload: bytes) -> None:
+        src = BY_TOPIC.get(topic)
+        if not src:
+            return
+        name = filename_from_event(payload)
+        if name:
+            self.jobs.put((src, name))
+
+    def start_listening(self) -> threading.Thread | None:
+        if not self.s.notify_key:
+            log.warning('geen KNMI_NOTIFY_KEY: geen live updates (alleen wat bij het starten is opgehaald)')
+            return None
+        threading.Thread(target=self._worker, name='ingest-worker', daemon=True).start()
+        t = threading.Thread(target=self._mqtt_loop, name='knmi-mqtt', daemon=True)
+        t.start()
+        return t
+
+    def _client_id(self) -> str:
+        if self.s.mqtt_client_id:
+            return self.s.mqtt_client_id
+        path = os.path.join(self.s.data_dir, 'mqtt-client-id')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                return f.read().strip()
+        os.makedirs(self.s.data_dir, exist_ok=True)
+        cid = str(uuid.uuid4())
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(cid)
+        return cid
+
+    def _mqtt_loop(self) -> None:
+        import paho.mqtt.client as mqtt
+        from paho.mqtt.properties import Properties
+        from paho.mqtt.packettypes import PacketTypes
+
+        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self._client_id(), protocol=mqtt.MQTTv5, transport='websockets')
+        c.tls_set(tls_version=ssl.PROTOCOL_TLS_CLIENT)
+        c.username_pw_set('token', self.s.notify_key)  # the username is not used by the KNMI
+
+        def on_connect(client, userdata, flags, reason_code, props=None):
+            log.info('MQTT verbonden (%s), sessie aanwezig: %s', reason_code, getattr(flags, 'session_present', '?'))
+            for topic in BY_TOPIC:
+                client.subscribe(topic, qos=1)
+
+        c.on_connect = on_connect
+        c.on_message = lambda client, userdata, msg: self.on_message(msg.topic, msg.payload)
+        props = Properties(PacketTypes.CONNECT)
+        props.SessionExpiryInterval = 24 * 3600  # missed messages are kept for 24 h
+        c.reconnect_delay_set(min_delay=5, max_delay=300)
+        c.connect('mqtt.dataplatform.knmi.nl', 443, keepalive=60, clean_start=False, properties=props)
+        c.loop_forever(retry_first_connection=True)
+
+
+def filename_from_event(payload: bytes) -> str | None:
+    """The event (CloudEvents JSON) carries data.filename; fall back to the last part of data.url."""
+    try:
+        ev = json.loads(payload)
+    except ValueError:
+        return None
+    data = ev.get('data') if isinstance(ev, dict) else None
+    if not isinstance(data, dict):
+        return None
+    name = data.get('filename')
+    if not name and isinstance(data.get('url'), str):
+        name = data['url'].split('?')[0].rstrip('/').split('/')[-1]
+        if name == 'url':  # .../files/<name>/url
+            name = data['url'].split('?')[0].rstrip('/').split('/')[-2]
+    return name if isinstance(name, str) and name and '/' not in name and '\\' not in name else None
