@@ -65,6 +65,25 @@ Instellingen staan in de omgeving of in `backend/.env` (niet in git):
 Het KNMI verbiedt sleutels in een app en ziet steeds opnieuw opvragen als misbruik. Daarom komt een nieuw bestand
 binnen via een MQTT-melding en vraagt de server bij het starten alleen één keer het nieuwste bestand per bron op.
 
+## De server (live sinds 1 december 2026)
+
+- **Adres:** `https://api.regenapp.nl` (`/v1/point`, `/health`).
+- **Machine:** Netcup VPS 500 G12.5 (2 vCore x86, 4 GB, 64 GB, EU), Ubuntu 24.04, IPv4 62.83.153.216, tijdzone Amsterdam.
+- **Inloggen:** alleen met de SSH-sleutel `~/.ssh/regen_server` op de laptop: `ssh -i ~/.ssh/regen_server root@62.83.153.216`.
+- **Firewall:** binnen alleen SSH (ufw). De backend luistert alleen op `127.0.0.1:8080`. De buitenwereld komt via **Cloudflare Tunnel** (`cloudflared`, tunnel `regen-api`, configuratie in `/etc/cloudflared/config.yml`), dus er staan geen webpoorten open en HTTPS regelt Cloudflare. DNS: `api.regenapp.nl` is een CNAME naar de tunnel, in de Cloudflare-zone van regenapp.nl.
+- **Service:** `regen-backend` (systemd, `deploy/regen-backend.service`), draait als gebruiker `regen` en mag alleen in `/var/lib/regen` schrijven. De sleutels staan in `/etc/regen/regen.env` (alleen root en `regen`); vervangen kan met `regen-sleutels` op de server.
+- **Beveiligingsupdates** gaan automatisch (unattended-upgrades).
+
+Opnieuw opbouwen of bijwerken:
+
+| Wat | Hoe |
+|---|---|
+| Kale server inrichten | `ssh … root@IP 'bash -s' < backend/deploy/server-inrichten.sh` |
+| Nieuwe versie van de backend erop zetten | `bash backend/deploy/deploy.sh` (vanaf de laptop, Git Bash) |
+| Sleutels vervangen | `ssh -t … root@IP regen-sleutels` |
+| Logboek bekijken | `ssh … root@IP journalctl -u regen-backend -n 50` |
+| Cloudflare Tunnel opnieuw koppelen | `cloudflared tunnel login` op de server, link openen, dan `tunnel create`, `tunnel route dns` en `/etc/cloudflared/config.yml` zoals hierboven |
+
 ## Vergelijken met Buienradar
 
 `python -I tools/vergelijk_buienradar.py --api http://127.0.0.1:8080` legt de radar van de backend vakje voor vakje
@@ -73,7 +92,7 @@ Draai het bij de eerstvolgende bui.
 
 ## Nog niet gedaan (zie het stappenplan)
 
-- De server zelf: een VPS in de EU met Cloudflare ervoor (accounts en sleutels regelt Ima).
-- De live meldingen (MQTT) zijn gebouwd maar nog niet getest: daarvoor is de meldingensleutel nodig.
+- ~~De server zelf~~: staat sinds 1 december 2026 (zie hierboven).
+- ~~De live meldingen (MQTT)~~: getest op 1 december 2026, lokaal en op de server.
 - Bewaking die een seintje geeft als `/health` faalt.
 - De app standaard naar de backend laten wijzen zodra die live staat.

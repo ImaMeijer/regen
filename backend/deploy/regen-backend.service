@@ -1,0 +1,28 @@
+[Unit]
+Description=Regen-backend (KNMI-radar, metingen en waarschuwingen per plek)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=regen
+Group=regen
+WorkingDirectory=/opt/regen
+EnvironmentFile=/etc/regen/regen.env
+Environment=REGEN_DATA_DIR=/var/lib/regen
+# alleen op de server zelf; de buitenwereld komt via cloudflared
+ExecStart=/opt/regen/venv/bin/python -m regen_backend serve --host 127.0.0.1 --port 8080
+Restart=always
+RestartSec=5
+
+# afschermen: de backend mag alleen in zijn eigen datamap schrijven
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/regen
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

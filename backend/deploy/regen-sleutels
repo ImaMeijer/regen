@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Vraagt de twee KNMI-sleutels en zet ze in /etc/regen/regen.env (alleen leesbaar voor root en de backend).
+# Wat je plakt wordt niet getoond. Gebruik op de server:  regen-sleutels
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Draai dit als root."; exit 1; }
+read -rsp "KNMI Open Data API-sleutel (plakken, Enter): " api; echo
+read -rsp "KNMI Notification Service-sleutel (plakken, Enter): " notify; echo
+api=$(printf '%s' "$api" | tr -d '[:space:]'); notify=$(printf '%s' "$notify" | tr -d '[:space:]')
+if [ -z "$api" ] || [ -z "$notify" ]; then echo "Beide sleutels zijn nodig; er is niets veranderd."; exit 1; fi
+if [ "$api" = "$notify" ]; then echo "De twee sleutels zijn gelijk; dat klopt niet. Er is niets veranderd."; exit 1; fi
+umask 027
+tmp=$(mktemp /etc/regen/.regen.env.XXXXXX)
+printf 'KNMI_API_KEY=%s\nKNMI_NOTIFY_KEY=%s\n' "$api" "$notify" > "$tmp"
+chown root:regen "$tmp"; chmod 640 "$tmp"; mv "$tmp" /etc/regen/regen.env
+systemctl restart regen-backend
+echo "Opgeslagen (${#api} en ${#notify} tekens); de backend is opnieuw gestart."
