@@ -4,21 +4,21 @@
 window.RegenTests = function runTests(R) {
   'use strict';
   const {
-    $, apiBaseFrom, b, BEAUFORT, beaufort, blendRain, card, catmullRomPath, certainty, chartSkyPalette, clearSky,
-    cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong, deriveCloudTotal, descKind, drawChart,
-    dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState, fmtDayTime, fmtMm, fmtNum, fmtProb,
-    fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly, geoSync, goBack, h, haversineKm,
-    here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS, joinNl, KIND_RANK, kindWord,
-    makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5, MODELS, monotonePath, nav,
-    navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle, parseEcmwf, parseEnsemble,
-    parseForecast, parseObs, parsePoint, parseRaintext, placeFromPdok, placeFromWorld, placeUrlNl, placeUrlWorld,
-    PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile, rainRow, raintextToMmh,
-    readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump, setTree, setWindField,
-    skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor, staleSince, staleText, state,
-    STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind, sunWords, swipe, swipeEnd,
-    swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP, todayRange, tooltipEl, toTop, TREE,
-    treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine, weekDays, whenWords, wholeDeg, WIND_FIELD,
-    windTree, withDays, withPast
+    $, API_BASE, API_PROD, apiBaseFrom, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
+    deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
+    fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
+    geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS,
+    joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
+    MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePoint, parseRaintext, placeFromPdok, placeFromWorld,
+    placeUrlNl, placeUrlWorld, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
+    rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
+    setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
+    staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
+    sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
+    todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
+    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast
   } = R;
 
   const results = [];
@@ -1032,7 +1032,7 @@ window.RegenTests = function runTests(R) {
       for (const d of qs) ok(d.querySelector('summary').textContent.trim().endsWith('?'), 'een vraag: ' + d.querySelector('summary').textContent);
       for (const words of ['HARMONIE-AROME', 'ICON-D2-EPS', 'Zonder verbinding', 'neerslagstaaf', 'Windpijlen', 'Zoomen', 'weerbeeld van een dag', 'ECMWF-ensemble'])
         ok(host.textContent.includes(words), 'tekst behouden: ' + words);
-      eq(host.querySelectorAll('table.src tbody tr').length, 6, 'zes bronnen'); eq(host.querySelectorAll('table.bft tr').length, BEAUFORT.length);
+      eq(host.querySelectorAll('table.src tbody tr').length, API_BASE ? 7 : 6, 'zeven bronnen met de eigen server (v42: waarschuwingen erbij), anders zes'); eq(host.querySelectorAll('table.bft tr').length, BEAUFORT.length);
       ok(!host.querySelector('.card.info h2') || host.querySelector('.card.info h2').textContent !== 'Wat er niet lukte', 'geen foutkaart zonder fouten');
     } finally { state.errors = saved; }
   });
@@ -1124,6 +1124,9 @@ window.RegenTests = function runTests(R) {
     eq(apiBaseFrom('https://ergens.example.com'), null, 'een vreemde server krijgt je locatie niet');
     eq(apiBaseFrom('http://iemand:geheim@localhost:1'), null);
     eq(apiBaseFrom('javascript:alert(1)'), null); eq(apiBaseFrom(''), null); eq(apiBaseFrom(null), null); eq(apiBaseFrom('geen adres'), null);
+    // v42: zonder ?api de eigen server (deze test draait met ?test=1 en zonder ?api)
+    eq(API_PROD, 'https://api.regenapp.nl'); eq(API_BASE, API_PROD, 'standaard de eigen server');
+    ok(pointUrl(52.3701, 4.9).startsWith('https://api.regenapp.nl/v1/point?lat=52.370&lon=4.900'), 'positie op 3 decimalen: ' + pointUrl(52.3701, 4.9));
   });
   test('backend v41: antwoord van de server → radar, meting en waarschuwingen', () => {
     const json = { version: 1, lat: 52.37, lon: 4.9,

@@ -651,3 +651,13 @@ Op verzoek van Ima (30 november 2026), stap 2 fase 1 van het stappenplan. Beslui
 - **Metingen tot 25 km** (F9, `OBS_MAX_KM`): verder weg telt een station niet meer als meting en zegt de tegel "verwacht". Dat geldt ook met Buienradar. Stations op zee laat de backend weg.
 - Vergeleken met Buienradar op 30 november 17:40: temperatuur, vocht, luchtdruk, wind, zicht en zonnekracht zijn dezelfde KNMI-metingen; de gevoelstemperatuur van de backend wijkt hooguit 0,1 °C af. De omschrijving verschilt soms (KNMI "Nevel", Buienradar "Zwaar bewolkt") maar geeft hetzelfde icoontje. Of de radar bij een bui op dezelfde minuut valt is nog niet getoetst (het was droog): `backend/tools/vergelijk_buienradar.py`.
 - Cache v41. Zelftests: 96 (vier erbij: de schakelaar, het antwoord van de server, de grens van 25 km, de waarschuwingskaart; Info telt nu vijftien vragen). Backend: 37 tests, ook in GitHub Actions.
+
+## Versie 42: de app gebruikt de eigen server
+
+Op verzoek van Ima (1 december 2026), nu de backend live staat op `https://api.regenapp.nl` (Netcup VPS met Cloudflare Tunnel, zie `backend/README.md`).
+
+- **Radar, metingen en waarschuwingen komen standaard van de eigen server** (`API_PROD`), dus van het KNMI. Buienradar wordt niet meer opgevraagd. `?api=<adres>` wijst naar een testserver (alleen op deze computer of het thuisnetwerk); `?api=uit` gaat terug naar Buienradar, om te vergelijken.
+- **Privacy:** Info zegt nu dat je positie, afgerond op ongeveer 100 meter, naar de eigen server gaat (via Cloudflare), en dat die hem niet bewaart. De server houdt daarom geen toegangslog bij (`access_log=False`): een opvraag bevat de positie.
+- **Info** noemt de KNMI-bronnen, met een regel Waarschuwingen in de brontabel en de vraag over waarschuwingen. Zonder server (alleen met `?api=uit`) blijft de oude tekst.
+- **Eerste vergelijking met Buienradar tijdens regen** (1 december, 21:50, Amsterdam, lichte regen): het eerste uur dezelfde natte vakjes en ongeveer dezelfde hoeveelheid (KNMI 0,12–0,48, Buienradar 0,29–0,49 mm/u). Daarna laat de KNMI-verwachting (pySTEPS) de lichte regen uitdoven vanaf ongeveer 45 minuten vooruit, terwijl Buienradar hem tot het eind van de 2 uur vasthoudt. De KNMI-waarden gaan in stappen van 0,12 mm/u (0,01 mm per 5 minuten), dus heel lichte motregen valt weg. Wie gelijk had, moet een toets tegen de gemeten radar uitwijzen.
+- Cache v42. Zelftests: 96 (de schakelaar test ook de standaard; de brontabel telt zeven regels met de eigen server).

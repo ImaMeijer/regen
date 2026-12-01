@@ -1,8 +1,8 @@
-/* Service worker: app-schil offline beschikbaar. Data (Open-Meteo, Buienradar) gaat er bewust buiten om:
+/* Service worker: app-schil offline beschikbaar. Data (Open-Meteo, de eigen server api.regenapp.nl) gaat er bewust buiten om:
    de app bewaart zelf de laatste versie mét ophaaltijd en meldt het als die verouderd is.
    Bij het publiceren zet GitHub Actions de commitcode achter CACHE (regen-v40-abc1234), zodat oude schillen
    altijd worden opgeruimd. Het nummer hier ophogen geeft een versie een nummer en een tag. */
-const CACHE = 'regen-v41';
+const CACHE = 'regen-v42';
 const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {

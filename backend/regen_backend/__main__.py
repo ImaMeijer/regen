@@ -37,7 +37,9 @@ def main() -> None:
         ingest.start_listening()
 
     import uvicorn
-    uvicorn.run(create_app(store, startup), host=args.host, port=args.port, log_level='info', proxy_headers=True)
+    # no access log: a request line holds the user's position, and the server does not keep positions
+    uvicorn.run(create_app(store, startup), host=args.host, port=args.port, log_level='info', proxy_headers=True,
+                access_log=False)
 
 
 if __name__ == '__main__':

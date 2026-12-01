@@ -984,9 +984,9 @@ try {
 // the radar for where you are, to about 100 m (3 decimals; until v35 two, about 1 km): the radar's own cells are about 1 km
 const nowcastUrl = (lat, lon) => `https://gpsgadget.buienradar.nl/data/raintext?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
 /* v41, phase 1 of the backend: radar, measurements and warnings from the KNMI through our own server, one JSON per
-   place (backend/ in this repo). Until it is live it is switched on with ?api=<address>, only for this computer
-   or the home network, so a link cannot send someone's location to a server of its own choosing. Without it the
-   app uses Buienradar as before. */
+   place (backend/ in this repo). v42: the app uses that server (API_PROD) by default. ?api=<address> points it to a
+   test server, but only on this computer or the home network, so a link cannot send someone's location to a server
+   of its own choosing; ?api=uit goes back to Buienradar, to compare. */
 function apiBaseFrom(param) {
   if (!param) return null;
   let u;
@@ -996,7 +996,13 @@ function apiBaseFrom(param) {
   if (!local || !/^https?:$/.test(u.protocol) || u.username || u.password) return null;
   return u.origin + u.pathname.replace(/\/+$/, '');
 }
-const API_BASE = (() => { try { return apiBaseFrom(new URLSearchParams(location.search).get('api')); } catch (e) { return null; } })();
+const API_PROD = 'https://api.regenapp.nl';
+const API_BASE = (() => {
+  try {
+    const q = new URLSearchParams(location.search).get('api');
+    return q === 'uit' ? null : apiBaseFrom(q) || API_PROD;
+  } catch (e) { return API_PROD; }
+})();
 const pointUrl = (lat, lon) => `${API_BASE}/v1/point?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
 /* The server's JSON (all times UTC) → what the rest of the app already knows: the radar as [{t, v}] with t the start
    of a 5-minute slot, the measurements through parseObs (the stations put in the shape of the Buienradar feed), and
@@ -2728,7 +2734,7 @@ function renderInfo(c) {
   sec('Beaufort volgens KNMI', [
     '<table class="bft">' + BEAUFORT.map((b, i) => `<tr><td class="num">${i}</td><td>${b[0]}</td><td>${b[1]}</td></tr>`).join('') + '</table>',
   ]);
-  c.appendChild(h('p', 'info-foot', 'Deze app is een privéprototype. Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; er worden geen gegevens verzameld. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden, en buiten Nederland naar BigDataCloud. Het weer zelf wordt voor je positie opgevraagd bij Buienradar (afgerond op ongeveer 100 meter) en bij Open-Meteo (ongeveer 10 meter). Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.'));
+  c.appendChild(h('p', 'info-foot', 'Deze app is een privéprototype. Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; er worden geen gegevens verzameld. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden, en buiten Nederland naar BigDataCloud. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet) en bij Open-Meteo (ongeveer 10 meter). Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.'));
 }
 
 /* ---------------- Wind ---------------- */
@@ -3615,21 +3621,21 @@ window.Regen = api;
    They get the internals they test from here; returns a promise of the results. */
 function runTests() {
   const internals = {
-    $, apiBaseFrom, b, BEAUFORT, beaufort, blendRain, card, catmullRomPath, certainty, chartSkyPalette, clearSky,
-    cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong, deriveCloudTotal, descKind, drawChart,
-    dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState, fmtDayTime, fmtMm, fmtNum, fmtProb,
-    fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly, geoSync, goBack, h, haversineKm,
-    here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS, joinNl, KIND_RANK, kindWord,
-    makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5, MODELS, monotonePath, nav,
-    navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle, parseEcmwf, parseEnsemble,
-    parseForecast, parseObs, parsePoint, parseRaintext, placeFromPdok, placeFromWorld, placeUrlNl, placeUrlWorld,
-    PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile, rainRow, raintextToMmh,
-    readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump, setTree, setWindField,
-    skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor, staleSince, staleText, state,
-    STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind, sunWords, swipe, swipeEnd,
-    swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP, todayRange, tooltipEl, toTop, TREE,
-    treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine, weekDays, whenWords, wholeDeg, WIND_FIELD,
-    windTree, withDays, withPast
+    $, API_BASE, API_PROD, apiBaseFrom, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
+    deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
+    fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
+    geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS,
+    joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
+    MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePoint, parseRaintext, placeFromPdok, placeFromWorld,
+    placeUrlNl, placeUrlWorld, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
+    rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
+    setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
+    staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
+    sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
+    todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
+    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast
   };
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
