@@ -37,25 +37,27 @@ De taak `regen-mist-check` vult dit bestand: per run een regel onder Logboek en 
 ## Logboek
 
 - **30 november 2026 (opzet):** script geschreven en gedraaid tot 30 november 16:00. 29 november is compleet (KNMI voor 0 en 1 uur, daarna METAR), 30 november voorlopig. De zelftest van app.js en de modeluren van 29–30 november kloppen precies met de app. Eén mistperiode, die van de eerste nacht.
+- **1 december 2026:** 30 november is nu compleet (t/m 23:00), nog op METAR; KNMI nog niet over voor 29 (22 uur) en 30 november. Geen nieuwe mist: de avond van 30 november bleef droog van mist in meting en model. De mistperiode van 29–30 november is ongewijzigd (kort tevoren +2 u / +2 u, een dag vooraf −1 u / +4 u); dagdelen nu 2 van 2 dagen goed. Alle bronnen gelukt, geen "Let op". Het script leest de mistregel nu uit de werkmap van app.js in plaats van de branch `mist` (de regel is gemerged); de waarden zijn gelijk (FOG_VIS 1000 m, FOG_PART_MIN 2).
 
 ---
 
 ## Lopende stand
 
-_Bijgewerkt op 30 november 2026 (16:00), 2 dagen (29 en 30 november; 30 november voorlopig)._
+_Bijgewerkt op 1 december 2026, 2 dagen (29 t/m 30 november 2026)._
 
-- **Eén mistnacht, dus nog geen oordeel.** De laatste run zag de mist 2 uur te laat komen en 2 uur te laat optrekken (hele uren; met de METAR-tijden 2 tot 3 uur). De run van een dag eerder zag hem een uur te vroeg komen en 4 uur te laat optrekken, tot in de middag.
-- **Per uur raakte HARMONIE de mist goed:** 14 van 16 gemeten misturen kort tevoren (de twee missers zijn het begin, 18 en 19 uur), 16 van 16 een dag vooraf. Vals alarm: kort tevoren 2 uur (10 en 11 uur op 30 november), een dag vooraf 5 (17 uur op 29 november en 10–13 uur op 30 november).
-- **Dagdelen:** 29 november gaf de app terecht "mist in de avond"; voor 30 november wacht de dag nog op de avond.
-- **Het model maakt de mist te dicht:** het middelste zicht in de kern 100–220 m tegen 250–650 m gemeten. Daarom zegt de app alleen uit een meting "dichte mist". Voor de grens van 1 km maakt dat deze nacht niets uit: 500 m, 750 m en 1,5 km geven voor de laatste run dezelfde uren.
+- **Nog steeds één mistnacht, dus nog geen oordeel** over het optrekken (de beslisregel vraagt minstens 5 periodes). In die ene nacht trok HARMONIE de mist te laat op: kort tevoren +2 u (met de METAR-tijden 2 tot 3 uur), een dag vooraf +4 u, tot in de middag.
+- **Per uur raak:** kort tevoren 14 van 16 gemeten misturen (de missers zijn het late begin, 18 en 19 uur op 29 november), een dag vooraf 16 van 16. Vals alarm: 2 uur kort tevoren en 5 uur een dag vooraf, allemaal aan de randen van de mistperiode; geen losse mistperiode die niet gemeten werd.
+- **Dagdelen kloppen:** 30 november is nu compleet en de app noemde terecht "nacht en ochtend" (en 29 november "avond"): 2 van 2 dagen goed, voor beide runs.
+- **Gevoeligheid:** geen variant doet het beter dan de regel van de app. Kort tevoren geven 500 m, 750 m en 1,5 km dezelfde uren; zonder mediaan wordt het een uur slechter, en een dag vooraf maakt "vanaf 1 mistuur" de dagdelen fout. De grenzen blijven, maar op één nacht zegt dat weinig.
+- 30 november draait nog op METAR; de cijfers kunnen iets schuiven als de KNMI-uurgegevens binnen zijn.
 
-_Mistregel uit app.js (branch mist): FOG_VIS = 1000 m, FOG_PART_MIN = 2. Gerekend t/m 30 nov 16:00 (lokale tijd). Opgehaald: HARMONIE, KNMI, METAR._
+_Mistregel uit app.js (werkmap): FOG_VIS = 1000 m, FOG_PART_MIN = 2. Gerekend t/m 30 nov 23:00 (lokale tijd). Opgehaald: HARMONIE, KNMI, METAR._
 
 ### Stand
 
-- Dagen: 2 (zo 29 november 2026 t/m ma 30 november 2026, de laatste voorlopig), met gemeten mist: 2; met mist in HARMONIE kort tevoren: 2, een dag vooraf: 2.
-- HARMONIE kort tevoren: per uur 14 van 16 gemeten misturen geraakt (88 %), 2 uur vals alarm; dagdelen 1 van 1 hele dagen goed (4 van 4 dagdelen).
-- HARMONIE een dag vooraf: per uur 16 van 16 gemeten misturen geraakt (100 %), 5 uur vals alarm; dagdelen 1 van 1 hele dagen goed (4 van 4 dagdelen).
+- Dagen: 2 (zo 29 november 2026 t/m ma 30 november 2026), met gemeten mist: 2; met mist in HARMONIE kort tevoren: 2, een dag vooraf: 2.
+- HARMONIE kort tevoren: per uur 14 van 16 gemeten misturen geraakt (88 %), 2 uur vals alarm; dagdelen 2 van 2 hele dagen goed (8 van 8 dagdelen).
+- HARMONIE een dag vooraf: per uur 16 van 16 gemeten misturen geraakt (100 %), 5 uur vals alarm; dagdelen 2 van 2 hele dagen goed (8 van 8 dagdelen).
 - Mistperiodes, kort tevoren: begin gemiddeld +2 u (1 periode), einde gemiddeld +2 u (1 periode: 1 te laat opgetrokken, 0 te vroeg, 0 binnen het uur).
 - Mistperiodes, een dag vooraf: begin gemiddeld −1 u (1 periode), einde gemiddeld +4 u (1 periode: 1 te laat opgetrokken, 0 te vroeg, 0 binnen het uur).
 - Mistperiodes: 1 gemeten, 0 door beide runs gemist; vals alarm (mist in het model, niet gemeten): kort tevoren 0, een dag vooraf 0.
@@ -78,13 +80,13 @@ De meting houdt 1 km vast; alleen de regel voor HARMONIE verandert. Raak / gemis
 
 | Regel voor HARMONIE | Kort tevoren: raak / gemist / vals | dagdelen | einde | Dag vooraf: raak / gemist / vals | dagdelen | einde |
 |---|---|---|---|---|---|---|
-| mediaan, onder 1 km (de app) | 14 / 2 / 2 | 1 van 1 | +2 u | 16 / 0 / 5 | 1 van 1 | +4 u |
-| mediaan, onder 500 m | 14 / 2 / 2 | 1 van 1 | +2 u | 14 / 2 / 4 | 1 van 1 | +4 u |
-| mediaan, onder 750 m | 14 / 2 / 2 | 1 van 1 | +2 u | 15 / 1 / 5 | 1 van 1 | +4 u |
-| mediaan, onder 1,5 km | 14 / 2 / 2 | 1 van 1 | +2 u | 16 / 0 / 5 | 1 van 1 | +4 u |
-| zonder mediaan, onder 1 km | 13 / 3 / 2 | 1 van 1 | +2 u | 15 / 1 / 5 | 1 van 1 | +4 u |
-| dagdeel vanaf 1 mistuur | 14 / 2 / 2 | 1 van 1 | +2 u | 16 / 0 / 5 | 0 van 1 | +4 u |
-| dagdeel vanaf 3 misturen | 14 / 2 / 2 | 1 van 1 | +2 u | 16 / 0 / 5 | 1 van 1 | +4 u |
+| mediaan, onder 1 km (de app) | 14 / 2 / 2 | 2 van 2 | +2 u | 16 / 0 / 5 | 2 van 2 | +4 u |
+| mediaan, onder 500 m | 14 / 2 / 2 | 2 van 2 | +2 u | 14 / 2 / 4 | 2 van 2 | +4 u |
+| mediaan, onder 750 m | 14 / 2 / 2 | 2 van 2 | +2 u | 15 / 1 / 5 | 2 van 2 | +4 u |
+| mediaan, onder 1,5 km | 14 / 2 / 2 | 2 van 2 | +2 u | 16 / 0 / 5 | 2 van 2 | +4 u |
+| zonder mediaan, onder 1 km | 13 / 3 / 2 | 2 van 2 | +2 u | 15 / 1 / 5 | 2 van 2 | +4 u |
+| dagdeel vanaf 1 mistuur | 14 / 2 / 2 | 2 van 2 | +2 u | 16 / 0 / 5 | 0 van 2 | +4 u |
+| dagdeel vanaf 3 misturen | 14 / 2 / 2 | 2 van 2 | +2 u | 16 / 0 / 5 | 2 van 2 | +4 u |
 
 ### Per dag
 
@@ -103,14 +105,14 @@ Meting: KNMI (2 uur) en METAR (22 uur), KNMI volgt.
 
 - Begin van de mist: Schiphol 18:00, kort tevoren 20:00 (+2 u), een dag vooraf 17:00 (−1 u).
 
-#### ma 30 november 2026 (voorlopig, t/m 16:00)
+#### ma 30 november 2026
 
 Meting: METAR, KNMI volgt.
 
 | | Misturen | Mist (lokaal) | Zicht in de mist | Dagdelen | Per uur: raak / gemist / vals |
 |---|---|---|---|---|---|
-| Schiphol | 10 | → 09:00 | 400–600 m | – | |
-| HARMONIE kort tevoren | 12 (10 icoon) | → 11:00 | 100–220 m | – | 10 / 0 / 2 |
-| HARMONIE een dag vooraf | 14 (13 icoon) | → 13:00 | 100–920 m | – | 10 / 0 / 4 |
+| Schiphol | 10 | → 09:00 | 400–600 m | nacht en ochtend | |
+| HARMONIE kort tevoren | 12 (10 icoon) | → 11:00 | 100–220 m | nacht en ochtend ✓ | 10 / 0 / 2 |
+| HARMONIE een dag vooraf | 14 (13 icoon) | → 13:00 | 100–920 m | nacht en ochtend ✓ | 10 / 0 / 4 |
 
 - Einde van de mist: Schiphol 09:00, kort tevoren 11:00 (+2 u), een dag vooraf 13:00 (+4 u).
