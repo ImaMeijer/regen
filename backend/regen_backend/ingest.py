@@ -73,6 +73,9 @@ class Ingest:
         if not filename.endswith(src.suffix):
             return  # the warnings dataset also publishes CAP XML
         target = os.path.join(self._dir(src), filename)
+        cur = self.store.get(src.kind)
+        if cur and cur.filename == filename and os.path.exists(target):
+            return  # already read (from disk at start-up, or a repeated notification)
         try:
             if not os.path.exists(target):
                 if not self.client:

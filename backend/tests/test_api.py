@@ -123,6 +123,7 @@ def test_fetch_skips_cap_xml_and_downloads_once(tmp_path):
     ing.client = FakeClient()
     ing.fetch(SOURCES[2], '2.49.0.0.528.0.NL.x.xml')
     ing.fetch(SOURCES[2], 'public_warnings_new.json')
-    ing.fetch(SOURCES[2], 'public_warnings_new.json')  # already on disk: no second download
+    first = store.get('warnings')
+    ing.fetch(SOURCES[2], 'public_warnings_new.json')  # already read: no second download, no second read
     assert FakeClient.calls == ['public_warnings_new.json']
-    assert store.get('warnings').filename == 'public_warnings_new.json'
+    assert store.get('warnings') is first and first.filename == 'public_warnings_new.json'
