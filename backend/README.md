@@ -84,6 +84,21 @@ Opnieuw opbouwen of bijwerken:
 | Logboek bekijken | `ssh … root@IP journalctl -u regen-backend -n 50` |
 | Cloudflare Tunnel opnieuw koppelen | `cloudflared tunnel login` op de server, link openen, dan `tunnel create`, `tunnel route dns` en `/etc/cloudflared/config.yml` zoals hierboven |
 
+## Bewaking
+
+De GitHub Action `Bewaking backend` (`.github/workflows/bewaking.yml`, script `.github/scripts/bewaking.py`) kijkt
+elk half uur (om :07 en :37) naar `/health`. Gaat dat twee keer op rij mis, met vijf minuten ertussen, dan opent
+de Action een issue "Storing: api.regenapp.nl" met het label `storing`. Daarin staat wat er mis is (server
+onbereikbaar of welke KNMI-bron te oud is) en waar je moet kijken. De eigenaar van de repo wordt erin genoemd,
+dus GitHub stuurt een melding. Zolang de storing duurt, komt er geen nieuw issue bij. Is het weer in orde, dan
+sluit de Action het issue met een opmerking. Een storing geeft dus één melding bij het begin en één bij het einde.
+
+- **Proberen zonder iets te veranderen:** `python -I .github/scripts/bewaking.py --droog`
+  (met `--url …/bestaat-niet --wacht 0` om een storing na te bootsen).
+- **Met de hand starten:** `gh workflow run bewaking.yml` (of met `-f url=… -f wacht=0` om te testen).
+- **Let op:** GitHub zet geplande workflows in een openbare repo uit na 60 dagen zonder commits, en mailt dat
+  vooraf. De Action weer aanzetten kan onder Actions. Een geplande run kan ook een paar minuten later starten.
+
 ## Vergelijken met Buienradar
 
 `python -I tools/vergelijk_buienradar.py --api http://127.0.0.1:8080` legt de radar van de backend vakje voor vakje
@@ -94,5 +109,5 @@ Draai het bij de eerstvolgende bui.
 
 - ~~De server zelf~~: staat sinds 1 december 2026 (zie hierboven).
 - ~~De live meldingen (MQTT)~~: getest op 1 december 2026, lokaal en op de server.
-- Bewaking die een seintje geeft als `/health` faalt.
+- ~~Bewaking die een seintje geeft als `/health` faalt~~: zie "Bewaking" hierboven (2 december 2026).
 - De app standaard naar de backend laten wijzen zodra die live staat.

@@ -1,0 +1,41 @@
+# Bewaking van de backend (F19): elk half uur /health van api.regenapp.nl. Gaat het twee keer op rij mis (vijf
+# minuten ertussen), dan komt er een issue met het label 'storing' waarin de eigenaar genoemd wordt, zodat GitHub
+# een melding stuurt. Zodra het weer goed is, gaat dat issue dicht. Zie .github/scripts/bewaking.py.
+# Let op: GitHub zet geplande workflows in een openbare repo uit na 60 dagen zonder commits (en mailt dat vooraf).
+name: Bewaking backend
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'   # niet op het hele uur: dan is het op GitHub het drukst en lopen schema's uit
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Adres om te controleren (alleen om te testen)'
+        default: 'https://api.regenapp.nl/health'
+      wacht:
+        description: 'Seconden tussen de twee controles'
+        default: '300'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: bewaking
+  cancel-in-progress: false
+
+jobs:
+  controleren:
+    name: /health controleren
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Controleren
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ inputs.url }}
+          WACHT: ${{ inputs.wacht }}
+        run: python3 -I .github/scripts/bewaking.py
