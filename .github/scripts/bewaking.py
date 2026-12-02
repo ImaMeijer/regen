@@ -98,9 +98,14 @@ def eigenaar() -> str:
     return os.environ.get('GITHUB_REPOSITORY_OWNER') or gh('repo', 'view', '--json', 'owner', '--jq', '.owner.login').strip()
 
 
+def aantal(n: int, enkel: str, meer: str) -> str:
+    return f'{n} {enkel if n == 1 else meer}'
+
+
 def duur(sinds_iso: str) -> str:
     minuten = int((dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(sinds_iso)).total_seconds() // 60)
-    return f'{minuten // 60} uur en {minuten % 60} minuten' if minuten >= 60 else f'{minuten} minuten'
+    rest = aantal(minuten % 60, 'minuut', 'minuten')
+    return f'{minuten // 60} uur en {rest}' if minuten >= 60 else rest
 
 
 def main() -> None:
@@ -131,7 +136,7 @@ def main() -> None:
         meld('Bij de tweede controle weer in orde; geen melding.')
         return
 
-    wacht = f'{a.wacht // 60} minuten' if a.wacht >= 60 else f'{a.wacht} seconden'
+    wacht = aantal(a.wacht // 60, 'minuut', 'minuten') if a.wacht >= 60 else aantal(a.wacht, 'seconde', 'seconden')
     body = (f'@{eigenaar()} de bewaking van {a.url} slaat alarm ({nu_nl()}).\n\n'
             f'**Wat er mis is:** {reden}.\n\n{uitleg}\n\n'
             f'Twee controles met {wacht} ertussen gingen allebei mis. Dit issue gaat vanzelf dicht zodra '
