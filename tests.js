@@ -18,7 +18,7 @@ window.RegenTests = function runTests(R) {
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
-    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE
+    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind
   } = R;
 
   const results = [];
@@ -606,6 +606,45 @@ window.RegenTests = function runTests(R) {
       const pts = [...band.getAttribute('d').matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(m => [+m[1], +m[2]]);
       ok(Math.min(...pts.map(p => p[0])) >= nowX - 0.01, 'niets van de band voor de streep van nu');
       near(pts[0][0], nowX, 0.01, 'de band begint op de streep'); near(pts[0][1], pts[pts.length - 1][1], 0.01, 'met breedte nul: op de lijn');
+    } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; }
+  });
+  test('v55: windrondje: Beaufort in het rondje, de punt wijst waarheen de wind waait, zonder richting geen punt', () => {
+    const g = windMark(50, 20, 30, 90, new Date(NOW));
+    eq(g.querySelector('text').textContent, '5', '30 km/u is 5 Bft'); eq(g.querySelector('.pt').getAttribute('transform'), 'rotate(270)', 'oostenwind: punt naar het westen');
+    ok(g.querySelector('title').textContent.includes('5 Bft uit O'), 'titel met de richting in woorden');
+    eq(windMark(50, 20, 10, 0, new Date(NOW)).querySelector('.pt').getAttribute('transform'), 'rotate(180)', 'noordenwind: punt naar beneden');
+    ok(!windMark(50, 20, 10, null, new Date(NOW)).querySelector('.pt'), 'zonder richting alleen het rondje');
+  });
+  test('v55: Per uur en Wind hebben de band vanaf de streep van nu, op de lijn; Per uur de as van de week; Wind rondjes in plaats van pijlen', () => {
+    const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast };
+    try {
+      state.forecast = withDays(mkJson({ harmonie: 96 }), NOW, 52.37, 4.9); state.obs = null; state.ecmwf = null; state.nowcast = null;
+      const j = mkEnsJson(4, 15, ['precipitation', 'temperature_2m', 'wind_speed_10m'], (v, m) => (v === 'temperature_2m' ? 8 + m / 5 : v === 'wind_speed_10m' ? 6 + m / 2 : 0));
+      j.hourly.time = j.hourly.time.map((_, i) => { const d = new Date(2026, 9, 31, 0); d.setHours(i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:00`; });
+      state.ens = parseEnsemble(j, NOW, 52.37, 4.9);
+      const startsOnLine = (svg, what) => {
+        const band = svg.querySelector('path.band'); ok(band, what + ': band');
+        const nowX = +svg.querySelector('line.now').getAttribute('x1');
+        const pts = [...band.getAttribute('d').matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(m => [+m[1], +m[2]]);
+        ok(Math.min(...pts.map(p => p[0])) >= nowX - 0.01, what + ': niets van de band voor de streep van nu');
+        near(pts[0][0], nowX, 0.01, what + ': de band begint op de streep'); near(pts[0][1], pts[pts.length - 1][1], 0.01, what + ': met breedte nul, op de lijn');
+      };
+      const yTicks = host => [...host.querySelector('.chart').querySelectorAll('text.tick')].map(e => e.textContent).filter(t => !t.includes(':')).join(' ');
+      const hours = h('div'); renderOverview(hours, null, new Date(NOW));
+      startsOnLine(hours.querySelector('.chart svg'), 'Per uur');
+      const today = h('div'); renderOverview(today, weekDays()[0], new Date(NOW));
+      eq(yTicks(hours), yTicks(today), 'Per uur heeft de as van de week');
+      const wind = h('div'); renderWind(wind, new Date(NOW));
+      const svg = wind.querySelector('.chart svg');
+      startsOnLine(svg, 'Wind');
+      ok(!svg.querySelector('.arrow'), 'geen pijlen meer');
+      const marks = [...svg.querySelectorAll('g.wmark')];
+      ok(marks.length >= 6, 'rondjes over 48 uur: ' + marks.length);
+      eq(marks[0].querySelector('text').textContent, '2', '10 km/u is 2 Bft'); eq(marks[0].querySelector('.pt').getAttribute('transform'), 'rotate(20)', 'uit 200°: de punt wijst naar 20°');
+      ok(![...svg.querySelectorAll('text')].some(t => /^[NOZW]{1,3}$/.test(t.textContent)), 'geen windrichtingletters in de grafiek');
+      ok(marks[0].querySelector('title').textContent.includes('uit ZZW'), 'de richting in woorden alleen in de titel van het rondje');
+      const xs = marks.map(g => +g.getAttribute('transform').match(/translate\(([\d.]+)/)[1]);
+      ok(xs.every((x, i) => !i || x - xs[i - 1] >= WIND_MARK_GAP - 0.5), 'ruimte tussen de rondjes: ' + xs.map(x => x.toFixed(0)).join(' '));
     } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; }
   });
   test('v51: ?testregen=1 zet verzonnen buien in de modellen van de komende dagen, alleen met die vlag', () => {

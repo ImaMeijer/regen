@@ -510,6 +510,20 @@ function tickStepHours(pxPerHour) {
   for (const s of [1, 2, 3, 6, 12]) if (s * pxPerHour >= 44) return s;
   return 24;
 }
+/* v55: a wind mark (Ima, after the row of a weather site, but in Beaufort and without compass letters): a disc with the
+   force in Beaufort and a point on its edge to where the wind blows. The disc is 8 px, the point reaches 12,5 px from
+   its middle; WIND_MARK_GAP keeps a point clear of the next disc. */
+const WIND_MARK_GAP = 24;
+function windMark(px, py, kmh, deg, t) {
+  const g = svgEl('g', { class: 'wmark', transform: `translate(${px.toFixed(1)},${py.toFixed(1)})` });
+  // drawn pointing up (north) and turned to where the wind goes: from 90° (east) it points west
+  if (deg != null) g.appendChild(svgEl('path', { class: 'pt', d: 'M-4.2,-6.8 L0,-12.5 L4.2,-6.8 Z', transform: `rotate(${(deg + 180) % 360})` }));
+  g.appendChild(svgEl('circle', { r: 8 }));
+  const bft = beaufort(kmh);
+  g.appendChild(svgEl('text', { y: 3.5, 'text-anchor': 'middle' }, String(bft)));
+  g.appendChild(svgEl('title', {}, `${fmtDayTime(t)} · ${bft} Bft${deg != null ? ` uit ${compass(deg)}` : ''} · ${fmtNum(kmh, 0)} km/u`));
+  return g;
+}
 function drawChart(host, spec) {
   const original = spec;
   host.textContent = '';
@@ -520,7 +534,7 @@ function drawChart(host, spec) {
   const H = spec.height || 210;
   const hasDays = spec.ticks === 'days';
   const compact = !!spec.compact; // sub-chart under a main chart: same x-axis, no day strip, no x labels
-  const arrowRow = spec.arrows ? 22 : 0;
+  const arrowRow = spec.arrows ? 22 : spec.winds && !compact ? 32 : 0;
   const treeRow = spec.trees && !compact ? 62 : 0; // row of little wind scenes under the x labels
   // day strip, the same on every tab: day labels on top, right below them one row with either the hourly weather
   // icons (overview) or the sunrise/sunset glyphs (other tabs), then the plot
@@ -774,6 +788,19 @@ function drawChart(host, spec) {
       const g = svgEl('g', { transform: `translate(${px},${yA}) rotate(${a.deg + 180})`, class: 'arrow' });
       g.appendChild(svgEl('path', { d: 'M0,6 L0,-6 M-3.5,-2.5 L0,-6 L3.5,-2.5' }));
       svg.appendChild(g);
+    }
+  }
+  // v55: wind marks under the x labels (windMark), as many as fit WIND_MARK_GAP apart, every 1 to 12 hours counted from
+  // the window's first whole hour (as the trees), so the first mark stands at now and not only at the next 00:00
+  if (spec.winds && !compact) {
+    const yW = m.top + ph + 24 + 15;
+    const every = [1, 2, 3, 4, 6, 12].find(s => s * pxPerHour >= WIND_MARK_GAP) || 24;
+    const h0 = Math.ceil(t0 / HOUR) * HOUR;
+    for (const w of spec.winds) {
+      if (w.kmh == null || Math.round((w.t.getTime() - h0) / HOUR) % every) continue;
+      const px = x(w.t.getTime());
+      if (px < m.left - 2 || px > W - m.right + 2) continue;
+      svg.appendChild(windMark(px, yW, w.kmh, w.deg, w.t));
     }
   }
 
@@ -1800,12 +1827,6 @@ function renderRain(c) {
 
   c.appendChild(stats);
 }
-/* 10–90 %-band uit het ensemble als eerste reeks van een lijngrafiek */
-function ensBand(v, color = 'var(--s1)') {
-  const e = state.ens;
-  if (!e || !e.bands[v] || !e.bands[v].length) return [];
-  return [{ kind: 'band', name: 'ensemble', color, points: e.bands[v].map(r => ({ t: r.t, lo: r.lo, hi: r.hi })) }];
-}
 function ensLegend(color = 'var(--s1)') { return state.ens ? [{ name: BAND_NAME, color, band: true }] : []; }
 
 /* ---------------- Week ---------------- */
@@ -2085,8 +2106,11 @@ function snugScale(min, max, maxSteps = WEEK_TICKS) {
   const lo = Math.floor(min / step + e) * step, hi = Math.ceil(max / step - e) * step;
   return { min: lo, max: hi > lo ? hi : lo + step, step };
 }
-function weekTempScale(now = new Date()) {
+/* `extra`: the values the page itself draws, so nothing runs off the chart even where the week reads another model
+   (Per uur shows HARMONIE's line on day 3 when the week already has it from ECMWF) */
+function weekTempScale(now = new Date(), extra = []) {
   const vals = [], add = v => { if (v != null && Number.isFinite(v)) vals.push(v); };
+  extra.forEach(add);
   const T = tempModel(), eb = state.ens && state.ens.bands.temperature_2m;
   for (const d of weekDays().filter(hasDayPage)) {
     const a = d.day, b = new Date(a); b.setDate(b.getDate() + 1);
@@ -2166,7 +2190,7 @@ function renderEnsDay(c, d) {
       hint: `${wholeDeg(r.tLo)} tot ${wholeDeg(r.tHi)}° · ${r.pHi >= BAND_RAIN_MM ? `${fmtMm(r.pLo)} tot ${fmtMm(r.pHi)} mm regen` : 'droog'}` }; // the band of 8 of the 10 runs, as in the chart
   };
   drawChart(k.body, { sky, group: 'overview', readout, tMin: a, tMax: b, noZoom: true, unit: '°C', unitTip: '°C', ticks: 'days', now: new Date(),
-    yOpts: { minSpan: 8, targetTicks: 4 }, yFixed: weekTempScale(), icons, trees, height: 240,
+    yOpts: { minSpan: 8, targetTicks: 4 }, yFixed: weekTempScale(new Date(), hrs.flatMap(p => [p.tLo, p.tHi, p.tMed])), icons, trees, height: 240,
     series: [
       { kind: 'band', name: BAND_NAME, color: 'var(--s2)', points: hrs.map(p => ({ t: p.t, lo: p.tLo, hi: p.tHi })) },
       { kind: 'line', name: 'Temperatuur', color: 'var(--s2)', colorAt: tempColor, points: hrs.map(p => ({ t: p.t, v: p.tMed, row: p })), smooth: 'soft' },
@@ -2619,7 +2643,8 @@ function renderOverview(c, day = null, now = new Date()) {
   // v50: on a day page the band of 8 of the 10 ensemble runs behind the line and behind the bars (the hours from now on;
   // what has passed is measured). The rain band only when it reaches BAND_RAIN_MM somewhere, as on an ECMWF day, from
   // the start of its first hour to the end of its last, at the middle of each hour in between.
-  const eb = day && state.ens ? state.ens.bands : null;
+  // v55: on Per uur too (Ima: forgotten in v54), with the same opening from now and the same axis as the day pages
+  const eb = state.ens ? state.ens.bands : null;
   let tempBand = eb && eb.temperature_2m ? eb.temperature_2m.filter(r => r.t >= span.tMin && r.t <= span.tMax && r.lo != null) : [];
   const rainRows = eb && eb.precipitation ? eb.precipitation.filter(r => r.t >= span.tMin && r.t < span.tMax) : [];
   let rainBand = rainRows.some(r => r.hi >= BAND_RAIN_MM)
@@ -2628,9 +2653,9 @@ function renderOverview(c, day = null, now = new Date()) {
       { t: rainRows[rainRows.length - 1].tEnd, lo: rainRows[rainRows.length - 1].lo, hi: rainRows[rainRows.length - 1].hi }]
     : [];
   // v54: today both bands start at the now line, the temperature band on the line itself (bandFromNow); its opening
-  // runs on into tomorrow's page when it passes midnight
-  if (day) tempBand = bandFromNow(tempBand, t => interpAt(T.instant, t, 'temperature_2m'), now);
-  if (today) rainBand = fromNow(rainBand, now);
+  // runs on into tomorrow's page when it passes midnight. A band that starts later stays as it is.
+  tempBand = bandFromNow(tempBand, t => interpAt(T.instant, t, 'temperature_2m'), now);
+  rainBand = fromNow(rainBand, now);
   const k = card(!day ? spanTitle() : 'Per uur', []);
   c.appendChild(k.el);
   // the hours before now: measured where the server had a measurement (v43, applyMeasured), else what the model
@@ -2661,7 +2686,8 @@ function renderOverview(c, day = null, now = new Date()) {
         past(p.t) ? pastWord(p.t) : sunWords(new Date(p.t.getTime() + HOUR / 2))].filter(Boolean).join(' · ') };
   };
   drawChart(k.body, { sky: skyOf(), group: 'overview', readout,
-    ...span, noZoom: !!day, unit: '°C', unitTip: '°C', ticks: 'days', now, yOpts: { minSpan: 8, targetTicks: 4 }, yFixed: day ? weekTempScale(now) : null, icons, trees, height: 240,
+    ...span, noZoom: !!day, unit: '°C', unitTip: '°C', ticks: 'days', now, yOpts: { minSpan: 8, targetTicks: 4 }, icons, trees, height: 240,
+    yFixed: weekTempScale(now, [...pts.filter(p => p.t >= span.tMin && p.t <= span.tMax).map(p => p.v), ...tempBand.flatMap(r => [r.lo, r.hi])]),
     series: [...(tempBand.length > 1 ? [{ kind: 'band', name: BAND_NAME, color: 'var(--s2)', points: tempBand.map(r => ({ t: r.t, lo: r.lo, hi: r.hi })) }] : []),
       { kind: 'line', name: 'Temperatuur', color: 'var(--s2)', colorAt: tempColor, points: pts.map(p => ({ t: p.t, v: p.v, row: p.row })), smooth: 'soft', area: !tempBand.length, areaOpacity: 0.16 }],
     fmt: v => fmtNum(v, 0), directLabels: 'minmax', tipTime: p => fmtDayTime(p.t),
@@ -2902,7 +2928,7 @@ function renderInfo(c) {
   ];
   const READ = [
     'Een <b>neerslagstaaf</b> is de som over dat uur; de radarstaven zijn de intensiteit op dat moment, in millimeter per uur. De uren die de radar dekt (ongeveer de eerste twee) komen ook in de uurgrafiek uit de radar, zodat beide grafieken hetzelfde zeggen; voor die uren staat er geen kans. Van het lopende uur telt alleen wat nog komt. Lichte regen is 0,1 tot 1 mm per uur, matige regen 1 tot 4, zware regen meer dan 4.',
-    '<b>Windpijlen</b> (elke 3 uur) wijzen waarheen de wind waait; in de tekst staat waar de wind vandaan komt, zoals gebruikelijk. Beaufort volgt uit de uursnelheid volgens de KNMI-tabel; de boom laat zien wat die kracht met een boom doet.',
+    '<b>Windpijlen</b>: de rondjes onder de windgrafiek geven de windkracht in Beaufort, en hun punt wijst waarheen de wind waait; in de tekst staat waar de wind vandaan komt, zoals gebruikelijk. Er staan er zoveel als er passen: om de paar uur, en vaker als je inzoomt. Beaufort volgt uit de uursnelheid volgens de KNMI-tabel; de boom laat zien wat die kracht met een boom doet. De band om de windlijn is die van 8 van de 10 berekeningen, net als bij de temperatuur.',
     '<b>Bewolking</b> is het deel van de hemel dat bedekt is. Het model geeft per uur een momentopname van één vakje van 2 km, die bij losse wolken tussen 0 en 100% springt; de app middelt daarom elk uur met het uur ervoor en erna.',
   ];
   // UX-audit B8: the same text, behind short questions that each open on a tap (native <details>, so it works
@@ -2971,7 +2997,7 @@ function renderInfo(c) {
 }
 
 /* ---------------- Wind ---------------- */
-function renderWind(c) {
+function renderWind(c, now = new Date()) {
   const H = needHarmonie(c); if (!H) return;
   const r0 = H.instant[0];
   const o = state.obs;
@@ -2985,15 +3011,19 @@ function renderWind(c) {
 
   const k1 = card(spanTitle(), []);
   c.appendChild(k1.el);
-  const arrows = H.instant.filter(p => p.t.getHours() % 3 === 0 && p.wind_direction_10m != null).map(p => ({ t: p.t, deg: p.wind_direction_10m }));
+  // v55: wind marks (Beaufort and a point to where the wind blows) in place of the arrows every 3 hours, and the band of
+  // 8 of the 10 from the now line on, opening from the line as the temperature band does (bandFromNow)
+  const winds = H.instant.map(p => ({ t: p.t, kmh: p.wind_speed_10m, deg: p.wind_direction_10m }));
+  const eb = state.ens && state.ens.bands.wind_speed_10m;
+  const band = eb ? bandFromNow(eb.filter(r => r.lo != null && r.hi != null), t => interpAt(H.instant, t, 'wind_speed_10m'), now) : [];
   drawChart(k1.body, { sky: skyOf(),
-    ...spanFor([H]), unit: 'km/u', unitTip: 'km/u', ticks: 'days', height: 200, now: new Date(), yOpts: { zero: true, minSpan: 20, headroom: 1.1 },
+    ...spanFor([H]), unit: 'km/u', unitTip: 'km/u', ticks: 'days', height: 210, now, yOpts: { zero: true, minSpan: 20, headroom: 1.1 },
     series: [
-      ...ensBand('wind_speed_10m'),
+      ...(band.length > 1 ? [{ kind: 'band', name: 'ensemble', color: 'var(--s1)', points: band.map(r => ({ t: r.t, lo: r.lo, hi: r.hi })) }] : []),
       { kind: 'line', name: 'Wind', color: 'var(--s1)', points: instantPts(H, 'wind_speed_10m'), area: true, smooth: 'soft' },
       { kind: 'line', name: 'Windstoten', color: 'var(--s1)', points: instantPts(H, 'wind_gusts_10m'), secondary: true, smooth: 'soft' },
     ],
-    fmt: v => fmtNum(v, 0), directLabels: 'peak', arrows, tipTime: p => fmtDayTime(p.t),
+    fmt: v => fmtNum(v, 0), directLabels: 'peak', winds, tipTime: p => fmtDayTime(p.t),
     tipNote: (s, p) => (s.name === 'Wind' ? ` · ${beaufort(p.v)} Bft · ${compass(p.row.wind_direction_10m)}` : ''),
     tipExtra: t => { const r = state.ens && state.ens.bands.wind_speed_10m.find(q => Math.abs(q.t.getTime() - t) < HOUR / 2); return r ? `8 van de 10: ${fmtNum(r.lo, 0)} tot ${fmtNum(r.hi, 0)} km/u` : null; },
     onScrub: p => { if (p) { const iv = H.interval.find(q => q.t.getTime() === p.t.getTime()); setTree(tree, p.v, p.row.wind_direction_10m, fmtDayTime(p.t), iv ? iv.precipitation : null); } else treeNow(); },
@@ -3002,13 +3032,13 @@ function renderWind(c) {
       hint: `${beaufort(p.v)} Bft${p.row.wind_direction_10m != null ? ` uit ${compass(p.row.wind_direction_10m)}` : ''}${p.row.wind_gusts_10m != null ? ` · stoten ${fmtNum(p.row.wind_gusts_10m, 0)} km/u` : ''}` }),
     aria: 'Windsnelheid en windstoten per uur volgens HARMONIE',
   });
-  // the tree under the arrows: what this wind does to a tree, for now or for the hour under your finger
+  // the tree under the wind marks: what this wind does to a tree, for now or for the hour under your finger
   const tree = treeView();
   const rainNow = state.nowcast && state.nowcast.length ? state.nowcast[0].v : (H.interval[0] ? H.interval[0].precipitation : null);
   const treeNow = () => (o && o.wind != null ? setTree(tree, o.wind, o.dir, `Nu, gemeten ${fmtTime(o.time)}`, rainNow) : setTree(tree, r0.wind_speed_10m, r0.wind_direction_10m, `Nu, verwacht`, rainNow));
   treeNow();
   k1.body.after(tree);
-  // short names keep the legend on one line; the arrows are explained under Info
+  // short names keep the legend on one line; the wind marks are explained under Info
   legend(k1.el, [{ name: 'Wind', color: 'var(--s1)' }, { name: 'Stoten', color: 'var(--s1)', dashed: true }, ...ensLegend()]);
   k1.tableHost.appendChild(dataTable(H.instant, [{ label: 'Uur', get: p => fmtDayTime(p.t) }, { label: 'km/u', num: true, get: p => fmtNum(p.wind_speed_10m, 0) }, { label: 'Stoten', num: true, get: p => fmtNum(p.wind_gusts_10m, 0) }, { label: 'Uit', get: p => `${compass(p.wind_direction_10m)} ${fmtDeg(p.wind_direction_10m)}` }]));
 }
@@ -3861,7 +3891,7 @@ function runTests() {
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
-    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE
+    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind
   };
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');

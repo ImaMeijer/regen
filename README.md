@@ -780,3 +780,12 @@ Op verzoek van Ima (3 december). Op vandaag liep de as tot 16 graden terwijl het
 - **Dezelfde temperatuuras op elke dagpagina** (vandaag tot en met de zevende dag), zodat de lijn niet verspringt als je van dag naar dag gaat. De as loopt van het laagste tot het hoogste punt dat de band van 8 van de 10 berekeningen ergens in de week haalt; de lijn telt mee, want een gemeten uur of de eigen run van HARMONIE kan buiten de band liggen. Afgerond naar buiten op stappen van 1, 2, 5 of 10 graden, de kleinste die met hooguit 6 stappen toekomt (`WEEK_TICKS`). Per uur (48 uur vanaf nu) houdt zijn eigen schaal.
 - **De band begint pas bij de streep van nu**, niet ervoor. De temperatuurband begint op de lijn, met breedte nul, en gaat in 3 uur geleidelijk open naar waar de band echt zit (`BAND_EASE`, een smoothstep in stappen van 5 minuten). Loopt dat over middernacht heen, dan begint de band van morgen om 00:00 even breed als die van vandaag eindigt. De regenband op vandaag is ook bij nu afgeknipt, zonder overgang.
 - Cache v54. Zelftests: 102.
+
+## Versie 55: windrondjes in Beaufort, de band ook op Per uur en Wind
+
+Op verzoek van Ima (3 december), als proef naast de windgrafiek.
+
+- **Windrondjes in plaats van pijltjes** onder de windgrafiek: een rondje met de windkracht in Beaufort en een punt aan de rand die wijst waarheen de wind waait, zonder letters voor de richting. Zoveel als er passen zonder elkaar te raken (om de 4 uur op een telefoon, vaker bij inzoomen), geteld vanaf het eerste uur van de grafiek.
+- **De band op Wind** (8 van de 10 berekeningen) begint op de windlijn bij de streep van nu en gaat in 3 uur open, net als de temperatuurband.
+- **Per uur** was in versie 54 vergeten: die pagina heeft nu ook de temperatuurband (met dezelfde overgang vanaf nu), de regenband vanaf nu, en de temperatuuras van de week.
+- Cache v55. Zelftests: 104.
