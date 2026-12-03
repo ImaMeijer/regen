@@ -1,6 +1,8 @@
 /* Regen · prototype
-   Nowcast: Buienradar raintext (2 h, 5 min). Models via Open-Meteo: KNMI HARMONIE-AROME NL (2 km) for rain,
-   wind and cloud; DWD ICON-D2 (2,2 km) for temperature; ICON-D2-EPS for chance and bands. */
+   Everything comes from the app's own server (api.regenapp.nl, backend/ in this repo): radar, measurements and
+   warnings of the KNMI; the KNMI model HARMONIE-AROME (2 km) for the hours ahead and the temperature, its ensemble
+   (30 members) for the chance and the band; the ECMWF ensemble (50 members) for the days after. Since v53 there is
+   no Open-Meteo, ICON-D2 or Buienradar any more. */
 (() => {
 'use strict';
 
@@ -10,12 +12,10 @@
 const HOUR = 3600e3, MIN5 = 300e3;
 const MODELS = [
   { id: 'knmi_harmonie_arome_netherlands', key: 'harmonie', name: 'HARMONIE', long: 'KNMI HARMONIE-AROME', org: 'KNMI', res: '2 km', color: 'var(--s1)' },
-  { id: 'icon_d2',                         key: 'icon',     name: 'ICON-D2',  long: 'DWD ICON-D2',         org: 'DWD',  res: '2,2 km', color: 'var(--s2)' },
 ];
 const PRIMARY = MODELS[0];
-// Temperature comes from ICON-D2: in the own verification HARMONIE was +0,3 to +0,6 °C too warm and its error
-// significantly larger at every lead time. ICON-D2 also matches the ICON-D2 ensemble that draws the band.
-const TEMP_MODEL = MODELS[1];
+// v53: the temperature comes from HARMONIE too, as the rest of the forecast and the band of its ensemble. Until v52 it
+// came from ICON-D2 (via Open-Meteo): in the own verification HARMONIE was +0,3 to +0,6 °C too warm.
 const VARS = ['precipitation', 'rain', 'snowfall', 'temperature_2m', 'apparent_temperature',
   'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m',
   'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'weather_code', 'shortwave_radiation', 'visibility'];
@@ -24,7 +24,7 @@ const CLOUD_VARS = new Set(['cloud_cover', 'cloud_cover_low', 'cloud_cover_mid',
 
 const $ = id => document.getElementById(id);
 const nl = 'nl-NL';
-// a missing value shows as "–": models end at different hours per variable (ICON-D2 has no feels-like for its last hours)
+// a missing value shows as "–": a model can end at different hours per variable
 const fmtNum = (v, d = 1) => (v == null || !Number.isFinite(v) ? '–' : v.toLocaleString(nl, { minimumFractionDigits: d, maximumFractionDigits: d }));
 const fmtMm = v => (v > 0 && v < 0.05 ? '< 0,1' : fmtNum(v, v >= 10 ? 0 : 1)); // a little rain is never "0,0"
 const fmtTime = d => d.toLocaleTimeString(nl, { hour: '2-digit', minute: '2-digit' });
@@ -50,30 +50,6 @@ const h = (tag, cls, text) => {
 /* ======================================================================
    1. Science helpers (pure, unit-tested)
    ====================================================================== */
-// Buienradar raintext value (0..255) → mm/h. 109 ≙ 1 mm/h, each +32 ≙ ×10.
-function raintextToMmh(v) { return v <= 0 ? 0 : Math.pow(10, (v - 109) / 32); }
-
-// Lines "VVV|HH:MM" in Dutch local time → [{t, v}] with v in mm/h. The feed carries no date: each line gets
-// the day that puts it closest to `anchor` (the moment the text was fetched), so a series that starts just
-// before midnight stays on the old day and one that runs past midnight moves to the next.
-function parseRaintext(text, anchor = new Date()) {
-  const out = [];
-  for (const raw of text.trim().split(/\r?\n/)) {
-    const parts = raw.trim().split('|');
-    if (parts.length !== 2) continue;
-    const val = parseInt(parts[0], 10);
-    const hm = parts[1].split(':').map(Number);
-    if (!Number.isFinite(val) || hm.length !== 2 || hm.some(x => !Number.isFinite(x))) continue;
-    const t = new Date(anchor);
-    t.setHours(hm[0], hm[1], 0, 0);
-    const d = t.getTime() - anchor.getTime();
-    if (d > 12 * HOUR) t.setDate(t.getDate() - 1);
-    else if (d < -12 * HOUR) t.setDate(t.getDate() + 1);
-    out.push({ t, v: Math.round(raintextToMmh(val) * 100) / 100, raw: val });
-  }
-  return out;
-}
-
 // Random-overlap total cloud cover from layer fractions (%).
 function deriveCloudTotal(low, mid, high) {
   if ([low, mid, high].some(x => x == null)) return null;
@@ -297,19 +273,20 @@ function niceScale(min, max, { zero = false, minSpan = 1, targetTicks = 4, fixed
   return { min: lo, max: hi === lo ? lo + step : hi, step };
 }
 
-/* Open-Meteo multi-model JSON → per model: times from the current hour, values with trailing nulls cut.
+/* The server's forecast JSON (the shape of Open-Meteo's multi-model answer, times in UTC) → per model: times from
+   the current hour, values with trailing nulls cut.
    Interval variables (precipitation) are re-keyed to the START of their hour so a bar labelled 14:00
    means "14:00–15:00"; instantaneous variables stay at their own hour. */
 function parseForecast(json, now = new Date()) {
   const hh = json && json.hourly;
-  if (!hh || !Array.isArray(hh.time)) throw new Error('Onverwacht antwoord van Open-Meteo');
+  if (!hh || !Array.isArray(hh.time)) throw new Error('Onverwacht antwoord van de server');
   const times = hh.time.map(s => new Date(s));
   const startHour = new Date(now); startHour.setMinutes(0, 0, 0);
   const i0 = times.findIndex(t => t.getTime() >= startHour.getTime());
   if (i0 < 0) throw new Error('Geen uren vanaf nu in de verwachting');
   const models = {};
   for (const m of MODELS) {
-    // with a single model in the request Open-Meteo drops the model suffix from the field names
+    // a field without the model's suffix counts for the primary model (as Open-Meteo answered for a single model)
     const get = v => hh[`${v}_${m.id}`] || (m.id === PRIMARY.id && !Object.keys(hh).some(k => k.endsWith('_' + m.id)) ? hh[v] : null) || null;
     const prec = get('precipitation');
     const temp = get('temperature_2m');
@@ -981,12 +958,11 @@ try {
   const hz = parseFloat(localStorage.getItem('regen.horizon')); if (Number.isFinite(hz) && hz >= HORIZON_MIN) state.horizon = hz;
 } catch (e) {}
 
-// the radar for where you are, to about 100 m (3 decimals; until v35 two, about 1 km): the radar's own cells are about 1 km
-const nowcastUrl = (lat, lon) => `https://gpsgadget.buienradar.nl/data/raintext?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
 /* v41, phase 1 of the backend: radar, measurements and warnings from the KNMI through our own server, one JSON per
    place (backend/ in this repo). v42: the app uses that server (API_PROD) by default. ?api=<address> points it to a
    test server, but only on this computer or the home network, so a link cannot send someone's location to a server
-   of its own choosing; ?api=uit goes back to Buienradar, to compare. */
+   of its own choosing. v53: ?api=uit (back to Buienradar) is gone with Buienradar itself. Positions go out rounded to
+   3 decimals, about 100 m (until v35 two, about 1 km): the radar's own cells are about 1 km. */
 function apiBaseFrom(param) {
   if (!param) return null;
   let u;
@@ -1000,7 +976,7 @@ const API_PROD = 'https://api.regenapp.nl';
 const API_BASE = (() => {
   try {
     const q = new URLSearchParams(location.search).get('api');
-    return q === 'uit' ? null : apiBaseFrom(q) || API_PROD;
+    return apiBaseFrom(q) || API_PROD;
   } catch (e) { return API_PROD; }
 })();
 const pointUrl = (lat, lon) => `${API_BASE}/v1/point?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
@@ -1067,43 +1043,19 @@ function parsePast(p, lat, lon) {
     };
   });
 }
-/* v45 (fase 2, test): ?modellen=server haalt de verwachting en de kans van de eigen server: HARMONIE en het HARMONIE-
-   ensemble van het KNMI, die de server zelf verwerkt (backend/regen_backend/harmonie.py), in dezelfde vorm als
-   Open-Meteo maar met tijden in UTC (F14). De temperatuur komt dan ook uit HARMONIE (ICON-D2 valt weg) en de kans uit
-   30 leden. ?modellen=openmeteo zet het terug; de keuze wordt in deze browser onthouden. Alleen met de eigen server
-   (niet met ?api=uit). Tot Ima akkoord geeft blijft Open-Meteo de standaard. */
-function modelsFrom(param, saved, apiBase) {
-  if (apiBase == null) return false;
-  return (param === 'server' || param === 'openmeteo' ? param : saved) === 'server';
-}
-const SERVER_MODELS = (() => {
-  try {
-    const q = new URLSearchParams(location.search).get('modellen');
-    if (q === 'server' || q === 'openmeteo') localStorage.setItem('regen.modellen', q);
-    return modelsFrom(q, localStorage.getItem('regen.modellen'), API_BASE);
-  } catch (e) { return false; }
-})();
+/* v53 (phase 2 of the backend): the forecast, its ensemble and the ECMWF ensemble come from the own server, in the
+   shape of Open-Meteo's answers but with times in UTC (F14). The server processes them itself: HARMONIE and the
+   HARMONIE ensemble of the KNMI (backend/regen_backend/harmonie.py; the newest 6 hourly runs together, 30 members, on
+   while 15 are left, about 58 hours after the newest run) and the ECMWF ensemble from ECMWF open data (ecmwf.py; 50
+   members, 25 km, the runs of 00 and 12 UTC, from day 2 on). Until v52 these came from Open-Meteo, with ICON-D2 for
+   the temperature and ICON-D2-EPS for the chance; v45 to v52 had the server's models behind ?modellen=server. */
 const serverUrl = (path, lat, lon) => `${API_BASE}/v1/${path}?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
-const forecastUrl = (lat, lon) => (SERVER_MODELS ? serverUrl('forecast', lat, lon)
-  : `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-    `&hourly=${VARS.join(',')}&models=${PRIMARY.id},${TEMP_MODEL.id}&forecast_days=4&timezone=Europe%2FAmsterdam`);
-/* ICON-D2-EPS: 20 leden, 2,2 km, ±48 u. Alleen voor kans en spreiding; HARMONIE blijft de verwachting.
-   Met ?modellen=server het HARMONIE-ensemble: de laatste 6 uurbestanden samen, 30 leden, ±54 u. */
-const ENS = SERVER_MODELS
-  ? { id: 'harmonie_eps', name: 'HARMONIE-ensemble', long: 'KNMI HARMONIE-AROME EPS', members: 30, res: '2 km' }
-  : { id: 'icon_d2_eps', name: 'ICON-D2-ensemble', long: 'DWD ICON-D2-EPS', members: 20, res: '2,2 km' };
+const forecastUrl = (lat, lon) => serverUrl('forecast', lat, lon);
+const ensembleUrl = (lat, lon) => serverUrl('ensemble', lat, lon);
+const ecmwfUrl = (lat, lon) => serverUrl('ecmwf', lat, lon);
 const ENS_VARS = ['precipitation', 'temperature_2m', 'wind_speed_10m', 'cloud_cover'];
-const ensembleUrl = (lat, lon) => (SERVER_MODELS ? serverUrl('ensemble', lat, lon)
-  : `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-    `&hourly=${ENS_VARS.join(',')}&models=${ENS.id}&forecast_days=3&timezone=Europe%2FAmsterdam`);
-/* ECMWF-ensemble (IFS ENS, 51 leden, 0,25°), hetzelfde ensemble als de KNMI-pluim. Alleen voor de dagen in Week
-   voorbij wat HARMONIE en ICON-D2 dekken. */
-const ECMWF = { id: 'ecmwf_ifs025', long: 'ECMWF-ensemble', members: 51, res: '25 km' };
 const ECMWF_VARS = ['temperature_2m', 'precipitation', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'shortwave_radiation', 'wind_speed_10m', 'wind_direction_10m'];
-// v46 (fase 2, test): met ?modellen=server het ECMWF-ensemble rechtstreeks van ECMWF via de eigen server (50 leden, vanaf dag 2)
-const ecmwfUrl = (lat, lon) => (SERVER_MODELS ? serverUrl('ecmwf', lat, lon)
-  : `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-    `&hourly=${ECMWF_VARS.join(',')}&models=${ECMWF.id}&forecast_days=8&timezone=Europe%2FAmsterdam`);
+try { localStorage.removeItem('regen.modellen'); } catch (e) {} // the switch of v45 to v52
 
 /* Ensemble JSON → { hours, horizon, prob: [{t, tEnd, v, n}], bands: { var: [{t, lo, med, hi, n}] } }.
    prob = share of members with ≥ 0,1 mm in the hour (t, tEnd]; bands = 10/50/90-percentiel per uur. */
@@ -1460,27 +1412,21 @@ async function load() {
   $('locName').textContent = loc.name;
   document.body.classList.add('loading');
   const now = new Date();
-  const viaApi = API_BASE != null;
-  const none = Promise.resolve(null);
-  let [nc, fc, en, ob, ec, pt] = await Promise.allSettled([
-    viaApi ? none : loadSource('nowcast', nowcastUrl(lat, lon), loc, now, (b, at) => parseRaintext(b, at)),
+  const [fc, en, ec, pt] = await Promise.allSettled([
     loadSource('forecast', forecastUrl(lat, lon), loc, now, b => withDays(testRain(JSON.parse(b), now, false), now, lat, lon)),
     loadSource('ens', ensembleUrl(lat, lon), loc, now, b => parseEnsemble(testRain(JSON.parse(b), now, true), now, lat, lon)),
-    viaApi ? none : loadSource('obs', obsUrl, null, now, b => parseObs(JSON.parse(b), lat, lon)),
     loadSource('ecmwf', ecmwfUrl(lat, lon), loc, now, b => parseEcmwf(testRain(JSON.parse(b), now, true), lat, lon, now)),
-    viaApi ? loadSource('point', pointUrl(lat, lon), loc, now, b => parsePoint(JSON.parse(b), lat, lon)) : none,
+    loadSource('point', pointUrl(lat, lon), loc, now, b => parsePoint(JSON.parse(b), lat, lon)),
   ]);
   if (state.loc !== loc) return; // another place was chosen while this was loading
   state.warnings = null;
   let measured = null;
-  if (viaApi) {
-    // one answer carries radar, measurements and warnings: split it so the rest of the app sees its usual sources.
-    // A stored copy keeps its radar for 30 minutes only, as before (MAX_AGE.nowcast).
-    const part = k => (pt.status !== 'fulfilled' ? pt : { status: 'fulfilled', value: { ...pt.value,
-      value: k === 'nowcast' && pt.value.stored && now - pt.value.at > MAX_AGE.nowcast ? null : pt.value.value[k] } });
-    nc = part('nowcast'); ob = part('obs');
-    if (pt.status === 'fulfilled') { state.warnings = pt.value.value.warnings; measured = pt.value.value.past; }
-  }
+  // one answer carries radar, measurements and warnings: split it so the rest of the app sees its usual sources.
+  // A stored copy keeps its radar for 30 minutes only, as before (MAX_AGE.nowcast).
+  const part = k => (pt.status !== 'fulfilled' ? pt : { status: 'fulfilled', value: { ...pt.value,
+    value: k === 'nowcast' && pt.value.stored && now - pt.value.at > MAX_AGE.nowcast ? null : pt.value.value[k] } });
+  const nc = part('nowcast'), ob = part('obs');
+  if (pt.status === 'fulfilled') { state.warnings = pt.value.value.warnings; measured = pt.value.value.past; }
   state.errors = {}; state.fetched = {};
   const take = (key, r) => {
     if (r.status === 'fulfilled') { state.fetched[key] = { at: r.value.at, stored: r.value.stored }; return r.value.value; }
@@ -1548,7 +1494,7 @@ function render() {
     t.appendChild(btn);
   }
   $('subtitle').textContent = state.tab === 'info' ? 'Over deze app en haar bronnen'
-    : placeTitle ? [state.loc.admin, when, SERVER_MODELS ? 'eigen modellen' : null, TEST_RAIN ? 'testregen' : null].filter(Boolean).join(' · ') || ' '
+    : placeTitle ? [state.loc.admin, when, TEST_RAIN ? 'testregen' : null].filter(Boolean).join(' · ') || ' '
     : state.updated ? `${state.loc.name}${state.loc.admin ? ', ' + state.loc.admin : ''} · ${when}` : state.loc.name;
   const infoBtn = $('infoBtn'); if (infoBtn) infoBtn.hidden = state.tab === 'info';
   // sunrise and sunset are cells in the hourly strip now; the full line with twilight only where the hours are
@@ -1623,8 +1569,8 @@ const cloudAt = t => { const w = weatherAt(t); return w && w.cloud != null ? w.c
 // the charts' sky follows the sun only (v39); weatherAt dresses the sunrise and sunset glyphs
 const skyOf = () => ({ lat: state.loc.lat, lon: state.loc.lon, weatherAt });
 
-/* ---- actuele metingen: KNMI-stations via de Buienradar-feed (10-minutenwaarden) ---- */
-const obsUrl = 'https://data.buienradar.nl/2.0/feed/json';
+/* ---- actuele metingen: KNMI-stations (10-minutenwaarden) via de eigen server; parsePoint zet ze in de vorm van de
+   Buienradar-feed die de app tot v41 las ---- */
 function haversineKm(lat1, lon1, lat2, lon2) {
   const R = 6371, dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
@@ -1684,7 +1630,8 @@ function obsSky(list, lat, lon) {
   }
   return w ? Math.round(s / w) : null;
 }
-/* Buienradar's station wording → icon kind; null when it says nothing usable. */
+/* The station's wording of the weather (desc: the server makes it from the station's present-weather code, in the
+   words of the old Buienradar feed) → icon kind; null when it says nothing usable. */
 function descKind(desc) {
   const s = String(desc || '').toLowerCase();
   if (/regen|bui|sneeuw|hagel|onweer/.test(s)) return 'rain';
@@ -1838,7 +1785,7 @@ function renderRain(c) {
       series: [{ kind: 'line', name: 'Kans op regen', color: 'var(--s1)', points: pts, smooth: true, area: true, areaOpacity: 0.14 }], fmt: v => fmtProb(v / 100),
       tipTime: p => `${fmtWd(p.row.t)} ${fmtHourRange(p.row.t)}`,
       tipNote: (s, p) => { const hr = H.interval.find(q => q.t.getTime() === p.row.t.getTime()); return hr ? ` · verwacht ${fmtMm(hr.precipitation)} mm` : ''; },
-      aria: 'Kans op regen per uur volgens het ICON-D2-ensemble',
+      aria: 'Kans op regen per uur volgens het HARMONIE-ensemble',
     });
     legend(k2.el, [{ name: 'Neerslag per uur', color: 'var(--s1)', rect: true }, { name: 'Kans op regen', color: 'var(--s1)' }]);
   } else {
@@ -1863,8 +1810,8 @@ function ensLegend(color = 'var(--s1)') { return state.ens ? [{ name: BAND_NAME,
 
 /* ---------------- Week ---------------- */
 const WEEK_DAYS = 7;
-/* The days of Week: HARMONIE with ICON-D2 as far as they reach (chance from the ICON-D2 ensemble), then the
-   ECMWF ensemble for the days after, up to WEEK_DAYS. */
+/* The days of Week: HARMONIE as far as it reaches (chance from the HARMONIE ensemble), then the ECMWF ensemble for
+   the days after, up to WEEK_DAYS. */
 function weekDays() {
   const chance = (state.ens && state.ens.dayChance) || [];
   let hd = (state.forecast && state.forecast.days) || [];
@@ -2050,7 +1997,7 @@ function rainRow() {
   return row;
 }
 /* Hourly strip, as in Apple's app: per hour the icon by the rules of Per uur's hourly row and the temperature
-   of ICON-D2, for as long as the temperature model reaches (at most WEEK_HOURS). The first slot is now, with
+   of HARMONIE, for as long as it reaches (at most WEEK_HOURS). The first slot is now, with
    the tile's measured weather and temperature; midnight carries the name of the new day. A tap opens Per uur;
    a swipe through the strip scrolls and does not count as a tap. */
 function hourStrip(now = new Date()) {
@@ -2289,11 +2236,10 @@ function needHarmonie(c) {
   if (!state.errors.forecast) c.appendChild(h('p', 'empty', 'Geen verwachting voor deze locatie.'));
   return null;
 }
-/* Model for temperature: ICON-D2, or HARMONIE when ICON-D2 has nothing for this place. */
+/* Model for temperature: HARMONIE, as for the rest since v53 (until v52 ICON-D2 where it had this place). */
 function tempModel() {
-  const f = state.forecast; if (!f) return null;
-  const T = f.models[TEMP_MODEL.key];
-  return T && T.applicable ? T : f.models.harmonie;
+  const f = state.forecast;
+  return f ? f.models[PRIMARY.key] : null;
 }
 const rowAt = (m, t) => m.instant.find(r => r.t.getTime() === t.getTime());
 /* min and max over the hours of today that are still ahead */
@@ -2389,9 +2335,9 @@ function middleKind(kinds) {
   return KIND_RANK[s[s.length >> 1]];
 }
 /* Days from fc.startHour (midnight) on, as long as they are complete: icon from HARMONIE, min/max over the
-   whole day from the temperature model (ICON-D2, else HARMONIE), rain = HARMONIE's total over the light hours. */
+   whole day, rain = HARMONIE's total over the light hours. */
 function buildDays(fc, lat, lon, maxDays = 7) {
-  const H = fc.models.harmonie, T = fc.models[TEMP_MODEL.key], M = T && T.applicable ? T : H;
+  const H = fc.models.harmonie, M = H; // M: the model of min and max (until v52 ICON-D2)
   const out = [];
   if (!H || !H.applicable) return out;
   for (let k = 0; k < maxDays; k++) {
@@ -2516,7 +2462,7 @@ function nowKind(now) {
 }
 /* How sure a day is, in one word (UX-audit C4), from the band (8 of the 10 members) around its highest
    temperature: narrower than 2° zeker, 2 to 4° vrij zeker, 4° or more onzeker. ECMWF days from the members'
-   daily maxima; today and tomorrow from the ICON-D2 ensemble at the warmest hour of the whole day in ICON-D2.
+   daily maxima; the HARMONIE days from the HARMONIE ensemble at the warmest hour of the whole day in HARMONIE.
    Once that hour has passed (this evening) the ensemble has no band for it any more: no word, since the
    warmest part of today is over. null without an ensemble too. */
 const SURE = [[2, 'zeker'], [4, 'vrij zeker'], [Infinity, 'onzeker']];
@@ -2524,7 +2470,7 @@ function certainty(d) {
   let lo = d.mxLo, hi = d.mxHi;
   if (lo == null || hi == null) {
     const e = state.ens, T0 = tempModel();
-    if (!e || !e.bands.temperature_2m || !T0 || T0.key !== (SERVER_MODELS ? PRIMARY.key : TEMP_MODEL.key)) return null; // the band belongs to the model of the line
+    if (!e || !e.bands.temperature_2m || !T0) return null;
     const end = new Date(d.day); end.setDate(end.getDate() + 1);
     let top = null;
     for (const r of withPast(T0, T0.key).instant) {
@@ -2854,7 +2800,6 @@ function renderInfo(c) {
     for (const p of paras) { const el = h('p'); el.innerHTML = p; s.appendChild(el); }
     c.appendChild(s);
   };
-  if (SERVER_MODELS) sec('Testmodus: eigen modellen', ['De verwachting per uur, de temperatuur en de kans op regen komen nu van de eigen server: HARMONIE en het HARMONIE-ensemble (30 berekeningen) van het KNMI, door de server zelf verwerkt. ICON-D2 doet niet meer mee. De dagen daarna komen uit het ECMWF-ensemble (50 berekeningen), dat de server rechtstreeks bij ECMWF ophaalt (open data, CC BY 4.0; bron: ECMWF). Open-Meteo wordt in deze stand niet meer gebruikt. De uitleg hieronder beschrijft nog de gewone stand. Terug naar de gewone stand: open de app met <code>?modellen=openmeteo</code>.']);
   // the technical reason of a failed fetch lives here, not in the screens
   const errs = Object.entries(state.errors || {});
   if (errs.length) {
@@ -2863,26 +2808,24 @@ function renderInfo(c) {
     c.lastChild.querySelector('p').className = 'err';
   }
   const SEE = [
-    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>, dat temperatuur en weerbeeld per uur naast elkaar zet. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; ${API_BASE ? 'de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip' : 'de uren daarvoor zijn wat het model verwachtte, geen metingen'}); voor de dagen na morgen komt die uit het ECMWF-ensemble: de lijn is de middelste van de 51 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de boompjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>. Alles begint op Overzicht; er is geen tabbalk.`,
+    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>, dat temperatuur en weerbeeld per uur naast elkaar zet. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip); voor de dagen die HARMONIE niet meer dekt komt die uit het ECMWF-ensemble: de lijn en de regenstaven zijn de middelste van de 50 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de boompjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>. Alles begint op Overzicht; er is geen tabbalk.`,
     'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan staat de tegel na een ogenblik weer op de dag of op nu.',
     'De achtergrond van elke grafiek volgt alleen de zon: licht met een zachte gele gloed overdag, donker in de nacht, met schemer ertussen. Het weer (bewolking, mist, regen) staat in de icoontjes erboven. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
     'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen. Het weerbeeld van nu in de tegel komt uit de metingen.',
-    'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als ICON-D2 vooruit rekent (tot 48 uur): het icoontje met dezelfde regels als de uurrij op Per uur en de temperatuur van ICON-D2. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
+    'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als HARMONIE vooruit rekent (tot 48 uur): het icoontje met dezelfde regels als de uurrij op Per uur en de temperatuur van HARMONIE. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
     'Het <b>weerbeeld van een dag</b> in Overzicht kijkt alleen naar de uren dat het licht is. Elk licht uur krijgt zijn eigen icoontje, met dezelfde regels als de uurrij op Per uur. Regent het in minstens de helft van die uren, dan is de dag regen. Anders telt de app op hoe bewolkt de dag was: een zonnig uur telt voor 0%, half bewolkt en dunne bewolking voor 50%, bewolkt en regen voor 100%. Is het gemiddelde lager dan 25%, dan is de dag zonnig; vanaf 65% bewolkt; daartussen half bewolkt. Half bewolkt moet wel echt zijn voorgekomen (minstens twee uur half bewolkt of dunne bewolking); anders wint de zon onder 50% en de bewolking daarboven. Hing er in minstens de helft van de lichte uren een sluier, dan is zo\'n dag daartussen dunne bewolking. Een bewolkte dag wordt alleen dunne bewolking als er minstens twee keer zoveel uren met een sluier waren als uren met een dik wolkendek of regen. Een strak blauwe dag die in de laatste twee lichte uren dichttrekt, blijft zo een zonnige dag. Een uur <b>mist</b> telt als bewolkt; de dag noemt de mist apart (in de tegel van de dag en in de zin bovenaan Overzicht) als die in de nacht, ochtend, middag of avond minstens twee uur aanhoudt, ook \'s nachts, want dan ontstaat mist meestal. Dat kan alleen voor de dagen van HARMONIE: het ECMWF-ensemble heeft geen zicht. Laagste en hoogste temperatuur gaan over de hele dag. Het getal met de druppel onder het icoontje is de kans op een natte dag: het deel van de ensembleberekeningen met minstens 0,5 mm in de lichte uren van die dag, getoond vanaf 10%; regen in de nacht telt niet mee, net als bij het icoontje. De balk loopt van laagste naar hoogste temperatuur op de schaal van alle dagen samen; de stip is de temperatuur van nu.',
-    'De dagen in Overzicht gebruiken zolang het kan dezelfde modellen als de rest van de app: HARMONIE voor het weerbeeld, ICON-D2 voor de temperatuur en het ICON-D2-ensemble voor de kans, meestal vandaag en morgen. Voor de dagen daarna komt alles uit het <b>ECMWF-ensemble</b>, dat ook achter de pluim van het KNMI zit: 51 berekeningen op een raster van 25 km. Elke berekening krijgt zijn eigen dag met dezelfde regels; de dag krijgt het middelste icoontje van de 51 en de middelste laagste en hoogste temperatuur, zoals de pluim. Het vage deel van de balk loopt van de lage minimumtemperatuur tot de hoge maximumtemperatuur van 8 van de 10 berekeningen; hoe breder, hoe onzekerder.',
+    'De dagen in Overzicht gebruiken zolang het kan dezelfde modellen als de rest van de app: HARMONIE voor het weerbeeld en de temperatuur en het HARMONIE-ensemble voor de kans en de band. Dat zijn vandaag en morgen, en overmorgen zodra het ensemble die hele dag dekt (in de winter vanaf ongeveer half vijf \'s middags, in de zomer een uur later). Voor de dagen daarna komt alles uit het <b>ECMWF-ensemble</b>, dat ook achter de pluim van het KNMI zit: 50 berekeningen op een raster van 25 km, twee keer per dag nieuw. Elke berekening krijgt zijn eigen dag met dezelfde regels; de dag krijgt het middelste icoontje van de 50 en de middelste laagste en hoogste temperatuur, zoals de pluim. Het vage deel van de balk loopt van de lage minimumtemperatuur tot de hoge maximumtemperatuur van 8 van de 10 berekeningen; hoe breder, hoe onzekerder.',
   ];
   const SRC = [
-    `<b>Nu-waarden</b> (temperatuur, wind) zijn echte metingen van het dichtstbijzijnde KNMI-weerstation binnen ${OBS_MAX_KM} km, elke 10 minuten bijgewerkt, ${API_BASE ? 'rechtstreeks van het KNMI via de server van de app' : 'via de feed van Buienradar'}. De tegel noemt het station en de afstand. Is er binnen ${OBS_MAX_KM} km geen station, dan zegt de tegel "verwacht" en komt de waarde uit het model. Stations op zee tellen niet mee.`,
+    `<b>Nu-waarden</b> (temperatuur, wind) zijn echte metingen van het dichtstbijzijnde KNMI-weerstation binnen ${OBS_MAX_KM} km, elke 10 minuten bijgewerkt, rechtstreeks van het KNMI via de server van de app. De tegel noemt het station en de afstand. Is er binnen ${OBS_MAX_KM} km geen station, dan zegt de tegel "verwacht" en komt de waarde uit het model. Stations op zee tellen niet mee.`,
     'Het <b>weerbeeld van nu</b> in de tegel komt ook uit metingen: overdag uit hoeveel zon de KNMI-stations binnen 40 km de afgelopen 10 minuten kregen, vergeleken met een heldere hemel, waarbij dichterbij zwaarder telt. Eén wolkje boven één station maakt het dan nog niet bewolkt. Bij lage zon en \'s nachts telt de omschrijving van het dichtstbijzijnde station, en zonder meting het model. Over <b>mist</b> beslist het gemeten zicht van het dichtstbijzijnde station binnen 30 km dat zicht meet: onder 1 km is het mist, onder 200 m dichte mist, en de zin bovenaan noemt het zicht. Meet geen station in de buurt het zicht, dan telt de omschrijving ("mist") en anders het model. Over <b>regen</b> beslist de radar van dit moment, net als de regenbalk ("Nu regen"): houdt de bui op, dan verdwijnt de regen uit het icoontje binnen het uur. Alleen zonder radar telt de omschrijving van het station of het lopende uur.',
-    API_BASE
-      ? '<b>Radar</b> voor de komende 2 uur: de radarverwachting van het KNMI, die het actuele radarbeeld van 5 minuten geleden vooruit verplaatst en laat groeien of afnemen, op een raster van 1 km.'
-      : '<b>Radar</b> voor de komende 2 uur: Buienradar-nowcast, een verplaatsing van het actuele radarbeeld.',
-    '<b>Verwachting per uur</b> (neerslag, wind, bewolking): het KNMI-weermodel HARMONIE-AROME, dat elk uur opnieuw rekent op een raster van 2 bij 2 km. In een eigen verificatie tegen KNMI-metingen bleek dit model voor regen op 1 tot 2 dagen vooruit het beste van de fijnmazige modellen.',
-    '<b>Temperatuur</b>: het model ICON-D2 van de Duitse weerdienst (2,2 km). In dezelfde verificatie zat HARMONIE gemiddeld een halve graad te warm en zat ICON-D2 er duidelijk dichter bij.',
-    '<b>Kans op regen</b> en de <b>onzekerheidsband</b>: het ensemble ICON-D2-EPS van de Duitse weerdienst, twintig berekeningen met kleine verschillen in de beginsituatie. De kans is het aandeel berekeningen met minstens 0,1 mm in dat uur; met twintig berekeningen gaat die in stappen van 5%, dus "< 5%" betekent: geen van de twintig. De band toont waar 8 van de 10 berekeningen zitten; overal in de app is de band dezelfde: grafieken, dagpagina en het vage deel van de balk in de weeklijst. Op een dagpagina staat ook een woord voor hoe zeker de dag is, uit de breedte van die band bij de hoogste temperatuur: smaller dan 2 graden is zeker, 2 tot 4 graden vrij zeker, 4 graden of meer onzeker. Bij temperatuur hoort de band bij hetzelfde model als de lijn; bij neerslag en wind komt hij voorlopig van een ander model dan de verwachting, waardoor ze elkaar soms tegenspreken.',
+    '<b>Radar</b> voor de komende 2 uur: de radarverwachting van het KNMI, die het actuele radarbeeld van 5 minuten geleden vooruit verplaatst en laat groeien of afnemen, op een raster van 1 km.',
+    '<b>Verwachting per uur</b> (neerslag, temperatuur, wind, bewolking, zicht): het KNMI-weermodel HARMONIE-AROME, dat elk uur opnieuw rekent op een raster van 2 bij 2 km, tot 60 uur vooruit. De server van de app haalt elke berekening zelf bij het KNMI op en rekent hem om naar jouw plek. In een eigen verificatie tegen KNMI-metingen bleek dit model voor regen op 1 tot 2 dagen vooruit het beste van de fijnmazige modellen.',
+    '<b>Temperatuur</b>: ook HARMONIE, zodat de temperatuur, de band eromheen en de rest van de verwachting uit één model komen. In dezelfde verificatie zat HARMONIE gemiddeld 0,3 tot 0,6 graad te warm; daar corrigeert de app niet voor.',
+    '<b>Kans op regen</b> en de <b>onzekerheidsband</b>: het HARMONIE-ensemble van het KNMI. Dat rekent elk uur vijf keer met kleine verschillen in de beginsituatie; de app neemt de berekeningen van de laatste zes uur samen, dertig in totaal, en gebruikt het ensemble zolang er minstens vijftien zijn (ruim twee dagen vooruit). De kans is het aandeel berekeningen met minstens 0,1 mm in dat uur, afgerond op 5%; "< 5%" betekent: geen of één van de dertig. De band toont waar 8 van de 10 berekeningen zitten; overal in de app is de band dezelfde: grafieken, dagpagina\'s en het vage deel van de balk in de weeklijst. Op een dagpagina staat ook een woord voor hoe zeker de dag is, uit de breedte van die band bij de hoogste temperatuur: smaller dan 2 graden is zeker, 2 tot 4 graden vrij zeker, 4 graden of meer onzeker. De band komt van hetzelfde model als de lijn en de staven. Toch kunnen de kans en de staven elkaar soms tegenspreken: de staven zijn één berekening, de kans telt er dertig.',
     '<b>Eerstvolgende neerslag</b> volgt eerst de radar. Daarna telt een uur als nat als het KNMI-model minstens 0,5 mm geeft; de kans van het ensemble staat erbij maar beslist niet. Anders staat er "Droog" met hoe lang (zo ver als radar en model kijken), en het natste uur eronder als dat er is. Is de radar droog, dan toont de kaart Komende 2 uur één regel in plaats van een lege grafiek.',
     '<b>Zonder verbinding</b> toont de app de laatst opgehaalde gegevens met het tijdstip waarop ze zijn opgehaald. Radar van meer dan een half uur oud, radar die al voorbij is en metingen van meer dan een uur oud worden dan niet meer getoond.',
-    'Modeldata loopt via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>. Zonsopkomst, schemer en zonshoogte worden in de app zelf berekend.',
+    'De modellen haalt de server van de app zelf op: HARMONIE en het HARMONIE-ensemble bij het KNMI, het <b>ECMWF-ensemble</b> bij ECMWF (open data). Van ECMWF neemt de app de berekeningen van 0 en 12 uur UTC, die ongeveer acht uur later klaar zijn: 50 berekeningen op een raster van 25 km, tot een week vooruit. Zonsopkomst, schemer en zonshoogte worden in de app zelf berekend.',
     `<b>Het deel van vandaag dat voorbij is</b> (de dagpagina van vandaag, en de laagste en hoogste temperatuur, het weerbeeld en de regen van vandaag in Overzicht) komt uit metingen die de server van de app bewaart: de temperatuur, de wind en de laagste en hoogste temperatuur van één KNMI-station binnen ${OBS_MAX_KM} km (het dichtstbijzijnde, de hele dag hetzelfde), de regen per uur van de gemeten KNMI-radar op jouw plek (1 km, bijgesteld met regenmeters), en het weerbeeld zoals bij nu: overdag uit de zon van de stations binnen ${OBS_SKY_KM} km, 's nachts uit de bewolking die het dichtstbijzijnde station meet, en mist uit het gemeten zicht. Wat niet gemeten is, blijft de verwachting; de tooltip zegt per uur wat het is.`,
   ];
   const READ = [
@@ -2901,16 +2844,14 @@ function renderInfo(c) {
     ['Hoe beslist de app of en wanneer het gaat regenen?', [SRC[6]]],
     ['Wat is de kans op regen, en wat is de band in de grafiek?', [SRC[5]]],
     ['Waar komen de waarden van nu vandaan?', [SRC[0], SRC[1]]],
-    ...(API_BASE ? [['Is wat voorbij is gemeten?', [SRC[9]]]] : []),
-    ['Waarom twee modellen voor de verwachting?', [SRC[3], SRC[4], SRC[2], SRC[8]]],
+    ['Is wat voorbij is gemeten?', [SRC[9]]],
+    ['Welke modellen gebruikt de app?', [SRC[3], SRC[4], SRC[2], SRC[8]]],
     ['Hoe zoom ik, en wat betekent de kleur achter een grafiek?', [SEE[1], SEE[2]]],
     ['Wat betekent een neerslagstaaf?', [READ[0]]],
     ['Hoe lees ik de wind en de boom?', [READ[1]]],
     ['Hoe telt de app bewolking?', [READ[2]]],
     ['Wat gebeurt er zonder verbinding?', [SRC[7]]],
-    ['Waarschuwt de app voor gevaarlijk weer?', [API_BASE
-      ? '<b>Waarschuwingen</b> (code geel, oranje en rood) zijn die van het KNMI voor jouw plek, ook als ze pas later ingaan. Ze staan bovenaan Overzicht, de ernstigste eerst; tik erop voor de uitleg en het advies van het KNMI.'
-      : 'Nog niet. Kijk voor code geel, oranje en rood op <a href="https://www.knmi.nl/nederland-nu/weer/waarschuwingen" target="_blank" rel="noopener">knmi.nl</a>.']],
+    ['Waarschuwt de app voor gevaarlijk weer?', ['<b>Waarschuwingen</b> (code geel, oranje en rood) zijn die van het KNMI voor jouw plek, ook als ze pas later ingaan. Ze staan bovenaan Overzicht, de ernstigste eerst; tik erop voor de uitleg en het advies van het KNMI.']],
   ];
   const faq = h('section', 'card info faq');
   faq.appendChild(h('h2', null, 'Vragen'));
@@ -2929,13 +2870,13 @@ function renderInfo(c) {
   const src = h('section', 'card info');
   src.appendChild(h('h2', null, 'Bronnen'));
   const SOURCES = [
-    ['Metingen van nu', API_BASE ? 'KNMI-stations' : 'KNMI-stations, via Buienradar', 'elke 10 min'],
-    ['Radar, 2 uur', API_BASE ? 'KNMI-radarverwachting, 1 km' : 'Buienradar-nowcast', 'elke 5 min'],
-    ...(API_BASE ? [['Waarschuwingen', 'KNMI', 'bij elke wijziging'], ['Vandaag tot nu', 'KNMI-stations en gemeten radar', 'elk uur']] : []),
-    ['Verwachting per uur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'],
-    SERVER_MODELS ? ['Temperatuur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'] : ['Temperatuur', 'DWD ICON-D2, 2,2 km', 'elke 3 uur'],
-    SERVER_MODELS ? ['Kans en band', 'KNMI HARMONIE-ensemble, 30 berekeningen', 'elk uur'] : ['Kans en band', 'DWD ICON-D2-EPS, 20 berekeningen', 'elke 3 uur'],
-    SERVER_MODELS ? ['Dag 3 tot 7', 'ECMWF-ensemble, 50 berekeningen, 25 km, rechtstreeks van ECMWF', 'elke 12 uur'] : ['Dag 3 tot 7', 'ECMWF-ensemble, 51 berekeningen, 25 km', 'elke 6 uur'],
+    ['Metingen van nu', 'KNMI-stations', 'elke 10 min'],
+    ['Radar, 2 uur', 'KNMI-radarverwachting, 1 km', 'elke 5 min'],
+    ['Waarschuwingen', 'KNMI', 'bij elke wijziging'],
+    ['Vandaag tot nu', 'KNMI-stations en gemeten radar', 'elk uur'],
+    ['Verwachting en temperatuur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'],
+    ['Kans en band', 'KNMI HARMONIE-ensemble, 30 berekeningen', 'elk uur'],
+    ['Dag 3 tot 7', 'ECMWF-ensemble, 50 berekeningen, 25 km', 'elke 12 uur'],
   ];
   const t = h('table', 'src');
   const head = t.createTHead().insertRow();
@@ -2944,18 +2885,17 @@ function renderInfo(c) {
   for (const row of SOURCES) { const r = body.insertRow(); for (const v of row) r.insertCell().textContent = v; }
   src.appendChild(t);
   const lic = h('p', 'foot');
-  lic.innerHTML = 'Modellen via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0, voorwaarden voor niet-commercieel gebruik); ' +
-    (API_BASE
-      ? 'radar, metingen en waarschuwingen: bron <a href="https://dataplatform.knmi.nl" target="_blank" rel="noopener">KNMI</a> (CC BY 4.0), door de app omgerekend naar jouw plek.'
-      : 'radar en metingen van <a href="https://www.buienradar.nl" target="_blank" rel="noopener">Buienradar.nl</a>.') +
-    ' Zon en schemer rekent de app zelf uit.';
+  // v53: both licences ask for the source and for saying that the data were changed (here: to this place)
+  lic.innerHTML = 'Radar, metingen, waarschuwingen en HARMONIE: bron <a href="https://dataplatform.knmi.nl" target="_blank" rel="noopener">KNMI</a> (CC BY 4.0). ' +
+    'Het ECMWF-ensemble: bron <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data" target="_blank" rel="noopener">ECMWF</a> (CC BY 4.0). ' +
+    'De app rekent alles om naar jouw plek; zon en schemer rekent de app zelf uit.';
   src.appendChild(lic);
   c.appendChild(src);
 
   sec('Beaufort volgens KNMI', [
     '<table class="bft">' + BEAUFORT.map((b, i) => `<tr><td class="num">${i}</td><td>${b[0]}</td><td>${b[1]}</td></tr>`).join('') + '</table>',
   ]);
-  c.appendChild(h('p', 'info-foot', 'Deze app is een privéprototype. Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; er worden geen gegevens verzameld. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden. Zoek je een plaats, dan gaat wat je intypt ook naar PDOK. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet) en bij Open-Meteo (ongeveer 10 meter). Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.'));
+  c.appendChild(h('p', 'info-foot', 'Deze app is een privéprototype. Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; er worden geen gegevens verzameld. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden. Zoek je een plaats, dan gaat wat je intypt ook naar PDOK. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet). Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.'));
 }
 
 /* ---------------- Wind ---------------- */
@@ -3827,7 +3767,7 @@ $('content').addEventListener('wheel', e => {
 /* ======================================================================
    6. Self-tests (open with ?test=1)
    ====================================================================== */
-const api = { raintextToMmh, parseRaintext, deriveCloudTotal, beaufort, compass, cloudWord, niceScale, parseForecast, parseEnsemble, parseObs, haversineKm, monotonePath, quantile, tickStepHours, drawChart, tempColor, weatherIcon, hourIcons, treeView, setTree, makeTree, windTree, catmullRomPath, setWindField, makeWindField, BEAUFORT, spanFor, maxHorizonHours, sunAltitude, solarEvents, skyColor, sunPhase, sunGlyph, sunWeatherKind, weatherAt, MODELS, state,
+const api = { deriveCloudTotal, beaufort, compass, cloudWord, niceScale, parseForecast, parseEnsemble, parseObs, haversineKm, monotonePath, quantile, tickStepHours, drawChart, tempColor, weatherIcon, hourIcons, treeView, setTree, makeTree, windTree, catmullRomPath, setWindField, makeWindField, BEAUFORT, spanFor, maxHorizonHours, sunAltitude, solarEvents, skyColor, sunPhase, sunGlyph, sunWeatherKind, weatherAt, MODELS, state,
   fmtProb, nextRain, freshOnly, storeSave, storeLoad, tempModel, todayRange, blendRain };
 window.Regen = api;
 
@@ -3835,16 +3775,16 @@ window.Regen = api;
    They get the internals they test from here; returns a promise of the results. */
 function runTests() {
   const internals = {
-    $, API_BASE, API_PROD, apiBaseFrom, testRain, TEST_RAIN, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, testRain, TEST_RAIN, applyMeasured, serverUrl, forecastUrl, ensembleUrl, ecmwfUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
     geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
-    MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
-    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placesFromPdok, renderEnsDay,
+    MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowKind, OBS_MAX_KM, obsSky, pageTitle,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, placeFromPdok, placesFromPdok, renderEnsDay,
     placeUrlNl, geoUrl, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
-    rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
+    rainRow, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,

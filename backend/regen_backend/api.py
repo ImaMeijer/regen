@@ -27,6 +27,10 @@ STATION_KM = 40
 # how old a source may be before /health reports it (the app judges freshness itself from the times it gets)
 MAX_AGE = {'nowcast': dt.timedelta(minutes=20), 'observations': dt.timedelta(minutes=40), 'warnings': dt.timedelta(hours=26),
            'radar_obs': dt.timedelta(minutes=20)}
+# v53 (the app uses the own models by default since 3 December 2026): a model counts for ok while its newest run is
+# not older than this. HARMONIE and its ensemble come every hour, about 2,5 hours after the run (normally 2,5 to 3,5
+# hours old); ECMWF twice a day (00 and 12 UTC), about 8 hours after the run (normally 8 to 20 hours old).
+MODEL_MAX_AGE = {'harmonie': dt.timedelta(hours=6), 'harmonie_eps': dt.timedelta(hours=6), 'ecmwf': dt.timedelta(hours=30)}
 SOURCE_NAMES = {
     'nowcast': 'KNMI radar_forecast 2.0',
     'observations': 'KNMI 10-minute-in-situ-meteorological-observations 1.0',
@@ -98,7 +102,7 @@ MODEL_ATTRIBUTION = 'Bron: KNMI (CC BY 4.0), HARMONIE-AROME, door de app bewerkt
 
 
 def model_status(model_stores: dict, now: dt.datetime) -> dict:
-    """Per model the newest run, its age and how many runs there are (for /health; not part of ok yet)."""
+    """Per model the newest run, its age and how many runs there are (for /health)."""
     out = {}
     for kind, st in (model_stores or {}).items():
         idx = st.index()
@@ -172,11 +176,20 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
             report[kind] = {'file': e.filename if e else None, 'data_time': iso(e.data_time) if e else None,
                             'age_minutes': round(age.total_seconds() / 60, 1) if age is not None else None,
                             'fresh': fresh, 'last_error': {'at': iso(err[0]), 'message': err[1]} if err else None}
+        models = model_status(model_stores, now) if model_stores else None
+        for kind, m in (models or {}).items():  # v53: the models count for ok, in the same shape as the KNMI sources
+            max_age, age = MODEL_MAX_AGE.get(kind), m['age_hours']
+            if max_age is None:
+                continue
+            fresh = age is not None and age <= max_age.total_seconds() / 3600
+            ok = ok and fresh
+            report[kind] = {'file': None, 'data_time': m['run'], 'age_minutes': round(age * 60, 1) if age is not None else None,
+                            'fresh': fresh, 'last_error': None}
         body = {'ok': ok, 'now': iso(now), 'sources': report}
         if history:  # how complete the past hours are; for reading along, not part of ok
             body['history'] = history.coverage(now)
-        if model_stores:  # the models (fase 2) count for ok once the app uses them by default
-            body['models'] = model_status(model_stores, now)
+        if models is not None:
+            body['models'] = models
         return JSONResponse(body, status_code=200 if ok else 503,
                             headers={**CORS, 'Cache-Control': 'no-store'})
 

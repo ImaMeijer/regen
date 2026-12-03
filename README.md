@@ -8,7 +8,7 @@ Smartphone-prototype van een buienapp op basis van fijnmazige weermodellen. Geen
 - `tests.js` – zelftests, alleen geladen met `?test=1`
 - `sw.js`, `manifest.json`, `icon.svg` – app-schil voor het beginscherm
 - `.github/` – zelftests en publiceren via GitHub Actions
-- `backend/` – eigen server voor radar, metingen en waarschuwingen van het KNMI (fase 1, zie `backend/README.md`)
+- `backend/` – eigen server: radar, metingen en waarschuwingen van het KNMI, en de modellen (HARMONIE, het HARMONIE-ensemble en het ECMWF-ensemble); zie `backend/README.md`
 
 ## Starten
 
@@ -26,10 +26,11 @@ Push naar `main`. GitHub Actions (`.github/workflows/publiceren.yml`) draait eer
 |---|---|---|---|
 | Nowcast neerslag | KNMI `radar_forecast` via de eigen server (sinds v42; daarvoor Buienradar raintext) | 1 km, 5 min | 2 uur |
 | Vandaag tot nu (v43) | KNMI-stations en gemeten radar (`nl_rdr_data_rtcor_5m`), bewaard op de eigen server | 1 km, per uur | 26 uur terug |
-| Hoofdmodel | KNMI UWC-West HARMONIE-AROME Cy43, NL-domein | 2 km, per uur | ±58 uur |
-| Temperatuur | DWD ICON-D2 | 2,2 km, per uur | ±48 uur |
+| Verwachting en temperatuur | KNMI UWC-West HARMONIE-AROME Cy43, NL-domein (`harmonie_arome_cy43_p1`) | 2 km, per uur | ±58 uur |
+| Kans en band | KNMI HARMONIE-ensemble (`harmonie_arome_cy43_p2a`), de 6 nieuwste uurbestanden: 30 leden | 2 km, per uur | ±55 uur (alle 30), ±58 uur (minstens 15) |
+| Dag 3 tot 7 | ECMWF-ensemble (open data, runs van 00 en 12 UTC), 50 leden | 0,25° (±25 km), per uur | 7,5 dag |
 
-Modellen komen via Open-Meteo in één aanroep (`models=knmi_harmonie_arome_netherlands,icon_d2`). Open-Meteo is gratis voor niet-commercieel gebruik; de data zelf is CC BY 4.0.
+Alles komt sinds versie 53 van de eigen server (`api.regenapp.nl`), die de bestanden zelf bij het KNMI en ECMWF ophaalt en per plek omrekent; bron KNMI en ECMWF, beide CC BY 4.0. Tot en met versie 52 kwamen de modellen via Open-Meteo, met de temperatuur uit DWD ICON-D2 en de kans uit ICON-D2-EPS.
 
 ## Wetenschappelijke keuzes
 
@@ -71,7 +72,7 @@ De 2,5-daagse grafieken delen één horizon-instelling: "nu t/m x uur vooruit". 
 
 De app is statisch: zet de map `regenapp/` op een HTTPS-host (GitHub Pages, Cloudflare Pages, Netlify) en open de link in Safari of Chrome. Kies "Zet op beginscherm". `manifest.json` zorgt voor naam, icoon (`icon.svg`) en schermvullende weergave; `sw.js` cachet de app-schil en het laatste API-antwoord, zodat de app zonder netwerk opent met de laatst opgehaalde data. De service worker registreert alleen op HTTPS. iOS gebruikt geen SVG als beginschermicoon en valt terug op een schermafbeelding; voor een strak icoon op iPhone is een 180×180 PNG als `apple-touch-icon` nodig. Een nieuwe versie gaat live via GitHub Actions; zie Publiceren.
 
-Open-Meteo is gratis voor niet-commercieel gebruik tot 10.000 aanroepen per dag; een paar gebruikers die elke 5 minuten verversen blijven daar ruim onder.
+De weerdata komt van de eigen server (`api.regenapp.nl`, zie `backend/README.md`); tot versie 52 kwamen de modellen van Open-Meteo.
 
 ## Zonnetjes met weer
 
@@ -760,3 +761,14 @@ Wens van Ima (3 december): "overal gewoon bars".
 - **Op de dagpagina van een ECMWF-dag** is de regen nu staven in plaats van een lijn: per uur de middelste van de 50 berekeningen, afgerond op tienden van een mm zoals de HARMONIE-staven, voor de band van 8 van de 10 (alleen als die band ergens 0,1 mm haalt, versie 49). De tooltip noemt de band ("0,0 tot 0,4 mm"), omdat de middelste vaak 0 is. Een droge dag heeft geen staven en geen band.
 - Daarmee is de regen op elke pagina staven: de radar, Per uur, de HARMONIE-dagen en de ECMWF-dagen.
 - Cache v52. Zelftests: 105.
+
+## Versie 53: alleen nog de eigen modellen
+
+Akkoord van Ima (3 december): de modellen van de eigen server worden de standaard, en Open-Meteo, ICON-D2 en Buienradar gaan eruit. Daarmee is fase 2 van het backend-stappenplan af.
+
+- **Alles van de eigen server.** De verwachting per uur en de temperatuur komen uit HARMONIE, de kans en de band uit het HARMONIE-ensemble (30 berekeningen), de dagen daarna uit het ECMWF-ensemble (50 berekeningen, rechtstreeks van ECMWF). Dat was sinds versie 45 de testmodus `?modellen=server`; die parameter en de onthouden keuze (`regen.modellen`) zijn weg, net als de ondertitel "eigen modellen" en de Info-kaart over de testmodus. `?testregen=1` blijft.
+- **De temperatuur komt nu ook uit HARMONIE**, niet meer uit ICON-D2. In de eigen verificatie zat HARMONIE gemiddeld 0,3 tot 0,6 °C te warm; Info zegt dat, en de app corrigeert er (nog) niet voor. Daarvoor zijn eerst genoeg bewaarde runs en metingen nodig (zie het stappenplan). De lijn, de band en de staven komen zo uit één model.
+- **Buienradar is helemaal weg:** de radar (`raintext`), de stationsfeed en de stand `?api=uit` om ernaar terug te gaan. De zes zelftests van `raintext` zijn mee verdwenen.
+- **Info herschreven:** de vraag "Waarom twee modellen voor de verwachting?" heet nu "Welke modellen gebruikt de app?", de kans gaat over het HARMONIE-ensemble (30 berekeningen, "< 5%" is geen of één van de dertig), de dagen over de 50 berekeningen van ECMWF, en de brontabel heeft zeven rijen ("Verwachting en temperatuur" in plaats van twee). Onder de tabel staan KNMI en ECMWF als bron (beide CC BY 4.0); de privacytekst noemt Open-Meteo niet meer.
+- **Server:** `/health` telt de modellen mee voor `ok`, in dezelfde vorm als de KNMI-bronnen, zodat de bewaking ook een vastgelopen model meldt: HARMONIE en het ensemble mogen 6 uur oud zijn (normaal 2,5 tot 3,5), ECMWF 30 uur (normaal 8 tot 20).
+- Cache v53. Zelftests: 99. Backendtests: 60.

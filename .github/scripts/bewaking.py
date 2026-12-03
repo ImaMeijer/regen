@@ -72,9 +72,10 @@ def controleer(url: str) -> tuple[bool, str, str]:
             regels.append(f'- **{naam}**: {leeftijd}'
                           + (f"; laatste fout om {fout.get('at')}: `{fout.get('message')}`" if fout else ''))
         uitleg = '\n'.join(regels) or '- geen bron gemeld'
-        return (False, f'HTTP {code}, een of meer KNMI-bronnen zijn te oud',
+        return (False, f'HTTP {code}, een of meer bronnen zijn te oud',
                 f'{uitleg}\n\nDe server draait, maar krijgt geen verse gegevens. Kijk in het logboek: '
-                '`ssh -i ~/.ssh/regen_server root@62.83.153.216 journalctl -u regen-backend -n 50`.\n\n'
+                '`ssh -i ~/.ssh/regen_server root@62.83.153.216 journalctl -u regen-backend -n 50` voor radar, metingen '
+                'en waarschuwingen, `journalctl -u regen-modellen -n 50` voor de modellen (harmonie, harmonie_eps, ecmwf).\n\n'
                 f'```json\n{json.dumps(data, indent=2, ensure_ascii=False)}\n```')
     tekst = body[:800].decode('utf-8', 'replace').strip()
     hint = SERVER_HINT if code in (502, 503, 504, 520, 521, 522, 523, 524, 530) else ''

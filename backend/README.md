@@ -5,8 +5,8 @@ De eigen server van de Regen-app. Hij haalt de **radarverwachting**, de **10-min
 Buienradar, dat mobiele apps alleen met toestemming toestaat (audit F5). Sinds fase 2, stap 1 (3 december 2026)
 **bewaart** hij ook de metingen en de **gemeten radar**, zodat de app het verstreken deel van vandaag gemeten toont
 (zie "Metingen bewaren"). Sinds 3 december verwerkt hij ook de **modellen** zelf: HARMONIE en het HARMONIE-ensemble van
-het KNMI, en het ECMWF-ensemble rechtstreeks van ECMWF (zie "Modellen"). De app gebruikt die voorlopig alleen met
-`?modellen=server`; tot Ima akkoord geeft komen de modellen in de gewone stand nog van Open-Meteo.
+het KNMI, en het ECMWF-ensemble rechtstreeks van ECMWF (zie "Modellen"). Sinds app-versie 53 (3 december) komt
+alles in de app van deze server; Open-Meteo en Buienradar doen niet meer mee.
 
 Alles staat in UTC. De app blijft zo dom als nu: de backend zoekt de juiste radarpixel en de stations in de buurt op,
 en de app kiest daaruit wat hij toont, met de regels die hij al had.
@@ -114,7 +114,7 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
   gelijk verdeeld over de uren van een stap, straling als hetzelfde deel van een heldere hemel in elk uur van de stap
   (de app leest het weerbeeld uit dat deel). Per rooster-cel één keer per run berekend.
 - Alle drie: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland. `/health`
-  toont onder `models` per model de nieuwste run en de leeftijd; dat telt nog niet mee voor `ok`.
+  toont onder `models` per model de nieuwste run en de leeftijd, en telt ze sinds app-versie 53 mee voor `ok` (zie API).
 
 ## API
 
@@ -127,7 +127,8 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
     `visibility_m`, `sun_wm2`, `cloud_okta`) een lijst gelijk aan `hours`. De app kiest daaruit met dezelfde regels als
     voor nu. Onverpakt ±20 kB; Cloudflare comprimeert het.
 - `GET /health` → per bron de leeftijd en de laatste fout; `503` als een bron te oud is (radar 20 min, metingen 40 min,
-  waarschuwingen 26 uur, gemeten radar 20 min). Onder `history` hoeveel van de 26 uren een radarsom hebben, hoeveel
+  waarschuwingen 26 uur, gemeten radar 20 min, en sinds app-versie 53 de nieuwste run van `harmonie` en
+  `harmonie_eps` 6 uur, van `ecmwf` 30 uur). Onder `history` hoeveel van de 26 uren een radarsom hebben, hoeveel
   10-minutenbestanden er zijn (van de 156) en hoe groot de database is; dat telt niet mee voor `ok`. Bedoeld voor de
   bewaking (F19).
 
@@ -182,7 +183,7 @@ Opnieuw opbouwen of bijwerken:
 De GitHub Action `Bewaking backend` (`.github/workflows/bewaking.yml`, script `.github/scripts/bewaking.py`) kijkt
 elk half uur (om :07 en :37) naar `/health`. Gaat dat twee keer op rij mis, met vijf minuten ertussen, dan opent
 de Action een issue "Storing: api.regenapp.nl" met het label `storing`. Daarin staat wat er mis is (server
-onbereikbaar of welke KNMI-bron te oud is) en waar je moet kijken. De eigenaar van de repo wordt erin genoemd,
+onbereikbaar, of welke KNMI-bron of welk model te oud is) en waar je moet kijken. De eigenaar van de repo wordt erin genoemd,
 dus GitHub stuurt een melding. Zolang de storing duurt, komt er geen nieuw issue bij. Is het weer in orde, dan
 sluit de Action het issue met een opmerking. Een storing geeft dus één melding bij het begin en één bij het einde.
 
@@ -206,6 +207,6 @@ Draai het bij de eerstvolgende bui.
 - ~~De app standaard naar de backend laten wijzen~~: versie 42, 1 december 2026.
 - ~~Metingen bewaren (fase 2, stap 1)~~: zie "Metingen bewaren" (3 december 2026).
 - ~~De rest van fase 2~~: HARMONIE, het HARMONIE-ensemble en het ECMWF-ensemble draaien sinds 3 december op de server
-  (zie "Modellen"); zoeken gaat via PDOK (app versie 44). Nog te doen: de modellen standaard maken in de app (na
-  Ima's akkoord), ze dan meetellen in `/health`, Open-Meteo opruimen, en de temperatuur corrigeren zodra er genoeg
-  bewaarde runs en metingen zijn.
+  (zie "Modellen"); zoeken gaat via PDOK (app versie 44). Sinds app-versie 53 zijn ze de standaard, tellen ze mee in
+  `/health` en is Open-Meteo eruit. Nog te doen: de temperatuur van HARMONIE corrigeren zodra er genoeg bewaarde runs
+  en metingen zijn.

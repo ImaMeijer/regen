@@ -94,6 +94,34 @@ def test_health(tmp_path):
         assert r.json()['history']['hours'] == 26 and r.json()['history']['observation_files'] in (0, 1)
 
 
+class FakeRuns:
+    """A model store as /health sees it: only its index, newest run first."""
+    def __init__(self, run):
+        self.run = run
+
+    def index(self):
+        return [{'run': self.run.isoformat(), 'processed': None}] if self.run else []
+
+
+def test_health_counts_the_models(tmp_path):
+    """v53: the app uses the own models by default, so a model that stopped makes /health fail (bewaking)."""
+    store, ing = filled_store(tmp_path, history=True)
+    now = dt.datetime.now(UTC)
+    fresh = {'harmonie': FakeRuns(now - dt.timedelta(hours=3)), 'harmonie_eps': FakeRuns(now - dt.timedelta(hours=3)),
+             'ecmwf': FakeRuns(now - dt.timedelta(hours=20))}
+    with TestClient(create_app(store, history=ing.history, model_stores=fresh)) as client:
+        r = client.get('/health')
+        assert r.status_code == 200, r.json()
+        s = r.json()['sources']
+        assert s['harmonie']['fresh'] and s['harmonie_eps']['fresh'] and s['ecmwf']['fresh']
+        assert 170 < s['harmonie']['age_minutes'] < 190 and r.json()['models']['ecmwf']['runs'] == 1
+    for kind, run in (('ecmwf', now - dt.timedelta(hours=31)), ('harmonie', now - dt.timedelta(hours=7)), ('harmonie_eps', None)):
+        with TestClient(create_app(store, history=ing.history, model_stores={**fresh, kind: FakeRuns(run)})) as client:
+            r = client.get('/health')
+            assert r.status_code == 503 and r.json()['ok'] is False and not r.json()['sources'][kind]['fresh'], kind
+            assert all(v['fresh'] for k, v in r.json()['sources'].items() if k != kind)
+
+
 def test_store_keeps_newest(tmp_path):
     store, ing = filled_store(tmp_path)
     old = write_warnings(str(tmp_path / 'old.json'), '2020-01-01T00:00:00Z', [])

@@ -4,16 +4,16 @@
 window.RegenTests = function runTests(R) {
   'use strict';
   const {
-    $, API_BASE, API_PROD, apiBaseFrom, testRain, TEST_RAIN, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, testRain, TEST_RAIN, applyMeasured, serverUrl, forecastUrl, ensembleUrl, ecmwfUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
     geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
-    MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
-    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placesFromPdok, renderEnsDay,
+    MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowKind, OBS_MAX_KM, obsSky, pageTitle,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, placeFromPdok, placesFromPdok, renderEnsDay,
     placeUrlNl, geoUrl, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
-    rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
+    rainRow, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
@@ -27,23 +27,6 @@ window.RegenTests = function runTests(R) {
   const near = (a, b, tol, msg = '') => { if (Math.abs(a - b) > tol) throw new Error(`${msg} verwacht ≈${b}, kreeg ${a}`); };
   const ok = (c, msg) => { if (!c) throw new Error(msg || 'conditie faalt'); };
 
-  test('raintext: 0 → 0 mm/u, 109 → 1 mm/u, 141 → 10 mm/u, 77 → 0,1 mm/u', () => {
-    eq(raintextToMmh(0), 0); near(raintextToMmh(109), 1, 1e-9); near(raintextToMmh(141), 10, 1e-9); near(raintextToMmh(77), 0.1, 1e-9);
-  });
-  test('raintext: parse 3 regels, tijden oplopend, waarden afgerond', () => {
-    const now = new Date(2026, 9, 31, 19, 32);
-    const r = parseRaintext('000|19:30\n109|19:35\n125|19:40\n', now);
-    eq(r.length, 3); eq(r[0].v, 0); eq(r[1].v, 1); near(r[2].v, 3.16, 0.01);
-    eq(r[1].t.getHours(), 19); eq(r[1].t.getMinutes(), 35); ok(r[2].t > r[1].t && r[1].t > r[0].t, 'tijden oplopend');
-  });
-  test('raintext: reeks over middernacht springt naar de volgende dag', () => {
-    const now = new Date(2026, 9, 31, 23, 50);
-    const r = parseRaintext('000|23:50\n000|23:55\n050|00:00\n050|00:05', now);
-    eq(r[2].t.getDate(), 1, 'dag'); eq(r[2].t.getMonth(), 10, 'maand'); ok(r[2].t > r[1].t, 'na middernacht later dan ervoor');
-  });
-  test('raintext: ongeldige regels worden overgeslagen', () => {
-    eq(parseRaintext('abc\n000|19:30\n|\n12|xx:yy').length, 1);
-  });
   test('som nowcast: 12 mm/u gedurende 5 min = 1 mm', () => { near(12 / 12, 1, 1e-9); });
   test('bewolking afgeleid: 50/0/0 → 50, 50/50/0 → 75, 100/x/x → 100, null → null', () => {
     eq(deriveCloudTotal(50, 0, 0), 50); eq(deriveCloudTotal(50, 50, 0), 75); eq(deriveCloudTotal(100, 20, 30), 100); eq(deriveCloudTotal(null, 1, 1), null);
@@ -56,8 +39,8 @@ window.RegenTests = function runTests(R) {
     const t = niceScale(3.2, 11.7, { minSpan: 6 }); ok(t.min <= 3.2 && t.max >= 11.7, 'omsluit'); ok((t.max - t.min) / t.step <= 7, 'ticks');
   });
 
-  // synthetic Open-Meteo payload: 2026-10-31 00:00 .. +95h, now = 31 okt 20:18
-  const mkJson = (hoursValid = { harmonie: 70, icon: 60 }, mut = () => {}) => {
+  // synthetic forecast of the server (the shape of Open-Meteo's answer): 2026-10-31 00:00 .. +95h, now = 31 okt 20:18
+  const mkJson = (hoursValid = { harmonie: 70 }, mut = () => {}) => {
     const time = []; const base = new Date(2026, 9, 31, 0, 0);
     for (let i = 0; i < 96; i++) time.push(new Date(base.getTime() + i * HOUR).toISOString().slice(0, 16));
     // ISO slice gives UTC; rebuild as local wall-clock strings instead
@@ -73,15 +56,14 @@ window.RegenTests = function runTests(R) {
     return { hourly };
   };
   const NOW = new Date(2026, 9, 31, 20, 18);
-  test('parseForecast: start op huidig uur, horizon per model, bewolking afgeleid als cloud_cover ontbreekt', () => {
-    const f = parseForecast(mkJson(undefined, hh => { hh['cloud_cover_icon_d2'] = Array(96).fill(null); }), NOW);
+  test('parseForecast: start op huidig uur, horizon van het model, bewolking afgeleid als cloud_cover ontbreekt', () => {
+    const f = parseForecast(mkJson(undefined, hh => { hh['cloud_cover_knmi_harmonie_arome_netherlands'] = Array(96).fill(null); }), NOW);
     eq(f.startHour.getHours(), 20);
     eq(f.models.harmonie.instant[0].t.getHours(), 20, 'eerste instant-uur');
-    eq(f.models.harmonie.instant.length, 70 - 20, 'HARMONIE uren');
-    eq(f.models.icon.instant.length, 60 - 20, 'ICON uren');
-    ok(f.models.harmonie.applicable && f.models.icon.applicable, 'beide toepasbaar');
-    eq(f.models.icon.instant[0].cloud_cover, deriveCloudTotal(40, 40, 40)); ok(f.models.icon.instant[0].cloud_derived, 'gemarkeerd als afgeleid');
-    ok(f.models.harmonie.instant[0].cloud_derived !== true, 'HARMONIE niet afgeleid');
+    eq(f.models.harmonie.instant.length, 70 - 20, 'HARMONIE uren'); ok(f.models.harmonie.applicable, 'toepasbaar');
+    eq(f.models.harmonie.instant[0].cloud_cover, deriveCloudTotal(40, 40, 40)); ok(f.models.harmonie.instant[0].cloud_derived, 'gemarkeerd als afgeleid');
+    ok(parseForecast(mkJson(), NOW).models.harmonie.instant[0].cloud_derived !== true, 'met cloud_cover niet afgeleid');
+    ok(!f.models.icon, 'v53: geen ICON-D2 meer');
   });
   test('parseForecast: neerslagstaaf hoort bij het uur ERVOOR (waarde 21:00 → staaf 20:00–21:00)', () => {
     const f = parseForecast(mkJson(undefined, hh => { hh['precipitation_knmi_harmonie_arome_netherlands'][21] = 2.5; }), NOW);
@@ -90,8 +72,8 @@ window.RegenTests = function runTests(R) {
     eq(f.models.harmonie.interval.length, 70 - 21, 'aantal staven = uren − 1');
   });
   test('parseForecast: model met alleen nulls is niet toepasbaar', () => {
-    const f = parseForecast(mkJson({ harmonie: 70, icon: 0 }), NOW);
-    eq(f.models.icon.applicable, false); eq(f.models.icon.hours, 0);
+    const f = parseForecast(mkJson({ harmonie: 0 }), NOW);
+    eq(f.models.harmonie.applicable, false); eq(f.models.harmonie.hours, 0);
   });
   test('drawChart: staven zonder NaN, aantal staven = aantal natte uren', () => {
     const host = h('div'); host.style.width = '360px'; document.body.appendChild(host);
@@ -316,18 +298,18 @@ window.RegenTests = function runTests(R) {
     eq(dayKind(mk(11), a, b, 52.37, 4.9), 'cloud', 'vanaf 11 u dicht: meeste lichte uren bewolkt');
     eq(dayKind(mk(15), new Date(2026, 10, 4), new Date(2026, 10, 5), 52.37, 4.9), null, 'buiten HARMONIE');
   });
-  test('week: dagen vanaf middernacht, temperatuur uit ICON-D2, stopt bij de eerste onvolledige dag', () => {
+  test('week: dagen vanaf middernacht, temperatuur uit HARMONIE, stopt bij de eerste onvolledige dag', () => {
     const saved = state.forecast, savedObs = state.obs, savedEns = state.ens, savedEc = state.ecmwf;
     try {
       state.ens = null; state.ecmwf = null; // alleen HARMONIE-dagen, en zonder kans dus de neerslag in mm
       const json = mkJson(undefined, hh => {
-        hh['temperature_2m_icon_d2'][14] = 15; hh['temperature_2m_icon_d2'][3] = 4; hh['temperature_2m_knmi_harmonie_arome_netherlands'][14] = 20;
+        hh['temperature_2m_knmi_harmonie_arome_netherlands'][14] = 15; hh['temperature_2m_knmi_harmonie_arome_netherlands'][3] = 4;
         hh['precipitation_knmi_harmonie_arome_netherlands'][10] = 1.2; hh['precipitation_knmi_harmonie_arome_netherlands'][11] = 0.3; hh['precipitation_knmi_harmonie_arome_netherlands'][3] = 4; // nachtregen telt niet mee
       });
       const f = withDays(json, NOW, 52.37, 4.9); // 20:18, maar de dag telt vanaf 00:00
       eq(f.models.harmonie.instant[0].t.getHours(), 20, 'verwachting zelf begint nog bij nu');
-      eq(f.days.length, 2, 'ICON-D2 dekt 60 u: twee hele dagen');
-      eq(f.days[0].mn, 4); eq(f.days[0].mx, 15, 'max uit ICON-D2, ook al is 14:00 voorbij'); near(f.days[0].rain, 1.5, 1e-9); eq(f.days[0].kind, 'partly');
+      eq(f.days.length, 2, 'HARMONIE dekt 70 u: twee hele dagen');
+      eq(f.days[0].mn, 4); eq(f.days[0].mx, 15, 'max uit HARMONIE, ook al is 14:00 voorbij'); near(f.days[0].rain, 1.5, 1e-9); eq(f.days[0].kind, 'partly');
       state.forecast = f; state.obs = null;
       const host = h('div'); renderWeek(host);
       const rows = host.querySelectorAll('.week-row');
@@ -335,7 +317,7 @@ window.RegenTests = function runTests(R) {
       eq(rows[0].querySelector('.mm').textContent, '1,5 mm'); eq(rows[0].querySelector('.mn').textContent, '4°'); eq(rows[0].querySelector('.mx').textContent, '15°');
       ok(!rows[1].querySelector('.mm'), 'droge dag zonder mm');
       const hrs = host.querySelectorAll('.hour-strip .hour'), lbl = i => hrs[i].querySelector('.hl').textContent;
-      eq(hrs.length, 40, 'per uur zolang ICON-D2 reikt: 20:00 t/m 59 u');
+      eq(hrs.length, 48, 'per uur zolang HARMONIE reikt, hoogstens 48 uur');
       eq(lbl(0), 'Nu'); eq(lbl(1), '21'); eq(lbl(4), 'Zo', 'middernacht krijgt de dagnaam'); eq(hrs[1].querySelector('.ht').textContent, '10°');
       ok(hrs[1].querySelector('.wicon .moon'), '21:00 in oktober: maan');
     } finally { state.forecast = saved; state.obs = savedObs; state.ens = savedEns; state.ecmwf = savedEc; }
@@ -498,7 +480,7 @@ window.RegenTests = function runTests(R) {
     eq(h10.pMed, 0); near(h10.pHi, 0.8, 1e-9); near(h10.chance, 1 / 3, 1e-9);
     eq(h14.kmh, 15, 'wind van de middelste run'); eq(h14.dir, 110, 'met zijn eigen richting'); eq(e.hours[40].kind, 'cloud', 'mediaan-icoon per uur');
   });
-  test('ICON-D2-ensemble: dagkans = deel van de leden met ≥ 0,5 mm in de lichte uren', () => {
+  test('ensemble: dagkans = deel van de leden met ≥ 0,5 mm in de lichte uren', () => {
     const json = mkEnsJson(3, 5, ['precipitation'], (v, m, i) => (m < 2 && i === 37 ? 2 : m === 2 && i === 28 ? 5 : m === 4 && i === 38 ? 0.3 : 0));
     const dc = ensDayChance(json, new Date(2026, 10, 2, 15), 52.37, 4.9);
     eq(dc.length, 3, 'v47: ook de derde dag, die om 23:00 eindigt: zijn lichte uren zijn er'); eq(dc[0].chance, 0);
@@ -511,7 +493,7 @@ window.RegenTests = function runTests(R) {
   test('v47: een dagpagina loopt tot middernacht, ook voorbij 48 uur na nu (dag 3 uit HARMONIE)', () => {
     const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast };
     try {
-      state.forecast = withDays(mkJson({ harmonie: 96, icon: 0 }), NOW, 52.37, 4.9); state.obs = null; state.ens = null; state.ecmwf = null; state.nowcast = null;
+      state.forecast = withDays(mkJson({ harmonie: 96 }), NOW, 52.37, 4.9); state.obs = null; state.ens = null; state.ecmwf = null; state.nowcast = null;
       const days = state.forecast.days;
       ok(days.length >= 3, 'HARMONIE dekt dag 3 helemaal: ' + days.length);
       const host = h('div'); renderOverview(host, days[2], NOW);
@@ -562,7 +544,7 @@ window.RegenTests = function runTests(R) {
   test('v50: band op de dagpagina van een HARMONIE-dag; dag 3 alleen als het ensemble de hele dag dekt', () => {
     const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast };
     try {
-      state.forecast = withDays(mkJson({ harmonie: 96, icon: 0 }), NOW, 52.37, 4.9); state.obs = null; state.ecmwf = null; state.nowcast = null;
+      state.forecast = withDays(mkJson({ harmonie: 96 }), NOW, 52.37, 4.9); state.obs = null; state.ecmwf = null; state.nowcast = null;
       const ens = until => mkEnsJson(4, 15, ['precipitation', 'temperature_2m'], (v, m, i) => (i >= until ? null
         : v === 'temperature_2m' ? 8 + m / 5 : (i % 24 === 14 && m < 4 ? 1.5 : 0)));
       const parse = until => { const j = ens(until); j.hourly.time = j.hourly.time.map((_, i) => { const d = new Date(2026, 9, 31, 0); d.setHours(i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:00`; }); return parseEnsemble(j, NOW, 52.37, 4.9); };
@@ -830,7 +812,7 @@ window.RegenTests = function runTests(R) {
   test('48 uur: spanFor en maxHorizonHours gaan nooit verder dan 48 uur vooruit', () => {
     const saved = { f: state.forecast, hz: state.horizon };
     try {
-      state.forecast = parseForecast(mkJson({ harmonie: 90, icon: 60 }), NOW);
+      state.forecast = parseForecast(mkJson({ harmonie: 90 }), NOW);
       const H = state.forecast.models.harmonie;
       near(maxHorizonHours(), 48, 1e-9); const s = spanFor([H]); eq((s.tMax - s.tMin) / HOUR, 48);
     } finally { state.forecast = saved.f; state.horizon = saved.hz; }
@@ -858,14 +840,6 @@ window.RegenTests = function runTests(R) {
     } finally { state.forecast = saved.f; state.horizon = saved.hz; }
   });
 
-  test('raintext: reeks die vlak vóór middernacht begint blijft op de oude dag', () => {
-    const r = parseRaintext('000|23:55\n080|00:00\n080|00:05', new Date(2026, 10, 2, 0, 2));
-    eq(r[0].t.getDate(), 1, 'dag 23:55'); eq(r[1].t.getDate(), 2, 'dag 00:00'); ok(r[1].t > r[0].t && r[2].t > r[1].t, 'oplopend');
-  });
-  test('raintext: oude kopie wordt op haar eigen ophaaltijd gedateerd, niet naar morgen geschoven', () => {
-    const r = parseRaintext('120|10:00\n120|10:05', new Date(2026, 10, 1, 10, 2));
-    eq(r[0].t.getDate(), 1); eq(r[0].t.getHours(), 10);
-  });
   test('kans: stappen van 5%, en geen "0%" of "100%"', () => {
     eq(fmtProb(0), '< 5%'); eq(fmtProb(0.049), '< 5%'); eq(fmtProb(0.05), '5%'); eq(fmtProb(0.35), '35%'); eq(fmtProb(0.95), '95%'); eq(fmtProb(1), '> 95%'); eq(fmtProb(null), '–');
   });
@@ -989,13 +963,11 @@ window.RegenTests = function runTests(R) {
       eq(joinNl(['a']), 'a'); eq(joinNl(['a', 'b', 'c']), 'a, b en c');
     } finally { state.fetched = saved; }
   });
-  test('temperatuur: ICON-D2 als dat er is, anders HARMONIE', () => {
+  test('temperatuur: altijd HARMONIE (v53: ICON-D2 is weg)', () => {
     const saved = state.forecast;
     try {
-      state.forecast = parseForecast(mkJson(undefined, hh => { hh['temperature_2m_icon_d2'][20] = 7; }), NOW);
-      eq(tempModel().key, 'icon'); eq(tempModel().instant[0].temperature_2m, 7);
-      state.forecast = parseForecast(mkJson({ harmonie: 70, icon: 0 }), NOW);
-      eq(tempModel().key, 'harmonie');
+      state.forecast = parseForecast(mkJson(), NOW);
+      eq(MODELS.length, 1, 'alleen HARMONIE'); eq(tempModel(), state.forecast.models.harmonie);
       const { mn, mx } = todayRange(state.forecast.models.harmonie); eq(mn, 10); eq(mx, 10);
     } finally { state.forecast = saved; }
   });
@@ -1086,14 +1058,11 @@ window.RegenTests = function runTests(R) {
       try { scrollJump(200); ok(!ptrStart(100, 200), 'niet als de pagina naar beneden gescrold is'); } finally { spacer.remove(); toTop(); }
     } finally { nav.stack = savedNav; ptr.reload = savedReload; ptr.busy = false; ptr.on = false; ptr.engaged = false; ptrHide(); }
   });
-  test('v45: ?modellen=server haalt verwachting en kans van de eigen server; standaard blijft Open-Meteo', () => {
-    eq(modelsFrom(null, null, API_PROD), false, 'standaard Open-Meteo'); eq(modelsFrom('server', null, API_PROD), true);
-    eq(modelsFrom(null, 'server', API_PROD), true, 'onthouden'); eq(modelsFrom('openmeteo', 'server', API_PROD), false, 'terugzetten');
-    eq(modelsFrom('server', null, null), false, 'niet zonder eigen server (?api=uit)'); eq(modelsFrom('iets', null, API_PROD), false);
-    eq(SERVER_MODELS, false, 'de zelftests draaien in de gewone stand');
+  test('v45/v53: verwachting, kans en de dagen erna komen van de eigen server', () => {
     eq(serverUrl('forecast', 52.3701, 4.9), 'https://api.regenapp.nl/v1/forecast?lat=52.370&lon=4.900');
-    ok(forecastUrl(52.37, 4.9).startsWith('https://api.open-meteo.com/'), 'gewone stand: Open-Meteo');
-    ok(ensembleUrl(52.37, 4.9).startsWith('https://ensemble-api.open-meteo.com/'));
+    eq(forecastUrl(52.3701, 4.9), 'https://api.regenapp.nl/v1/forecast?lat=52.370&lon=4.900', 'v53: altijd de eigen server');
+    eq(ensembleUrl(52.37, 4.9), 'https://api.regenapp.nl/v1/ensemble?lat=52.370&lon=4.900');
+    eq(ecmwfUrl(52.37, 4.9), 'https://api.regenapp.nl/v1/ecmwf?lat=52.370&lon=4.900');
     // v46: the ECMWF series of the server starts at day 2: the days before it are skipped, not the whole week
     const start = new Date(2026, 9, 31, 0), ts = [];
     for (let i = 24; i < 24 * 5; i++) ts.push(new Date(start.getTime() + i * HOUR));
@@ -1105,7 +1074,7 @@ window.RegenTests = function runTests(R) {
     const hourly = { time, [`temperature_2m_${PRIMARY.id}`]: t2, [`precipitation_${PRIMARY.id}`]: pr };
     const f = parseForecast({ latitude: 52.37, longitude: 4.9, hourly }, new Date(base + 20 * HOUR + 18 * 60e3));
     eq(f.models.harmonie.instant[0].t.getTime(), base + 20 * HOUR, 'UTC-tijd los van de tijdzone van de telefoon (F14)');
-    eq(f.models.harmonie.instant[0].temperature_2m, 12); eq(f.models.icon.applicable, false, 'zonder ICON-D2');
+    eq(f.models.harmonie.instant[0].temperature_2m, 12); ok(!f.models.icon, 'zonder ICON-D2');
     eq(f.models.harmonie.interval[0].precipitation, 1.2, 'de regen van 20:00-21:00 UTC');
   });
   test('v44: zoeken via PDOK: alleen Nederlandse woonplaatsen, met de gemeente als die anders heet (F27)', () => {
@@ -1130,7 +1099,7 @@ window.RegenTests = function runTests(R) {
     // een onnauwkeurige positie telt pas als je verder weg bent dan ze onzeker is, en vanaf 2 km altijd
     eq(hereStep(at, 52.005, 5, 40), 'move', 'nauwkeurig tot 40 m'); eq(hereStep(at, 52.005, 5, 800), 'keep', '550 m verder maar 800 m onzeker: niets');
     eq(hereStep(at, 52.01, 5, 800), 'move', '1,1 km verder'); eq(hereStep(at, 52.015, 5, 5000), 'keep', '1,7 km verder, 5 km onzeker'); eq(hereStep(at, 52.03, 5, 5000), 'move', 'vanaf 2 km altijd');
-    ok(nowcastUrl(52.37049, 4.89551).includes('lat=52.370&lon=4.896'), 'radar voor je positie op 3 decimalen (was 2)');
+    ok(pointUrl(52.37049, 4.89551).includes('lat=52.370&lon=4.896'), 'radar voor je positie op 3 decimalen (was 2)');
     eq(hereStep({ lat: 52, lon: 5, here: true, named: false }, 52.001, 5), 'name', 'zelfde plek zonder naam: alleen de naam ophalen');
     const saved = { l: state.loc, f: state.follow, t: state.tab, n: nav.stack };
     try {
@@ -1146,11 +1115,13 @@ window.RegenTests = function runTests(R) {
       state.errors = {};
       const host = h('div'); renderInfo(host);
       const qs = host.querySelectorAll('.faq details');
-      eq(qs.length, API_BASE ? 16 : 15, 'zestien vragen met de eigen server (v41: waarschuwingen, v43: wat voorbij is)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
+      eq(qs.length, 16, 'zestien vragen (v41: waarschuwingen, v43: wat voorbij is)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
       for (const d of qs) ok(d.querySelector('summary').textContent.trim().endsWith('?'), 'een vraag: ' + d.querySelector('summary').textContent);
-      for (const words of ['HARMONIE-AROME', 'ICON-D2-EPS', 'Zonder verbinding', 'neerslagstaaf', 'Windpijlen', 'Zoomen', 'weerbeeld van een dag', 'ECMWF-ensemble'])
+      for (const words of ['HARMONIE-AROME', 'HARMONIE-ensemble', 'Zonder verbinding', 'neerslagstaaf', 'Windpijlen', 'Zoomen', 'weerbeeld van een dag', 'ECMWF-ensemble'])
         ok(host.textContent.includes(words), 'tekst behouden: ' + words);
-      eq(host.querySelectorAll('table.src tbody tr').length, API_BASE ? 8 : 6, 'acht bronnen met de eigen server (v42: waarschuwingen, v43: vandaag tot nu erbij), anders zes'); eq(host.querySelectorAll('table.bft tr').length, BEAUFORT.length);
+      eq(host.querySelectorAll('table.src tbody tr').length, 7, 'zeven bronnen (v53: verwachting en temperatuur uit één model)');
+      ok(!/Open-Meteo|ICON-D2|Buienradar/.test(host.textContent), 'v53: geen Open-Meteo, ICON-D2 of Buienradar meer');
+      ok(host.querySelector('p.foot').textContent.includes('bron ECMWF (CC BY 4.0)'), 'bronvermelding van ECMWF'); eq(host.querySelectorAll('table.bft tr').length, BEAUFORT.length);
       ok(!host.querySelector('.card.info h2') || host.querySelector('.card.info h2').textContent !== 'Wat er niet lukte', 'geen foutkaart zonder fouten');
     } finally { state.errors = saved; }
   });
