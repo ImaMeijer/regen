@@ -212,3 +212,54 @@ def test_replayed_notification_for_known_file_is_skipped(tmp):
     assert client.downloads == ['RAD_NL25_RAC_RT_202612031220.h5', 'RAD_NL25_RAC_RT_202612031230.h5', 'RAD_NL25_RAC_RT_202612031225.h5']
     assert ing.store.get('radar_obs').filename == 'RAD_NL25_RAC_RT_202612031230.h5'
     assert ing.history.radar.hours[dt.datetime(2026, 12, 3, 12, tzinfo=UTC)].images == 3
+
+
+def test_an_almost_empty_observation_file_is_refused_and_fetched_again(tmp, monkeypatch):
+    """3 December 2026, 19:00 UTC: the KNMI first published the 10-minute file with no land station at all; the app
+    then said "verwacht, geen meting" for 10 minutes and the history had a hole. Now such a file is refused, removed
+    and fetched again; the hole in the history is not counted as in."""
+    import regen_backend.ingest as ingest_mod
+    monkeypatch.setattr(ingest_mod, 'RETRY_INCOMPLETE', (0.05, 3))
+    s = Settings(api_key='', notify_key='', mqtt_client_id='x', data_dir=str(tmp / 'data'))
+    four = [{**SCHIPHOL, 'ta': 5.0}, {**DEBILT, 'ta': 6.0}, {'id': '06344', 'name': 'Rotterdam', 'lat': 51.96, 'lon': 4.45, 'ta': 6.5},
+            {'id': '06235', 'name': 'De Kooy', 'lat': 52.92, 'lon': 4.78, 'ta': 6.1}]
+    versions = {'full': four, 'empty': [{**SCHIPHOL, 'ff': 3.0}], 'one': four[:1]}
+    served = {'KMDS__OPER_P___10M_OBS_L2_202612031900.nc': ['empty', 'full']}
+
+    class Client:
+        calls = []
+
+        def download(self, dataset, version, filename, target_dir):
+            self.calls.append(filename)
+            os.makedirs(target_dir, exist_ok=True)
+            kind = served[filename].pop(0) if filename in served else 'full'
+            when = time_in_name(filename)
+            return write_observations(os.path.join(target_dir, filename), versions[kind], (when - EPOCH).total_seconds())
+
+    ing = Ingest(s, Store(), client=Client(), history=History(s.data_dir))
+    src = BY_KIND['observations']
+    ing.fetch(src, 'KMDS__OPER_P___10M_OBS_L2_202612031850.nc')
+    ing.fetch(src, 'KMDS__OPER_P___10M_OBS_L2_202612031900.nc')   # the almost empty first version
+    assert ing.store.get('observations').filename.endswith('1850.nc'), 'the good file of 18:50 stays the newest'
+    assert 'onvolledig' in ing.store.errors['observations'][1]
+    t19 = dt.datetime(2026, 12, 3, 19, tzinfo=UTC)
+    assert not ing.history.has('observations', t19) and not os.path.exists(os.path.join(s.data_dir, src.dataset, 'KMDS__OPER_P___10M_OBS_L2_202612031900.nc'))
+    job = ing.jobs.get(timeout=2)   # fetched again after a while
+    ing.fetch(*job)
+    assert ing.store.get('observations').filename.endswith('1900.nc') and ing.history.has('observations', t19)
+    assert Client.calls == ['KMDS__OPER_P___10M_OBS_L2_202612031850.nc', 'KMDS__OPER_P___10M_OBS_L2_202612031900.nc',
+                            'KMDS__OPER_P___10M_OBS_L2_202612031900.nc']
+    # fewer than half of the previous file counts as incomplete too
+    served['KMDS__OPER_P___10M_OBS_L2_202612031910.nc'] = ['one']
+    ing.fetch(src, 'KMDS__OPER_P___10M_OBS_L2_202612031910.nc')
+    assert ing.store.get('observations').filename.endswith('1900.nc')
+
+
+def test_a_time_kept_without_stations_does_not_count_as_in(tmp):
+    db = str(tmp / 'data' / 'metingen.sqlite')
+    h = ObsHistory(db)
+    h.add(read_observations(obs_file(tmp, t(0), [{**SCHIPHOL, 'ta': 5.0}])))
+    h.db.execute('INSERT OR REPLACE INTO obs_file VALUES (?, ?, ?, ?)', (int(t(10).timestamp()), 'leeg.nc', 0, 'x'))
+    h.db.commit()
+    again = ObsHistory(db)
+    assert again.has(t(0)) and not again.has(t(10)), 'the file of 3 December 19:00 with 0 stations gets fetched again'

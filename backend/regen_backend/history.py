@@ -169,7 +169,8 @@ class ObsHistory:
         if last is None:
             return
         since = epoch(from_epoch(last) - max(RECENT, RADAR_KEEP))
-        self.loaded = {from_epoch(t) for (t,) in self.db.execute('SELECT time FROM obs_file WHERE time >= ?', (since,))}
+        # a file kept with (almost) no stations does not count as in: fetching it again fills the gap (3 December 2026)
+        self.loaded = {from_epoch(t) for (t,) in self.db.execute('SELECT time FROM obs_file WHERE time >= ? AND stations > 0', (since,))}
         since = epoch(from_epoch(last) - RECENT)
         for row in self.db.execute(f'SELECT time, station, {", ".join(COLS)} FROM obs WHERE time >= ?', (since,)):
             self.recent.setdefault(from_epoch(row[0]), {})[row[1]] = dict(zip(COLS, row[2:]))

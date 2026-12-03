@@ -43,6 +43,20 @@ class Source:
     keep: Callable[[object], object] = lambda v: v  # what the store keeps of the newest file
 
 
+# 3 December 2026, 19:00 UTC: the KNMI first put the 10-minute file there almost empty (91 kB, no land station at all)
+# and the full one a few minutes later under the same name. Such a file is refused (Ingest.incomplete_reason) and
+# fetched again after a while.
+RETRY_INCOMPLETE = (300, 3)   # seconds to wait, and how many times
+
+
+def _temp_stations(obs) -> int:
+    return sum(1 for s in obs.stations if s.get('temp') is not None)
+
+
+class Incomplete(Exception):
+    pass
+
+
 SOURCES = [
     Source('nowcast', 'radar_forecast', '2.0', '.h5', read_nowcast, lambda v: v.issued),
     Source('observations', '10-minute-in-situ-meteorological-observations', '1.0', '.nc', read_observations, lambda v: v.time,
@@ -62,6 +76,7 @@ class Ingest:
         self.s, self.store, self.history = settings, store, history
         self.client = client or (OpenDataClient(settings.api_key) if settings.api_key else None)
         self.jobs: queue.Queue[tuple[Source, str]] = queue.Queue()
+        self.incomplete: dict[str, int] = {}   # file name -> times it came in incomplete
 
     def _dir(self, src: Source) -> str:
         return os.path.join(self.s.data_dir, src.dataset)
@@ -71,8 +86,17 @@ class Ingest:
         newest. True when the store took it."""
         try:
             value = src.read(path)
+            problem = self.incomplete_reason(src, value)
+            if problem:
+                raise Incomplete(problem)
             if self.history and src.step:
                 self.history.add(src.kind, value)
+        except Incomplete as e:   # not into the store nor the history: the full file follows (fetch tries again)
+            name = os.path.basename(path)
+            self.incomplete[name] = self.incomplete.get(name, 0) + 1
+            log.warning('%s: %s overgeslagen, %s', src.kind, name, e)
+            self.store.fail(src.kind, f'{name}: {e}')
+            return False
         except Exception as e:  # noqa: BLE001 - a bad file must not stop the server
             log.exception('kon %s niet lezen', path)
             self.store.fail(src.kind, f'{os.path.basename(path)}: {e}')
@@ -81,6 +105,20 @@ class Ingest:
         if not quiet:
             log.info('%s: %s %s', src.kind, os.path.basename(path), 'geladen' if changed else 'ouder dan het nieuwste, alleen bewaard')
         return changed
+
+    def incomplete_reason(self, src: Source, value) -> str | None:
+        """Observations without a single land station with a temperature, or with fewer than half of the newest
+        good file, are not complete yet; None for anything else."""
+        if src.kind != 'observations':
+            return None
+        n = _temp_stations(value)
+        cur = self.store.get(src.kind)
+        prev = _temp_stations(cur.value) if cur and cur.value is not None else 0
+        if n == 0:
+            return 'onvolledig: geen enkel station met temperatuur'
+        if prev and n < prev / 2:
+            return f'onvolledig: {n} stations met temperatuur, het vorige bestand had er {prev}'
+        return None
 
     def load_from_disk(self) -> None:
         """Newest file per source already on disk: data right after a restart, without a request to the KNMI."""
@@ -109,6 +147,17 @@ class Ingest:
             self.store.fail(src.kind, f'downloaden mislukt: {e}')
             return
         self.load(src, target)
+        if filename in self.incomplete:   # remove it, and fetch it again in a while: the KNMI replaces it
+            try:
+                os.remove(target)
+            except OSError:
+                pass
+            wait, times = RETRY_INCOMPLETE
+            if self.incomplete[filename] <= times:
+                t = threading.Timer(wait, self.jobs.put, args=((src, filename),))
+                t.daemon = True
+                t.start()
+            return
         self._prune(src)
 
     def _prune(self, src: Source) -> None:
