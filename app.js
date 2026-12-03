@@ -1158,6 +1158,34 @@ const DAY_RAIN_MM = 0.5; // een dag telt als nat bij minstens 0,5 mm in de licht
    in Week look at those hours only. */
 const isLightHour = (t, lat, lon) => sunAltitude(new Date(t.getTime() + HOUR / 2), lat, lon) >= SUN_RISESET;
 const memberSuffixes = (hh, v) => Object.keys(hh).filter(k => k === v || k.startsWith(v + '_member')).map(k => k.slice(v.length)).sort();
+/* v51: ?testregen=1 adds made-up showers to the models of the coming days (not to the radar or the measurements), so
+   the rain bars, bands and chances can be seen and tested on a dry day; Ima's wish, 3 December 2026. Only with that
+   parameter in the address (not remembered); the subtitle then says "testregen". The showers go into the JSON before
+   it is parsed, so everything after runs the real code. In an ensemble each member gets its own amount and an hour
+   earlier or later, and every fourth member stays dry, so there is a band. Only hours after `now`. */
+const TEST_RAIN = (() => { try { return new URLSearchParams(location.search).get('testregen') === '1'; } catch (e) { return false; } })();
+// [days after today, from hour, to hour, highest mm in an hour]
+const TEST_SHOWERS = [[1, 13, 18, 2.4], [2, 6, 11, 0.6], [2, 19, 23, 1.2], [4, 9, 15, 1.5], [6, 12, 20, 3]];
+function testRain(json, now, ensemble, on = TEST_RAIN) {
+  const hh = json && json.hourly;
+  if (!on || !hh || !Array.isArray(hh.time)) return json;
+  const times = hh.time.map(x => new Date(x));
+  const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+  const at = (k, hr) => { const d = new Date(d0); d.setDate(d.getDate() + k); d.setHours(hr); return d; };
+  const shower = t => { // mm in the hour ending at t: a sine over each shower
+    for (const [k, a, b, peak] of TEST_SHOWERS) { const s = at(k, a), e = at(k, b); if (t > s && t <= e) return peak * Math.sin(Math.PI * ((t - s) / (e - s) - 1 / (2 * (b - a)))); }
+    return 0;
+  };
+  for (const key of Object.keys(hh)) {
+    if (!key.startsWith('precipitation')) continue;
+    const m = key.match(/_member(\d+)$/), n = m ? +m[1] : 0;
+    const scale = !ensemble ? 1 : n % 4 === 3 ? 0 : 0.3 + ((n * 5) % 11) / 10 * 1.4;
+    const shift = ensemble ? ((n % 3) - 1) * HOUR : 0;
+    hh[key] = hh[key].map((v, i) => (v == null || times[i] <= now ? v
+      : Math.round((v + Math.max(0, shower(new Date(times[i].getTime() - shift))) * scale) * 100) / 100));
+  }
+  return json;
+}
 /* Whole local days from midnight of `now` that the hourly axis covers, with the interval value of the last hour
    (at index ia + n) included: [{ a, ia, n }]. v46: a day before the axis starts is skipped, not the end (the ECMWF
    ensemble of the own server starts at day 2). */
@@ -1436,10 +1464,10 @@ async function load() {
   const none = Promise.resolve(null);
   let [nc, fc, en, ob, ec, pt] = await Promise.allSettled([
     viaApi ? none : loadSource('nowcast', nowcastUrl(lat, lon), loc, now, (b, at) => parseRaintext(b, at)),
-    loadSource('forecast', forecastUrl(lat, lon), loc, now, b => withDays(JSON.parse(b), now, lat, lon)),
-    loadSource('ens', ensembleUrl(lat, lon), loc, now, b => parseEnsemble(JSON.parse(b), now, lat, lon)),
+    loadSource('forecast', forecastUrl(lat, lon), loc, now, b => withDays(testRain(JSON.parse(b), now, false), now, lat, lon)),
+    loadSource('ens', ensembleUrl(lat, lon), loc, now, b => parseEnsemble(testRain(JSON.parse(b), now, true), now, lat, lon)),
     viaApi ? none : loadSource('obs', obsUrl, null, now, b => parseObs(JSON.parse(b), lat, lon)),
-    loadSource('ecmwf', ecmwfUrl(lat, lon), loc, now, b => parseEcmwf(JSON.parse(b), lat, lon, now)),
+    loadSource('ecmwf', ecmwfUrl(lat, lon), loc, now, b => parseEcmwf(testRain(JSON.parse(b), now, true), lat, lon, now)),
     viaApi ? loadSource('point', pointUrl(lat, lon), loc, now, b => parsePoint(JSON.parse(b), lat, lon)) : none,
   ]);
   if (state.loc !== loc) return; // another place was chosen while this was loading
@@ -1520,7 +1548,7 @@ function render() {
     t.appendChild(btn);
   }
   $('subtitle').textContent = state.tab === 'info' ? 'Over deze app en haar bronnen'
-    : placeTitle ? [state.loc.admin, when, SERVER_MODELS ? 'eigen modellen' : null].filter(Boolean).join(' · ') || ' '
+    : placeTitle ? [state.loc.admin, when, SERVER_MODELS ? 'eigen modellen' : null, TEST_RAIN ? 'testregen' : null].filter(Boolean).join(' · ') || ' '
     : state.updated ? `${state.loc.name}${state.loc.admin ? ', ' + state.loc.admin : ''} · ${when}` : state.loc.name;
   const infoBtn = $('infoBtn'); if (infoBtn) infoBtn.hidden = state.tab === 'info';
   // sunrise and sunset are cells in the hourly strip now; the full line with twilight only where the hours are
@@ -3806,7 +3834,7 @@ window.Regen = api;
    They get the internals they test from here; returns a promise of the results. */
 function runTests() {
   const internals = {
-    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, testRain, TEST_RAIN, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,

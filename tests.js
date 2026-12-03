@@ -4,7 +4,7 @@
 window.RegenTests = function runTests(R) {
   'use strict';
   const {
-    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, testRain, TEST_RAIN, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
@@ -576,6 +576,19 @@ window.RegenTests = function runTests(R) {
       state.ens = parse(48 + 20); // stops on day 3 at 20:00
       eq(weekDays().filter(d => d.src === 'harmonie').length, 2, 'ensemble stopt om 20:00 op dag 3: dag 3 uit ECMWF (of niet)');
     } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; }
+  });
+  test('v51: ?testregen=1 zet verzonnen buien in de modellen van de komende dagen, alleen met die vlag', () => {
+    eq(TEST_RAIN, false, 'de zelftests draaien zonder testregen');
+    const json = mkEnsJson(4, 8, ['precipitation'], () => 0); // from 2 nov 00:00, 8 members
+    const now = new Date(2026, 10, 2, 10);
+    eq(testRain(JSON.parse(JSON.stringify(json)), now, true).hourly.precipitation_member01[40], 0, 'zonder vlag: niets');
+    const j = testRain(JSON.parse(JSON.stringify(json)), now, true, true), hh = j.hourly;
+    const i16 = hh.time.findIndex(x => new Date(x).getTime() === new Date(2026, 10, 3, 16).getTime()); // tomorrow 15-16
+    const vals = Object.keys(hh).filter(k => k.startsWith('precipitation')).map(k => hh[k][i16]);
+    ok(Math.max(...vals) > 1 && vals.includes(0), 'morgenmiddag een bui, verschillend per lid, één droog lid: ' + vals.join(' '));
+    eq(hh.precipitation[5], 0, 'het verleden blijft zoals het was');
+    const det = testRain({ hourly: { time: hh.time, precipitation_knmi_harmonie_arome_netherlands: hh.time.map(() => 0) } }, now, false, true).hourly;
+    near(det.precipitation_knmi_harmonie_arome_netherlands[i16], 2.4 * Math.sin(Math.PI * (2.5 / 5)), 0.02, 'de verwachting zelf: de bui zonder spreiding');
   });
   test('week: HARMONIE-dagen eerst, daarna ECMWF tot 7 dagen; kans onder het icoontje', () => {
     const saved = state.forecast, savedObs = state.obs, savedEns = state.ens, savedEc = state.ecmwf;

@@ -744,3 +744,11 @@ Op verzoek van Ima (3 december): de band van 8 van de 10 berekeningen voor tempe
 - **Dag 3 is een HARMONIE-dag** als HARMONIE de hele dag dekt én het ensemble (minstens 15 berekeningen) ook, tot middernacht; anders komt dag 3 uit ECMWF. In de winter is dag 3 daarmee een HARMONIE-dag vanaf ±16:35 (de run van 13 UTC); daarvoor uit ECMWF.
 - In de gewone stand geldt hetzelfde voor vandaag en morgen, met de band van het ICON-D2-ensemble rond de ICON-D2-lijn.
 - Cache v50. Zelftests: 104. Backendtests: 56.
+
+## Versie 51: testregen
+
+Op verzoek van Ima (3 december), om de regenband op droge dagen te kunnen zien en testen.
+
+- **`?testregen=1`** zet verzonnen buien in de modellen van de komende dagen: morgen 13–18 uur (tot 2,4 mm per uur), dag 3 6–11 uur en 19–23 uur, dag 5 9–15 uur en dag 7 12–20 uur (`TEST_SHOWERS`). De buien gaan in de JSON vóór die wordt verwerkt (`testRain`), dus staven, banden, kansen en icoontjes lopen door dezelfde code als echte regen. In een ensemble krijgt elk lid een eigen hoeveelheid en een uur eerder of later, en elk vierde lid blijft droog, zodat er een band is. Radar en metingen blijven echt; de verleden uren ook.
+- Alleen met de vlag in het adres, niet onthouden. Onder de plaatsnaam staat dan "testregen". Werkt in beide standen, bijvoorbeeld `?modellen=server&testregen=1`.
+- Cache v51. Zelftests: 105.
