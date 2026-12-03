@@ -231,11 +231,21 @@ h1 { font-size: var(--t-large); font-weight: 700; letter-spacing: -0.02em; margi
 .chart .crosshair { stroke: var(--label-3); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
 .chart .dot { stroke: var(--card); stroke-width: 2; pointer-events: none; }
 .chart .hit { fill: transparent; }
-.chart .arrow { fill: none; stroke: var(--label-2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* v55: wind mark, a dark disc with the Beaufort force in the card's colour (light in dark mode), its point the same */
-.chart .wmark circle, .chart .wmark .pt { fill: var(--label); }
-.chart .wmark text { fill: var(--card); font-size: 10px; font-weight: 700; }
-.screen.sky .chart .wmark text { fill: #0e182c; } /* on the glass the disc is white and --card see-through: a solid ink */
+.chart .wmark circle, .chart .wmark .pt { fill: #ffffff; } /* v56: app.js gives each mark the colour of its force (BFT_COLORS) */
+.chart .wmark text { fill: #0e182c; font-size: 11px; font-weight: 700; }
+/* v56: the strip of the Wind page (windStrip): trees in a band of sky, a rail of wind marks, the hour under each */
+.windstrip { outline: none; }
+.windstrip:focus-visible { outline: var(--focus-ring); outline-offset: 4px; border-radius: var(--r-inner); }
+/* v56: the wind marks lie on a chart of their own, under a chart and on Wind: a very light line through them, and the
+   dashed hour lines running on behind them, lighter than in the plot (.vgrid) */
+.chart .wrow .rail { stroke: var(--label-3); stroke-width: 1; opacity: 0.32; }
+.chart .wrow .drop { stroke: var(--label-3); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.3; }
+.windstrip .wmark { transition: opacity var(--dur-fast); }
+.windstrip .wmark.dim { opacity: 0.2; }
+.windstrip .wmark.live { transition: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.4)); }
+.windstrip svg.scrub .now-tick { fill: var(--label); font-weight: 600; }
+.windstrip .mtree .windfield line { stroke-width: calc(var(--wstroke, 1.4) * 1.25); }
 .chart .now { stroke: var(--label-2); stroke-width: 1.2; stroke-dasharray: 2 3; }
 .chart .sun .disc { fill: var(--sun); }
 .chart .sun .rays line { stroke: var(--sun); stroke-width: 1.2; stroke-linecap: round; }
@@ -532,6 +542,20 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .compass path { fill: var(--label-3); } .compass text { font-size: 7px; fill: var(--label-3); font-weight: 600; }
 .tree-text { font-size: var(--t-foot); color: var(--label-2); line-height: 1.35; }
 .tree-caption { font-weight: 600; color: var(--label); }
+/* v56: the tree of the Wind page stands in the sky of its hour (night, dusk, day), as the little trees in the strip do;
+   next to it where the wind stands on the scale of Beaufort (a dot; the gusts a ring) and a third, quieter line */
+.tree.sky svg { background-color: var(--tree-sky, transparent); transition: background-color var(--dur-page) var(--ease); }
+.tree { flex-wrap: wrap; }
+.tree-text { flex: 1; min-width: 0; }
+.tree-foot { flex: 0 0 100%; min-width: 0; margin-top: -2px; }
+.tree-extra { font-size: var(--t-foot); color: var(--label-3); min-height: 1.35em; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bft-scale { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: var(--t-caption); color: var(--label-3); font-variant-numeric: tabular-nums; line-height: 1; }
+.bft-scale .bar { position: relative; flex: 1; height: 6px; border-radius: 3px; background: var(--label-3); } /* app.js sets the gradient of the forces (BFT_GRADIENT) */
+.bft-scale i { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; box-sizing: border-box; border: 2px solid #0e182c; transition: left 180ms var(--ease); }
+/* a dark rim with a light line around it: the dot and the ring show on the white end of the scale and on the red one */
+.bft-scale .dot { background: #ffffff; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75), 0 1px 4px rgba(0, 0, 0, 0.5); }
+.bft-scale .gust { background: transparent; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75); }
+@media (prefers-reduced-motion: reduce) { .bft-scale i, .tree.sky svg { transition: none; } }
 @keyframes crown-sway { from { transform: translate(var(--lx, 0px), var(--ly, 0px)) rotate(calc(-1 * var(--amp, 0deg))); } to { transform: translate(var(--lx, 0px), var(--ly, 0px)) rotate(var(--amp, 0deg)); } }
 @keyframes branch-sway { from { transform: rotate(calc(-0.8 * var(--amp, 0deg))); } to { transform: rotate(calc(0.8 * var(--amp, 0deg))); } }
 @keyframes leaf-flutter { from { transform: rotate(calc(-1 * var(--lamp, 2deg))); } to { transform: rotate(var(--lamp, 2deg)); } }

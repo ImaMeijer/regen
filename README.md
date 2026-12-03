@@ -789,3 +789,17 @@ Op verzoek van Ima (3 december), als proef naast de windgrafiek.
 - **De band op Wind** (8 van de 10 berekeningen) begint op de windlijn bij de streep van nu en gaat in 3 uur open, net als de temperatuurband.
 - **Per uur** was in versie 54 vergeten: die pagina heeft nu ook de temperatuurband (met dezelfde overgang vanaf nu), de regenband vanaf nu, en de temperatuuras van de week.
 - Cache v55. Zelftests: 104.
+
+## Versie 56: Wind zonder grafiek, windrondjes met een pijltje op elke pagina
+
+Op verzoek van Ima (3 december): "in plaats van de grafiek de boompjes", de windrondjes overal, en de grote boom met de tekst van het KNMI eronder. Versie 55 (de windgrafiek met rondjes en band) blijft als versie bewaard.
+
+- **Het windrondje heeft een pijltje**: een korte schacht met een pijlpunt uit de rand van het rondje, naar waar de wind waait; bij windstil (0 Bft) geen pijltje. De kleur van het rondje volgt de windkracht (`BFT_COLORS`): wit bij windstil, via crème en geel (6 Bft) en oranje (8 Bft) naar diep rood bij 12 Bft; 0 tot 3 Bft blijft licht, zodat het niet wegvalt tegen de donkere achtergrond.
+- **Negen rondjes op een rij, op elke pagina evenveel** (`WIND_MARKS`): acht gelijke delen, dus om de 3 uur op een dagpagina (00:00 tot 24:00) en om de 6 uur over de 48 uur van Per uur en Wind, geteld vanaf het eerste uur. Met minder rondjes zijn ze groter, en een rondje groeit een beetje met de windkracht: van 8 px straal bij windstil tot 11 px vanaf 10 Bft, zodat ook 10, 11 en 12 er goed in passen.
+- **De rondjes liggen op een eigen grafiekje**: een heel lichte lijn loopt door de rondjes, en de stippellijnen van de uren (06:00, 12:00 ..., en middernacht) lopen licht door achter de rondjes, van onder hun bijschrift tot aan de regengrafiek. Op Wind hetzelfde, van de band tot het bijschrift.
+- **Windrondjes op Per uur en op elke dagpagina**, op de plaats van de rij boompjes onder de temperatuurgrafiek. Op de ECMWF-dagen de wind van de middelste berekening. De pijltjes en de boompjesrij zijn uit `drawChart` verdwenen.
+- **Wind is een strook in plaats van een grafiek** (`windStrip`), 48 uur of zo ver als HARMONIE reikt, met dezelfde zoom als Per uur. Van boven naar beneden: de dagen; een band met de lucht van elk uur (nacht, schemer, dag, zoals achter elke grafiek) waarin vijf boompjes staan in de wind en de regen van hun uur, groter dan de boompjes van Per uur waren (74 px op een telefoon, dat was 56); daaronder de negen windrondjes, met een boompje boven het eerste (nu) en dan boven elk tweede; de strook houdt aan beide kanten een half boompje vrij, zodat boompjes en rondjes hem gelijk vullen; en daaronder de tijdschaal van Per uur: de klok om de 12 uur en het tijdstip van nu onder zijn stippellijn.
+- **Eroverheen vegen of met de muis bewegen** kiest een uur: de stippellijn en het tijdstip gaan mee zoals op een grafiek, op de rij verschijnt een groter rondje, en de grote boom eronder laat dat uur zien met de woorden van de KNMI-tabel. De tegel bovenaan leest het uur voor. Met het toetsenbord: pijl links en rechts, Escape terug naar nu.
+- **De grote boom** staat tegen de lucht van het gekozen uur. Onder de boom een schaaltje van 0 tot 12 Bft in de kleuren van de rondjes, met een stip voor de wind en een ring voor de windstoten, en één regel met wat de grafiek ook zei: de windstoten en tussen welke snelheden 8 van de 10 berekeningen uitkomen. De tabel heeft een kolom Bft erbij; de legenda is weg.
+- Info is bijgewerkt (Windpijlen, Wind).
+- Cache v56. Zelftests: 106.
