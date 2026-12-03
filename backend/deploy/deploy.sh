@@ -15,10 +15,11 @@ rm -rf /opt/regen/app.old; [ -d /opt/regen/app ] && mv /opt/regen/app /opt/regen
 /opt/regen/venv/bin/pip install -q /opt/regen/app
 /opt/regen/venv/bin/pip install -q --force-reinstall --no-deps /opt/regen/app
 install -m 644 /opt/regen/app/deploy/regen-backend.service /etc/systemd/system/regen-backend.service
+install -m 644 /opt/regen/app/deploy/regen-modellen.service /etc/systemd/system/regen-modellen.service
 install -m 750 /opt/regen/app/deploy/regen-sleutels /usr/local/sbin/regen-sleutels
 systemctl daemon-reload
-systemctl enable regen-backend >/dev/null 2>&1
-systemctl restart regen-backend
+systemctl enable regen-backend regen-modellen >/dev/null 2>&1
+systemctl restart regen-backend regen-modellen
 sleep 4
-echo "regen-backend: $(systemctl is-active regen-backend)"
+echo "regen-backend: $(systemctl is-active regen-backend), regen-modellen: $(systemctl is-active regen-modellen)"
 '

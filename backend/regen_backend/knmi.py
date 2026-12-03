@@ -57,6 +57,14 @@ class OpenDataClient:
         data = json.loads(self._get(f'{self._files_url(dataset, version)}?{q}'))
         return [f['filename'] for f in data.get('files', [])]
 
+    def open_stream(self, dataset: str, version: str, filename: str, timeout: float = 120):
+        """The file as a readable stream (for the HARMONIE tars of 1 to 2,3 GB, read straight from the download)."""
+        meta = json.loads(self._get(f'{self._files_url(dataset, version)}/{urllib.parse.quote(filename)}/url'))
+        url = meta.get('temporaryDownloadUrl')
+        if not url:
+            raise KnmiError(f'geen downloadadres voor {filename}: {meta}')
+        return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': USER_AGENT}), timeout=timeout)
+
     def download(self, dataset: str, version: str, filename: str, target_dir: str) -> str:
         """Download to target_dir/filename (written to a temporary name first, then renamed)."""
         meta = json.loads(self._get(f'{self._files_url(dataset, version)}/{urllib.parse.quote(filename)}/url'))

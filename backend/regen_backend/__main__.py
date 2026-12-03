@@ -1,6 +1,7 @@
 """python -m regen_backend serve [--host 127.0.0.1] [--port 8080]   start the API (and live ingest with KNMI_NOTIFY_KEY)
 python -m regen_backend fetch                                     fetch the newest file of each source once, and fill in
-                                                                  the history of the last day (metingen.sqlite, radar-uur/)"""
+                                                                  the history of the last day (metingen.sqlite, radar-uur/)
+python -m regen_backend modellen                                  the model worker: HARMONIE and its ensemble (fase 2)"""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +23,8 @@ def main() -> None:
     sv.add_argument('--port', type=int, default=8080)
     sv.add_argument('--no-fetch', action='store_true', help='niet bij het starten ophalen, alleen wat al op schijf staat')
     fe = sub.add_parser('fetch')
+    mo = sub.add_parser('modellen', help='de modelverwerking (fase 2): HARMONIE en het HARMONIE-ensemble van het KNMI')
+    mo.add_argument('--niet-inhalen', action='store_true', help='bij het starten niets ophalen, alleen nieuwe runs')
     for p in (sv, fe):  # locally a few hours spare the key: a whole day is about 470 requests of the 1.000 an hour
         p.add_argument('--aanvullen-uren', type=int, default=PAST_HOURS + 1, metavar='N',
                        help='zoveel uur terug de metingen aanvullen die ontbreken (standaard %(default)s, 0 = niet)')
@@ -29,6 +32,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 
     s, store = settings(), Store()
+    if args.cmd == 'modellen':
+        from .models import ModelWorker
+        ModelWorker(s).run_forever(catch_up=not args.niet_inhalen)
+        return
     history = History(s.data_dir)
     ingest = Ingest(s, store, history=history)
     if args.cmd == 'fetch':
@@ -48,7 +55,8 @@ def main() -> None:
 
     import uvicorn
     # no access log: a request line holds the user's position, and the server does not keep positions
-    uvicorn.run(create_app(store, startup, history), host=args.host, port=args.port, log_level='info', proxy_headers=True,
+    from .models import stores
+    uvicorn.run(create_app(store, startup, history, stores(s.data_dir)), host=args.host, port=args.port, log_level='info', proxy_headers=True,
                 access_log=False)
 
 

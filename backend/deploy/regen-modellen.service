@@ -1,0 +1,29 @@
+[Unit]
+Description=Regen-modellen (HARMONIE en het HARMONIE-ensemble van het KNMI verwerken, fase 2)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=regen
+Group=regen
+WorkingDirectory=/opt/regen
+EnvironmentFile=/etc/regen/regen.env
+Environment=REGEN_DATA_DIR=/var/lib/regen
+ExecStart=/opt/regen/venv/bin/python -m regen_backend modellen
+Restart=always
+RestartSec=30
+# de API gaat voor: dit proces krijgt de processor en de schijf pas als de API ze niet nodig heeft
+Nice=10
+IOSchedulingClass=idle
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/regen
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target

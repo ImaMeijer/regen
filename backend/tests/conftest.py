@@ -125,3 +125,104 @@ def fog_part(polygons: list, color='yellow', onset='2026-11-29T18:00:00Z', expir
 @pytest.fixture
 def tmp(tmp_path):
     return tmp_path
+
+
+# ---------------------------------------------------------------- GRIB1 and HARMONIE tars (fase 2)
+def ibm_bytes(x: float, up: bool) -> bytes:
+    """IBM float, rounded so that the decoded value is <= x when up is False for positive x (and >= for negative,
+    by rounding the magnitude up): the reference value must not exceed the smallest value."""
+    import math
+    if x == 0:
+        return b'\0\0\0\0'
+    sign = 0x80 if x < 0 else 0
+    a, e = abs(x), 64
+    while a >= 1:
+        a /= 16
+        e += 1
+    while a < 1 / 16:
+        a *= 16
+        e -= 1
+    m = math.ceil(a * (1 << 24)) if up else math.floor(a * (1 << 24))
+    if m >= 1 << 24:
+        m >>= 4
+        e += 1
+    return bytes([sign | e]) + m.to_bytes(3, 'big')
+
+
+def grib1(values, param, ltype=105, level=0, tri=0, p1=0, p2=0, la1=50.0, lo1=2.0, di=0.5, dj=0.5, nbits=16, D=0,
+          bitmap=None, table=253) -> bytes:
+    """One GRIB1 message, simple packing on a regular lat-lon grid; values (nj, ni) with row 0 at la1 (south)."""
+    import math
+    import struct
+    v = np.asarray(values, dtype=np.float64)
+    nj, ni = v.shape
+    flat = v.ravel()
+    if bitmap is not None:
+        bm = np.asarray(bitmap, bool).ravel()
+        flat = flat[bm]
+    scaled = flat * 10.0 ** D
+    lo = float(scaled.min()) if scaled.size else 0.0
+    from regen_backend.grib1 import ibm_float
+    rb = ibm_bytes(lo, up=lo < 0)
+    R = ibm_float(rb)
+    span = float(scaled.max() - R) if scaled.size else 0.0
+    E = 0 if nbits == 0 or span == 0 else math.ceil(math.log2(span / (2 ** nbits - 1)))
+    if nbits:
+        x = np.round((scaled - R) / 2.0 ** E).astype(np.uint64)
+        bits = ((x[:, None] >> np.arange(nbits - 1, -1, -1, dtype=np.uint64)) & 1).astype(np.uint8).ravel()
+        data = np.packbits(bits).tobytes()
+        unused = (8 - (len(bits) % 8)) % 8
+    else:
+        data, unused = b'', 0
+    s16 = lambda n: (abs(n) | (0x8000 if n < 0 else 0)).to_bytes(2, 'big')  # noqa: E731
+    s24 = lambda n: (abs(n) | (0x800000 if n < 0 else 0)).to_bytes(3, 'big')  # noqa: E731
+    flag = 0x80 | (0x40 if bitmap is not None else 0)
+    pds = bytearray(28)
+    pds[0:3] = (28).to_bytes(3, 'big')
+    pds[3], pds[4], pds[5], pds[6], pds[7], pds[8], pds[9] = table, 96, 1, 255, flag, param, ltype
+    pds[10:12] = level.to_bytes(2, 'big')
+    pds[12:17] = bytes([26, 12, 3, 13, 0])
+    pds[17], pds[18], pds[19], pds[20] = 1, p1, p2, tri
+    pds[24] = 21
+    pds[26:28] = s16(D)
+    gds = bytearray(32)
+    gds[0:3] = (32).to_bytes(3, 'big')
+    gds[3], gds[4], gds[5] = 0, 255, 0
+    gds[6:8], gds[8:10] = ni.to_bytes(2, 'big'), nj.to_bytes(2, 'big')
+    gds[10:13], gds[13:16] = s24(round(la1 * 1000)), s24(round(lo1 * 1000))
+    gds[16] = 0x80
+    gds[17:20], gds[20:23] = s24(round((la1 + (nj - 1) * dj) * 1000)), s24(round((lo1 + (ni - 1) * di) * 1000))
+    gds[23:25], gds[25:27] = round(di * 1000).to_bytes(2, 'big'), round(dj * 1000).to_bytes(2, 'big')
+    gds[27] = 0x40
+    bms = b''
+    if bitmap is not None:
+        b = np.packbits(np.asarray(bitmap, bool).ravel().astype(np.uint8)).tobytes()
+        bms = (6 + len(b)).to_bytes(3, 'big') + bytes([0, 0, 0]) + b
+    bds = bytearray(11)
+    bds[0:3] = (11 + len(data)).to_bytes(3, 'big')
+    bds[3] = unused
+    bds[4:6] = s16(E)
+    bds[6:10] = rb
+    bds[10] = nbits
+    body = bytes(pds) + bytes(gds) + bms + bytes(bds) + data + b'7777'
+    return b'GRIB' + (8 + len(body)).to_bytes(3, 'big') + b'\x01' + body
+
+
+def harmonie_tar(path, run, steps: dict, member_steps: dict | None = None) -> str:
+    """A KNMI HARMONIE tar: steps {step: [grib bytes]} as the deterministic files, or member_steps {member: {step:
+    [grib bytes]}} as ensemble files; run a UTC datetime."""
+    import io
+    import tarfile
+    with tarfile.open(path, 'w') as tf:
+        def add(name, parts):
+            data = b''.join(parts)
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+        stamp = run.strftime('%Y%m%d%H%M')
+        for s, parts in (steps or {}).items():
+            add(f'HA43_N20_{stamp}_{s:03d}00_GB', parts)
+        for m, per in (member_steps or {}).items():
+            for s, parts in per.items():
+                add(f'harm43_v1_ned_uwcw_meteo_{m:03d}_{stamp}_{s:03d}00_GB', parts)
+    return path

@@ -18,7 +18,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .history import HOURLY_FIELDS, History
+from . import harmonie
+from .history import HOUR, HOURLY_FIELDS, History, past_hours
 from .store import Store, utcnow
 
 API_VERSION = 1
@@ -93,7 +94,58 @@ def _coord(req: Request, name: str, lo: float, hi: float) -> float | None:
     return round(v, 3) if math.isfinite(v) and lo <= v <= hi else None
 
 
-def create_app(store: Store, on_startup=None, history: History | None = None) -> Starlette:
+MODEL_ATTRIBUTION = 'Bron: KNMI (CC BY 4.0), HARMONIE-AROME, door de app bewerkt: Nederland uitgesneden, per uur op jouw plek'
+
+
+def model_status(model_stores: dict, now: dt.datetime) -> dict:
+    """Per model the newest run, its age and how many runs there are (for /health; not part of ok yet)."""
+    out = {}
+    for kind, st in (model_stores or {}).items():
+        idx = st.index()
+        run = dt.datetime.fromisoformat(idx[0]['run']) if idx else None
+        out[kind] = {'run': iso(run) if run else None, 'runs': len(idx),
+                     'age_hours': round((now - run).total_seconds() / 3600, 1) if run else None,
+                     'processed': idx[0].get('processed') if idx else None}
+    return out
+
+
+def create_app(store: Store, on_startup=None, history: History | None = None, model_stores: dict | None = None) -> Starlette:
+    model_stores = model_stores or {}
+
+    def coords(req: Request):
+        return _coord(req, 'lat', -90, 90), _coord(req, 'lon', -180, 180)
+
+    def model_response(body, kind: str):
+        if body is None:
+            idx = model_stores[kind].index() if kind in model_stores else []
+            msg = 'nog geen run binnen' if not idx else 'deze plek valt buiten het gebied van het model (Nederland)'
+            return JSONResponse({'error': msg}, status_code=503 if not idx else 404, headers=CORS)
+        body['attribution'] = MODEL_ATTRIBUTION
+        return JSONResponse(body, headers={**CORS, 'Cache-Control': 'public, max-age=300'})
+
+    def forecast(req: Request):  # sync: Starlette runs it in a thread, so reading the arrays never blocks /v1/point
+        lat, lon = coords(req)
+        if lat is None or lon is None:
+            return JSONResponse({'error': 'lat en lon nodig, in graden'}, status_code=400, headers=CORS)
+        if 'harmonie' not in model_stores:
+            return JSONResponse({'error': 'geen modellen op deze server'}, status_code=503, headers=CORS)
+        return model_response(harmonie.forecast_json(model_stores['harmonie'], lat, lon, utcnow()), 'harmonie')
+
+    def ensemble(req: Request):
+        lat, lon = coords(req)
+        if lat is None or lon is None:
+            return JSONResponse({'error': 'lat en lon nodig, in graden'}, status_code=400, headers=CORS)
+        if 'harmonie_eps' not in model_stores:
+            return JSONResponse({'error': 'geen modellen op deze server'}, status_code=503, headers=CORS)
+        now = utcnow()
+        measured = {}
+        if history:  # what fell in the hours that have passed is the same for every member: the radar
+            hours = past_hours(now)
+            mm = history.radar.point(lat, lon, hours) or []
+            measured = {h + HOUR: v for h, v in zip(hours, mm) if v is not None}
+        return model_response(harmonie.ensemble_json(model_stores['harmonie_eps'], lat, lon, now, measured_mm=measured),
+                              'harmonie_eps')
+
     async def point(req: Request):
         lat, lon = _coord(req, 'lat', -90, 90), _coord(req, 'lon', -180, 180)
         if lat is None or lon is None:
@@ -115,6 +167,8 @@ def create_app(store: Store, on_startup=None, history: History | None = None) ->
         body = {'ok': ok, 'now': iso(now), 'sources': report}
         if history:  # how complete the past hours are; for reading along, not part of ok
             body['history'] = history.coverage(now)
+        if model_stores:  # the models (fase 2) count for ok once the app uses them by default
+            body['models'] = model_status(model_stores, now)
         return JSONResponse(body, status_code=200 if ok else 503,
                             headers={**CORS, 'Cache-Control': 'no-store'})
 
@@ -124,4 +178,5 @@ def create_app(store: Store, on_startup=None, history: History | None = None) ->
             on_startup()
         yield
 
-    return Starlette(routes=[Route('/v1/point', point), Route('/health', health)], lifespan=lifespan)
+    return Starlette(routes=[Route('/v1/point', point), Route('/v1/forecast', forecast), Route('/v1/ensemble', ensemble),
+                             Route('/health', health)], lifespan=lifespan)
