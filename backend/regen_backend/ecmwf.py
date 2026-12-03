@@ -246,8 +246,8 @@ def hourly(vals: np.ndarray, run: dt.datetime, steps: list[int], lat: float, lon
     return times, out
 
 
-# precipitation in tenths of a mm, as Open-Meteo (see harmonie.py)
-DECIMALS = {'temperature_2m': 1, 'precipitation': 1, 'cloud_cover': 0, 'cloud_cover_low': 0, 'cloud_cover_mid': 0,
+# precipitation in hundredths of a mm, as Open-Meteo's ensemble API (0,33 for 1 mm spread over 3 hours)
+DECIMALS = {'temperature_2m': 1, 'precipitation': 2, 'cloud_cover': 0, 'cloud_cover_low': 0, 'cloud_cover_mid': 0,
             'cloud_cover_high': 0, 'shortwave_radiation': 0, 'wind_speed_10m': 1, 'wind_direction_10m': 0}
 
 

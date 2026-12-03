@@ -112,8 +112,8 @@ def test_process_run_and_hourly_series(tmp):
     assert h['time'][0] == '2026-12-04T00:00Z' and h['time'][-1] == '2026-12-04T06:00Z' and len(h['time']) == 7
     assert h['temperature_2m_member01'] == [9.0, 9.3, 9.7, 10.0, 10.3, 10.7, 11.0], 'linear between the steps'
     assert h['temperature_2m_member02'][0] == 10.0
-    assert h['precipitation_member01'] == [None, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3], '1 mm per 3 hours, spread evenly, in tenths'
-    assert h['precipitation_member02'][1] == 0.7
+    assert h['precipitation_member01'] == [None, 0.33, 0.33, 0.33, 0.33, 0.33, 0.33], '1 mm per 3 hours, spread evenly'
+    assert h['precipitation_member02'][1] == 0.67
     assert h['cloud_cover_member01'][0] == 100 and h['cloud_cover_low_member01'][0] == 80 and h['cloud_cover_high_member01'][0] == 50
     assert h['wind_speed_10m_member01'][0] == pytest.approx(10.8) and h['wind_direction_10m_member01'][0] == 90
     assert h['shortwave_radiation_member01'][1] == 0

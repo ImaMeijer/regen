@@ -135,6 +135,7 @@ def test_ensemble_lagged_members_and_measured_past(tmp):
     assert h['temperature_2m_member03'] == [None, 7.0, 8.0, 9.0], 'member 1 of the 13:00 run'
     assert all(h[k][1] == 0.3 for k in h if k.startswith('precipitation')), 'the hour that passed: the radar, for all'
     assert h['precipitation_member03'][2:] == [0.5, 0.5]
+    assert hm.EPS_DECIMALS['precipitation'] == 2 and hm.DECIMALS['precipitation'] == 1,         'the ensemble in hundredths and the run in tenths, as Open-Meteo gave them'
     assert h['wind_speed_10m_member01'][2] == pytest.approx(18.0) and h['cloud_cover'][2] == 50
 
 

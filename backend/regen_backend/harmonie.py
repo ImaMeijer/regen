@@ -49,11 +49,13 @@ DET_FIELDS = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 
               'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'cloud_cover', 'cloud_cover_low',
               'cloud_cover_mid', 'cloud_cover_high', 'shortwave_radiation', 'visibility']
 EPS_FIELDS = ['precipitation', 'temperature_2m', 'wind_speed_10m', 'cloud_cover']   # ENS_VARS of the app
-# precipitation in tenths of a mm, as Open-Meteo: the app's thresholds (0,1 mm for a rain hour and a wet member) were set
-# on those values, and HARMONIE's traces of 0,01-0,02 mm (drizzle in fog) would otherwise draw as tiny bars (v48)
+# precipitation in tenths of a mm, as Open-Meteo's forecast API: the app's thresholds (0,1 mm for a rain hour) were set on
+# those values, and HARMONIE's traces of 0,01-0,02 mm (drizzle in fog) would otherwise draw as tiny bars (v48). The
+# ensembles stay in hundredths, as Open-Meteo's ensemble API gives them (EPS_DECIMALS, ecmwf.py)
 DECIMALS = {'temperature_2m': 1, 'apparent_temperature': 1, 'relative_humidity_2m': 0, 'precipitation': 1, 'rain': 1,
             'snowfall': 1, 'wind_speed_10m': 1, 'wind_direction_10m': 0, 'wind_gusts_10m': 1, 'cloud_cover': 0,
             'cloud_cover_low': 0, 'cloud_cover_mid': 0, 'cloud_cover_high': 0, 'shortwave_radiation': 0, 'visibility': 0}
+EPS_DECIMALS = {**DECIMALS, 'precipitation': 2}   # the ensemble in hundredths, as Open-Meteo's ensemble API (v49)
 MODEL_ID = 'knmi_harmonie_arome_netherlands'   # the suffix the app's parseForecast already reads
 
 
@@ -388,7 +390,7 @@ def ensemble_json(store: RunStore, lat: float, lon: float, now: dt.datetime, fil
                     col.append(measured_mm[t])
                     continue
                 s = int((t - r) / HOUR)
-                col.append(_clean(vals[k, s], DECIMALS.get(f, 2)) if 1 <= s < steps else None)
+                col.append(_clean(vals[k, s], EPS_DECIMALS.get(f, 2)) if 1 <= s < steps else None)
             hourly[f + suffix] = col
     return {'latitude': round(crop.lat0 + rc[0] * crop.dlat, 4), 'longitude': round(crop.lon0 + rc[1] * crop.dlon, 4),
             'model': 'KNMI HARMONIE-AROME Cy43 EPS (harmonie_arome_cy43_p2a 1.0), lagged',

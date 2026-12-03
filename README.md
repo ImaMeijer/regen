@@ -717,10 +717,20 @@ Ima zag het op 3 december in de testmodus: zaterdag (dag 3) zag er raar uit. Met
 
 Naar aanleiding van Ima's vragen over zaterdag (3 december), met een analyse van wanneer welke data voor dag 3 er is.
 
-- **Regen in tienden van een mm**, zoals Open-Meteo (server: `harmonie.py`, `ecmwf.py`). HARMONIE geeft 's nachts bij mist sporen van 0,01–0,02 mm motregen; Open-Meteo rondde die af op 0,0, onze server gaf twee decimalen, zodat er kleine staafjes stonden die er vroeger nooit waren. De drempels van de app (0,1 mm voor een regenuur en een nat lid) zijn ingesteld op afgeronde waarden. De gemeten radar blijft in honderdsten.
+- **Regen in tienden van een mm** voor de HARMONIE-run (server: `harmonie.py`), zoals de verwachtings-API van Open-Meteo. (Versie 49: de ensembles weer in honderdsten.) HARMONIE geeft 's nachts bij mist sporen van 0,01–0,02 mm motregen; Open-Meteo rondde die af op 0,0, onze server gaf twee decimalen, zodat er kleine staafjes stonden die er vroeger nooit waren. De drempels van de app (0,1 mm voor een regenuur en een nat lid) zijn ingesteld op afgeronde waarden. De gemeten radar blijft in honderdsten.
 - **Dag 3 is alleen een HARMONIE-dag als ook het ensemble zijn lichte uren dekt** (`weekDays`): er moet een kans op regen voor die dag zijn, anders komen die dag en de rest uit ECMWF. Zonder ensemble (als dat helemaal mislukt) blijven de HARMONIE-dagen staan.
 - **Wanneer welke data er is voor dag 3** (in de winter; gemeten aan de publicatietijden van het KNMI op 3 december, HARMONIE en het ensemble 2 u 18 tot 2 u 44 na de runtijd, mediaan ±2 u 34, en een minuut verwerking op de server):
   - HARMONIE (lijn, regen, icoontjes, wind, de dag in de lijst) dekt dag 3 tot middernacht vanaf de run van 11 UTC (60 uur vooruit): **vanaf ±14:35**. In de zomer (UTC+2) vanaf de run van 10 UTC, ±13:35.
   - Het ensemble (de lagged set van 6 bestanden, tot 55 uur na de nieuwste run) dekt de lichte uren van dag 3 (in december tot 16:00) vanaf de run van 08 UTC: **vanaf ±11:35**; de warmste uren (voor "zeker / vrij zeker") nog eerder; de hele dag tot middernacht pas vanaf de run van 16 UTC, ±19:35. Dat laatste gebruikt de app niet voor dag 3.
   - Dus: tot ±14:35 komt dag 3 uit ECMWF, daarna uit HARMONIE, en dan zijn kans en zekerheid er altijd al. De nieuwe voorwaarde grijpt alleen in als het ensemble achterloopt.
 - Cache v48. Zelftests: 102.
+
+## Versie 49: de regen op een ECMWF-dag alleen als de band regen geeft, van 00:00 tot 24:00
+
+Wensen van Ima (3 december), na het vergelijken met de testmodus.
+
+- **Op de dagpagina van een ECMWF-dag** staan de blauwe regenlijn en de band alleen als de band van 8 van de 10 berekeningen ergens op de dag regen geeft: een uur waarin de bovenkant minstens 0,1 mm is (`BAND_RAIN_MM`, de grens van een regenuur in de hele app). Anders blijft de grafiek leeg, zoals op een droge HARMONIE-dag. De uitlezing zegt "droog" met dezelfde grens (was 0,05 mm). Zondag 6 december (band hooguit 0,07 mm) heeft dus geen lijn meer; dinsdag (20%) en woensdag (60%) wel.
+- **De regenlijn en de band lopen van 00:00 tot 24:00.** Elke uurwaarde staat in het midden van zijn uur, dus de lijn begon om 00:30 en stopte om 23:30; nu lopen de eerste en de laatste waarde door tot de rand.
+- **Regen in de ensembles weer in honderdsten** (server: het HARMONIE-ensemble en ECMWF), zoals de ensemble-API van Open-Meteo ze gaf (bijvoorbeeld 0,33 mm per uur voor 1 mm in 3 uur). De afronding op tienden van versie 48 geldt alleen voor de HARMONIE-run; voor de ensembles veranderde die de kans (0,05–0,09 mm werd 0,1 en telde als nat).
+- **Waarom woensdag in de twee standen verschilt:** vooral in de nacht en vroege ochtend (tot 08:00 UTC). Open-Meteo gebruikt daar de nieuwere ECMWF-run van 06 UTC, die maar 144 uur vooruit rekent en woensdag om 06 UTC stopt; daarna vult Open-Meteo aan met de run van 00 UTC, dezelfde die de eigen server gebruikt (vanaf 08:00 UTC zijn de waarden vrijwel gelijk). De eigen server slaat de runs van 06 en 18 UTC over, omdat die dag 7 niet halen; de run van 12 UTC staat ±19:30–20:00 UTC bij ECMWF en is er dan binnen ±30 minuten plus ±25 minuten verwerking.
+- Cache v49. Zelftests: 103.

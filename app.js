@@ -2093,6 +2093,7 @@ function renderDayPage(c) {
 /* Per uur for an ECMWF day, as the KNMI plume shows it: temperature as the median with a band holding 90 % of
    the members, rain per hour the same (the median drawn as a line, as the plume does), per hour the median icon,
    and the little trees with the wind of the middle run. The sky follows the sun only, as on every chart (v39). */
+const BAND_RAIN_MM = 0.1; // v49: an hour is rain from 0,1 mm, as everywhere in the app; below that the band says "droog"
 function renderEnsDay(c, d) {
   dayHero(c, d);
   const a = d.day, b = new Date(a); b.setDate(b.getDate() + 1);
@@ -2110,7 +2111,7 @@ function renderEnsDay(c, d) {
     const r = p.row; if (!r) return null;
     const ic = icons.find(i => i.hour.getTime() === r.t.getTime());
     return { label: dayTimeLong(r.t), kind: ic && ic.kind, night: ic && ic.night, big: `${wholeDeg(r.tMed)}°`, word: word(r),
-      hint: `${wholeDeg(r.tLo)} tot ${wholeDeg(r.tHi)}° · ${r.pHi >= 0.05 ? `${fmtMm(r.pLo)} tot ${fmtMm(r.pHi)} mm regen` : 'droog'}` }; // the band of 8 of the 10 runs, as in the chart
+      hint: `${wholeDeg(r.tLo)} tot ${wholeDeg(r.tHi)}° · ${r.pHi >= BAND_RAIN_MM ? `${fmtMm(r.pLo)} tot ${fmtMm(r.pHi)} mm regen` : 'droog'}` }; // the band of 8 of the 10 runs, as in the chart
   };
   drawChart(k.body, { sky, group: 'overview', readout, tMin: a, tMax: b, noZoom: true, unit: '°C', unitTip: '°C', ticks: 'days', now: new Date(),
     yOpts: { minSpan: 8, targetTicks: 4 }, icons, trees, height: 240,
@@ -2124,14 +2125,19 @@ function renderEnsDay(c, d) {
   });
   const sub = h('div', 'chart sub');
   k.body.after(sub);
+  // v49: rain only when the band of 8 of the 10 runs reaches rain somewhere in the day (BAND_RAIN_MM, the same limit as
+  // "droog" in the readout); a dry day keeps the chart empty, as a dry HARMONIE day does. Each hour's value stands at the
+  // middle of its hour, so the first and the last are held out to 00:00 and 24:00: the line and band run edge to edge.
+  const wet = blocks.some(p => p.pHi >= BAND_RAIN_MM);
+  const edges = pts => (pts.length ? [{ ...pts[0], t: a }, ...pts, { ...pts[pts.length - 1], t: b }] : pts);
   drawChart(sub, { sky, group: 'overview', readout, compact: true, tMin: a, tMax: b, noZoom: true, unit: 'mm', unitTip: 'mm', ticks: 'days', now: new Date(),
     yOpts: { zero: true, minSpan: 1, headroom: 1.15 }, height: 78,
     // as the plume: the middle of the members as a line, at the middle of its hour, inside the band of 90 % of them;
     // the tooltip gives the band as a plain range ("0,0 tot 0,4 mm"), since the median alone is mostly 0
-    series: [
-      { kind: 'band', name: BAND_NAME, color: 'var(--s1)', points: blocks.map(p => ({ t: mid(p), lo: p.pLo, hi: p.pHi })) },
-      { kind: 'line', name: 'Neerslag', color: 'var(--s1)', points: blocks.map(p => ({ t: mid(p), v: p.pMed, row: p })) },
-    ],
+    series: wet ? [
+      { kind: 'band', name: BAND_NAME, color: 'var(--s1)', points: edges(blocks.map(p => ({ t: mid(p), lo: p.pLo, hi: p.pHi }))) },
+      { kind: 'line', name: 'Neerslag', color: 'var(--s1)', points: edges(blocks.map(p => ({ t: mid(p), v: p.pMed, row: p }))) },
+    ] : [{ kind: 'bar', name: 'Neerslag', color: 'var(--s1)', points: blocks.map(p => ({ t: p.t, tEnd: p.tEnd, v: 0, row: p })) }],
     fmt: fmtMm, tipTime: p => `${fmtWd(p.row.t)} ${fmtHourRange(p.row.t)}`,
     tipValue: (s, p) => p.row ? `${fmtMm(p.row.pLo)} tot ${fmtMm(p.row.pHi)} mm` : null,
     aria: 'Neerslag per uur, middelste lijn met band',
@@ -3785,7 +3791,7 @@ function runTests() {
     geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
-    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placesFromPdok,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placesFromPdok, renderEnsDay,
     placeUrlNl, geoUrl, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
     rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
