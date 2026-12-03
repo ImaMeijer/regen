@@ -2074,6 +2074,74 @@ function renderDayPage(c) {
   if (!d) { state.tab = 'overview'; resetNav(); render(); return; }
   if (d.src === 'harmonie') renderOverview(c, d); else renderEnsDay(c, d);
 }
+/* v54: one temperature axis for every day page of the week (Ima: "dat de y-as over de gehele week hetzelfde is"), so the
+   line does not jump from day to day: from the lowest to the highest the band of 8 of the 10 reaches anywhere in the
+   week. The line counts too: a measured hour or HARMONIE's own run can lie outside the band and would otherwise run off
+   the chart. Rounded out to whole steps of 1, 2, 5 or 10 degrees, the smallest that needs at most WEEK_TICKS steps. */
+const WEEK_TICKS = 6; // 6 steps of about 18 px on the 240 px chart: room enough, and steps of 2 for a normal week
+function snugScale(min, max, maxSteps = WEEK_TICKS) {
+  const e = 1e-9, n = s => Math.ceil(max / s - e) - Math.floor(min / s + e);
+  const step = [1, 2, 5, 10, 20].find(s => n(s) <= maxSteps) || 50;
+  const lo = Math.floor(min / step + e) * step, hi = Math.ceil(max / step - e) * step;
+  return { min: lo, max: hi > lo ? hi : lo + step, step };
+}
+function weekTempScale(now = new Date()) {
+  const vals = [], add = v => { if (v != null && Number.isFinite(v)) vals.push(v); };
+  const T = tempModel(), eb = state.ens && state.ens.bands.temperature_2m;
+  for (const d of weekDays().filter(hasDayPage)) {
+    const a = d.day, b = new Date(a); b.setDate(b.getDate() + 1);
+    if (d.src !== 'harmonie') { for (const p of ensDayHours(a)) { add(p.tLo); add(p.tHi); add(p.tMed); } continue; }
+    if (T) for (const r of withPast(T, T.key).instant) if (r.t >= a && r.t <= b) add(r.temperature_2m);
+    // the band from now on, as the day page draws it (bandFromNow)
+    for (const r of eb || []) if (r.t >= a && r.t <= b && r.t > now) { add(r.lo); add(r.hi); }
+  }
+  return vals.length ? snugScale(Math.min(...vals), Math.max(...vals)) : null;
+}
+/* Hourly rows at t, straight between the hours as drawChart draws a band (and close to the soft line); null outside. */
+function interpAt(rows, t, key) {
+  const ms = t.getTime();
+  for (let i = 0; i < rows.length; i++) {
+    const b = rows[i], tb = b.t.getTime();
+    if (tb < ms) continue;
+    if (tb === ms) return b[key] != null ? b[key] : null;
+    if (!i) return null;
+    const a = rows[i - 1], f = (ms - a.t.getTime()) / (tb - a.t.getTime());
+    return a[key] == null || b[key] == null ? null : a[key] + (b[key] - a[key]) * f;
+  }
+  return null;
+}
+/* v54: a band only from the dashed now line on, not behind it (Ima): cut at now, with its value there. */
+function fromNow(points, now) {
+  const later = points.filter(p => p.t > now);
+  if (later.length === points.length) return points;
+  const lo = interpAt(points, now, 'lo'), hi = interpAt(points, now, 'hi');
+  return lo == null || hi == null ? later : [{ t: new Date(now), lo, hi }, ...later];
+}
+/* v54: the temperature band of today starts on the line at now and opens within BAND_EASE to where the band really is
+   (Ima: "dat de band vanaf de lijn begint en binnen een uur langzaam naar waar de band echt zit gaat"): in steps of
+   5 minutes, along a smoothstep, so it leaves the line and reaches the band without a kink. Ima later made it 3 hours
+   instead of one, and let the opening run on past midnight: tomorrow's page then starts at 00:00 as wide as today's
+   ended, so swiping from today to tomorrow the band does not jump. A band that starts after the opening stays as it
+   is. Besides the 5-minute steps a point on every hour of the band, so it still reaches the edge of the page. */
+const BAND_EASE = 3 * HOUR;
+function bandFromNow(rows, lineAt, now) {
+  const t0 = now.getTime(), t1 = t0 + BAND_EASE;
+  if (!rows.length || rows[0].t.getTime() > t1) return rows;
+  const start = Math.max(t0, rows[0].t.getTime()), ts = [];
+  for (let t = start; t < t1; t += MIN5) ts.push(t);
+  ts.push(t1);
+  for (const r of rows) { const t = r.t.getTime(); if (t > start && t < t1) ts.push(t); }
+  ts.sort((a, b) => a - b);
+  const out = [];
+  ts.forEach((t, i) => {
+    if (i && t === ts[i - 1]) return;
+    const at = new Date(t), v = lineAt(at), lo = interpAt(rows, at, 'lo'), hi = interpAt(rows, at, 'hi');
+    if (v == null || lo == null || hi == null) return;
+    const x = (t - t0) / BAND_EASE, w = x * x * (3 - 2 * x);
+    out.push({ t: at, lo: v + (lo - v) * w, hi: v + (hi - v) * w });
+  });
+  return out.length ? [...out, ...rows.filter(r => r.t.getTime() > t1)] : fromNow(rows, now);
+}
 /* Per uur for an ECMWF day, as the KNMI plume shows it: temperature as the median with a band holding 80 % of
    the members, rain per hour the same (v52: the median as bars, as on the HARMONIE days), per hour the median icon,
    and the little trees with the wind of the middle run. The sky follows the sun only, as on every chart (v39). */
@@ -2098,7 +2166,7 @@ function renderEnsDay(c, d) {
       hint: `${wholeDeg(r.tLo)} tot ${wholeDeg(r.tHi)}° · ${r.pHi >= BAND_RAIN_MM ? `${fmtMm(r.pLo)} tot ${fmtMm(r.pHi)} mm regen` : 'droog'}` }; // the band of 8 of the 10 runs, as in the chart
   };
   drawChart(k.body, { sky, group: 'overview', readout, tMin: a, tMax: b, noZoom: true, unit: '°C', unitTip: '°C', ticks: 'days', now: new Date(),
-    yOpts: { minSpan: 8, targetTicks: 4 }, icons, trees, height: 240,
+    yOpts: { minSpan: 8, targetTicks: 4 }, yFixed: weekTempScale(), icons, trees, height: 240,
     series: [
       { kind: 'band', name: BAND_NAME, color: 'var(--s2)', points: hrs.map(p => ({ t: p.t, lo: p.tLo, hi: p.tHi })) },
       { kind: 'line', name: 'Temperatuur', color: 'var(--s2)', colorAt: tempColor, points: hrs.map(p => ({ t: p.t, v: p.tMed, row: p })), smooth: 'soft' },
@@ -2552,13 +2620,17 @@ function renderOverview(c, day = null, now = new Date()) {
   // what has passed is measured). The rain band only when it reaches BAND_RAIN_MM somewhere, as on an ECMWF day, from
   // the start of its first hour to the end of its last, at the middle of each hour in between.
   const eb = day && state.ens ? state.ens.bands : null;
-  const tempBand = eb && eb.temperature_2m ? eb.temperature_2m.filter(r => r.t >= span.tMin && r.t <= span.tMax && r.lo != null) : [];
+  let tempBand = eb && eb.temperature_2m ? eb.temperature_2m.filter(r => r.t >= span.tMin && r.t <= span.tMax && r.lo != null) : [];
   const rainRows = eb && eb.precipitation ? eb.precipitation.filter(r => r.t >= span.tMin && r.t < span.tMax) : [];
-  const rainBand = rainRows.some(r => r.hi >= BAND_RAIN_MM)
+  let rainBand = rainRows.some(r => r.hi >= BAND_RAIN_MM)
     ? [{ t: rainRows[0].t, lo: rainRows[0].lo, hi: rainRows[0].hi },
       ...rainRows.map(r => ({ t: new Date(r.t.getTime() + HOUR / 2), lo: r.lo, hi: r.hi })),
       { t: rainRows[rainRows.length - 1].tEnd, lo: rainRows[rainRows.length - 1].lo, hi: rainRows[rainRows.length - 1].hi }]
     : [];
+  // v54: today both bands start at the now line, the temperature band on the line itself (bandFromNow); its opening
+  // runs on into tomorrow's page when it passes midnight
+  if (day) tempBand = bandFromNow(tempBand, t => interpAt(T.instant, t, 'temperature_2m'), now);
+  if (today) rainBand = fromNow(rainBand, now);
   const k = card(!day ? spanTitle() : 'Per uur', []);
   c.appendChild(k.el);
   // the hours before now: measured where the server had a measurement (v43, applyMeasured), else what the model
@@ -2589,7 +2661,7 @@ function renderOverview(c, day = null, now = new Date()) {
         past(p.t) ? pastWord(p.t) : sunWords(new Date(p.t.getTime() + HOUR / 2))].filter(Boolean).join(' · ') };
   };
   drawChart(k.body, { sky: skyOf(), group: 'overview', readout,
-    ...span, noZoom: !!day, unit: '°C', unitTip: '°C', ticks: 'days', now, yOpts: { minSpan: 8, targetTicks: 4 }, icons, trees, height: 240,
+    ...span, noZoom: !!day, unit: '°C', unitTip: '°C', ticks: 'days', now, yOpts: { minSpan: 8, targetTicks: 4 }, yFixed: day ? weekTempScale(now) : null, icons, trees, height: 240,
     series: [...(tempBand.length > 1 ? [{ kind: 'band', name: BAND_NAME, color: 'var(--s2)', points: tempBand.map(r => ({ t: r.t, lo: r.lo, hi: r.hi })) }] : []),
       { kind: 'line', name: 'Temperatuur', color: 'var(--s2)', colorAt: tempColor, points: pts.map(p => ({ t: p.t, v: p.v, row: p.row })), smooth: 'soft', area: !tempBand.length, areaOpacity: 0.16 }],
     fmt: v => fmtNum(v, 0), directLabels: 'minmax', tipTime: p => fmtDayTime(p.t),
@@ -3789,7 +3861,7 @@ function runTests() {
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
-    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast
+    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE
   };
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');

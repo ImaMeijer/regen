@@ -18,7 +18,7 @@ window.RegenTests = function runTests(R) {
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
-    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast
+    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE
   } = R;
 
   const results = [];
@@ -558,6 +558,54 @@ window.RegenTests = function runTests(R) {
       ok(charts[1].querySelector('path.band'), 'regenband: 4 van 15 leden 1,5 mm om 14 uur, de 90 % komt boven 0,1 mm');
       state.ens = parse(48 + 20); // stops on day 3 at 20:00
       eq(weekDays().filter(d => d.src === 'harmonie').length, 2, 'ensemble stopt om 20:00 op dag 3: dag 3 uit ECMWF (of niet)');
+    } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; }
+  });
+  test('v54: snugScale rondt een weekbereik naar buiten af op stappen van 1, 2, 5 of 10, met hooguit 6 stappen', () => {
+    const s = (a, b) => { const r = snugScale(a, b); return `${r.min}..${r.max}/${r.step}`; };
+    eq(s(7, 9.3), '7..10/1'); eq(s(2.1, 11.6), '2..12/2'); eq(s(-3, 14), '-5..15/5'); eq(s(4, 4), '4..5/1', 'één waarde: één stap');
+    eq(s(-0.4, 7.2), '-2..8/2', 'net onder nul telt mee');
+  });
+  test('v54: de band vanaf nu: geknipt op de streep, de temperatuurband begint op de lijn en is na een uur de echte band', () => {
+    const now = new Date(2026, 9, 31, 20, 18), at = (hh, mm = 0) => new Date(2026, 9, 31, hh, mm);
+    const rows = [20, 21, 22, 23, 24, 25, 26].map(hh => ({ t: at(hh), lo: 6, hi: 10 })); // 24 and later: past midnight
+    const b = bandFromNow(rows, () => 8, now);
+    eq(b[0].t.getTime(), now.getTime(), 'begint op nu'); ok(b.every(p => p.t >= now), 'niets voor de streep');
+    eq(b[0].lo, 8); eq(b[0].hi, 8, 'breedte nul: op de lijn');
+    const half = b.find(p => p.t.getTime() === now.getTime() + BAND_EASE / 2); near(half.lo, 7, 1e-9, 'halverwege half open');
+    const full = b.find(p => p.t.getTime() === now.getTime() + BAND_EASE); eq(full.lo, 6); eq(full.hi, 10, 'na BAND_EASE de echte band');
+    eq(b[b.length - 1].t.getTime(), at(26).getTime(), 'daarna de uren zelf');
+    const later = [{ t: at(24), lo: 1, hi: 2 }, { t: at(25), lo: 1, hi: 2 }];
+    eq(bandFromNow(later, () => 8, now), later, 'een band die na het opengaan begint blijft zoals hij is');
+    // late in the evening the opening runs past midnight: tomorrow starts as wide as today ends
+    const late = at(22, 30), today = bandFromNow([22, 23, 24].map(hh => ({ t: at(hh), lo: 6, hi: 10 })), () => 8, late);
+    const tomorrow = bandFromNow([24, 25, 26, 27].map(hh => ({ t: at(hh), lo: 6, hi: 10 })), () => 8, late);
+    const end = today[today.length - 1], first = tomorrow[0];
+    eq(end.t.getTime(), at(24).getTime(), 'vandaag loopt tot middernacht'); eq(first.t.getTime(), at(24).getTime(), 'morgen begint om middernacht');
+    near(end.lo, 7, 1e-9, 'om middernacht half open (1,5 van de 3 uur)'); eq(first.lo, end.lo); eq(first.hi, end.hi, 'zonder sprong tussen de pagina\'s');
+    const open = tomorrow.find(p => p.t.getTime() === late.getTime() + BAND_EASE); eq(open.lo, 6, 'morgen om 01:30 helemaal open');
+    eq(tomorrow[tomorrow.length - 1].t.getTime(), at(27).getTime());
+    const rain = fromNow([{ t: at(20), lo: 0, hi: 1 }, { t: at(21), lo: 0, hi: 3 }, { t: at(22), lo: 0, hi: 3 }], at(20, 30));
+    eq(rain.length, 3); eq(rain[0].t.getTime(), at(20, 30).getTime()); near(rain[0].hi, 2, 1e-9, 'regenband geknipt op nu, met zijn waarde daar');
+    near(interpAt([{ t: at(20), v: 4 }, { t: at(21), v: 6 }], at(20, 15), 'v'), 4.5, 1e-9); eq(interpAt([{ t: at(20), v: 4 }], at(19), 'v'), null);
+  });
+  test('v54: alle dagpagina\'s van de week hebben dezelfde temperatuuras; vandaag begint de band op de streep van nu', () => {
+    const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast };
+    try {
+      state.forecast = withDays(mkJson({ harmonie: 96 }), NOW, 52.37, 4.9); state.obs = null; state.ecmwf = null; state.nowcast = null;
+      const j = mkEnsJson(4, 15, ['precipitation', 'temperature_2m'], (v, m) => (v === 'temperature_2m' ? 8 + m / 5 : 0));
+      j.hourly.time = j.hourly.time.map((_, i) => { const d = new Date(2026, 9, 31, 0); d.setHours(i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:00`; });
+      state.ens = parseEnsemble(j, NOW, 52.37, 4.9);
+      const days = weekDays().filter(d => d.src === 'harmonie');
+      ok(days.length >= 2, 'minstens twee HARMONIE-dagen');
+      const yTicks = host => [...host.querySelector('.chart').querySelectorAll('text.tick')].map(e => e.textContent).filter(t => !t.includes(':')).join(' ');
+      const pages = days.map(d => { const host = h('div'); renderOverview(host, d, new Date(NOW)); return host; });
+      const sc = weekTempScale(new Date(NOW));
+      ok(sc && sc.min <= 8.2 && sc.max >= 10.6, 'de as omsluit de band van de week: ' + JSON.stringify(sc));
+      for (const p of pages) eq(yTicks(p), yTicks(pages[0]), 'dezelfde as op elke dag');
+      const svg0 = pages[0].querySelector('.chart svg'), band = svg0.querySelector('path.band'), nowX = +svg0.querySelector('line.now').getAttribute('x1');
+      const pts = [...band.getAttribute('d').matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(m => [+m[1], +m[2]]);
+      ok(Math.min(...pts.map(p => p[0])) >= nowX - 0.01, 'niets van de band voor de streep van nu');
+      near(pts[0][0], nowX, 0.01, 'de band begint op de streep'); near(pts[0][1], pts[pts.length - 1][1], 0.01, 'met breedte nul: op de lijn');
     } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; }
   });
   test('v51: ?testregen=1 zet verzonnen buien in de modellen van de komende dagen, alleen met die vlag', () => {

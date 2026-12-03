@@ -772,3 +772,11 @@ Akkoord van Ima (3 december): de modellen van de eigen server worden de standaar
 - **Info herschreven:** de vraag "Waarom twee modellen voor de verwachting?" heet nu "Welke modellen gebruikt de app?", de kans gaat over het HARMONIE-ensemble (30 berekeningen, "< 5%" is geen of één van de dertig), de dagen over de 50 berekeningen van ECMWF, en de brontabel heeft zeven rijen ("Verwachting en temperatuur" in plaats van twee). Onder de tabel staan KNMI en ECMWF als bron (beide CC BY 4.0); de privacytekst noemt Open-Meteo niet meer.
 - **Server:** `/health` telt de modellen mee voor `ok`, in dezelfde vorm als de KNMI-bronnen, zodat de bewaking ook een vastgelopen model meldt: HARMONIE en het ensemble mogen 6 uur oud zijn (normaal 2,5 tot 3,5), ECMWF 30 uur (normaal 8 tot 20).
 - Cache v53. Zelftests: 99. Backendtests: 60.
+
+## Versie 54: één temperatuuras voor de hele week, de band vanaf nu
+
+Op verzoek van Ima (3 december). Op vandaag liep de as tot 16 graden terwijl het de hele dag rond de 8 was: de minimale spanwijdte van 8 graden kwam helemaal bovenop het minimum. Dat is voor de dagpagina's vervangen door één as voor de week.
+
+- **Dezelfde temperatuuras op elke dagpagina** (vandaag tot en met de zevende dag), zodat de lijn niet verspringt als je van dag naar dag gaat. De as loopt van het laagste tot het hoogste punt dat de band van 8 van de 10 berekeningen ergens in de week haalt; de lijn telt mee, want een gemeten uur of de eigen run van HARMONIE kan buiten de band liggen. Afgerond naar buiten op stappen van 1, 2, 5 of 10 graden, de kleinste die met hooguit 6 stappen toekomt (`WEEK_TICKS`). Per uur (48 uur vanaf nu) houdt zijn eigen schaal.
+- **De band begint pas bij de streep van nu**, niet ervoor. De temperatuurband begint op de lijn, met breedte nul, en gaat in 3 uur geleidelijk open naar waar de band echt zit (`BAND_EASE`, een smoothstep in stappen van 5 minuten). Loopt dat over middernacht heen, dan begint de band van morgen om 00:00 even breed als die van vandaag eindigt. De regenband op vandaag is ook bij nu afgeknipt, zonder overgang.
+- Cache v54. Zelftests: 102.
