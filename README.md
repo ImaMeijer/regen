@@ -712,3 +712,15 @@ Ima zag het op 3 december in de testmodus: zaterdag (dag 3) zag er raar uit. Met
 - **De kans op regen voor dag 3 ontbrak**, omdat `ensDayChance` een dag pas telde als het ensemble tot middernacht reikte; het HARMONIE-ensemble stopt in de avond van dag 3. Voor de dagkans tellen alleen de lichte uren, dus een dag telt nu zodra die gedekt zijn.
 - In de gewone stand verandert er niets zichtbaars (daar is dag 3 een ECMWF-dag).
 - Cache v47. Zelftests: 101 (een nieuwe voor de dagpagina voorbij 48 uur; de dagkans-test telt nu ook de derde dag).
+
+## Versie 48: regen in tienden van een mm, en dag 3 alleen uit HARMONIE als ook het ensemble hem dekt (testmodus)
+
+Naar aanleiding van Ima's vragen over zaterdag (3 december), met een analyse van wanneer welke data voor dag 3 er is.
+
+- **Regen in tienden van een mm**, zoals Open-Meteo (server: `harmonie.py`, `ecmwf.py`). HARMONIE geeft 's nachts bij mist sporen van 0,01–0,02 mm motregen; Open-Meteo rondde die af op 0,0, onze server gaf twee decimalen, zodat er kleine staafjes stonden die er vroeger nooit waren. De drempels van de app (0,1 mm voor een regenuur en een nat lid) zijn ingesteld op afgeronde waarden. De gemeten radar blijft in honderdsten.
+- **Dag 3 is alleen een HARMONIE-dag als ook het ensemble zijn lichte uren dekt** (`weekDays`): er moet een kans op regen voor die dag zijn, anders komen die dag en de rest uit ECMWF. Zonder ensemble (als dat helemaal mislukt) blijven de HARMONIE-dagen staan.
+- **Wanneer welke data er is voor dag 3** (in de winter; gemeten aan de publicatietijden van het KNMI op 3 december, HARMONIE en het ensemble 2 u 18 tot 2 u 44 na de runtijd, mediaan ±2 u 34, en een minuut verwerking op de server):
+  - HARMONIE (lijn, regen, icoontjes, wind, de dag in de lijst) dekt dag 3 tot middernacht vanaf de run van 11 UTC (60 uur vooruit): **vanaf ±14:35**. In de zomer (UTC+2) vanaf de run van 10 UTC, ±13:35.
+  - Het ensemble (de lagged set van 6 bestanden, tot 55 uur na de nieuwste run) dekt de lichte uren van dag 3 (in december tot 16:00) vanaf de run van 08 UTC: **vanaf ±11:35**; de warmste uren (voor "zeker / vrij zeker") nog eerder; de hele dag tot middernacht pas vanaf de run van 16 UTC, ±19:35. Dat laatste gebruikt de app niet voor dag 3.
+  - Dus: tot ±14:35 komt dag 3 uit ECMWF, daarna uit HARMONIE, en dan zijn kans en zekerheid er altijd al. De nieuwe voorwaarde grijpt alleen in als het ensemble achterloopt.
+- Cache v48. Zelftests: 102.

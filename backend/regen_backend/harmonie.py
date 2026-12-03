@@ -49,8 +49,10 @@ DET_FIELDS = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 
               'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'cloud_cover', 'cloud_cover_low',
               'cloud_cover_mid', 'cloud_cover_high', 'shortwave_radiation', 'visibility']
 EPS_FIELDS = ['precipitation', 'temperature_2m', 'wind_speed_10m', 'cloud_cover']   # ENS_VARS of the app
-DECIMALS = {'temperature_2m': 1, 'apparent_temperature': 1, 'relative_humidity_2m': 0, 'precipitation': 2, 'rain': 2,
-            'snowfall': 2, 'wind_speed_10m': 1, 'wind_direction_10m': 0, 'wind_gusts_10m': 1, 'cloud_cover': 0,
+# precipitation in tenths of a mm, as Open-Meteo: the app's thresholds (0,1 mm for a rain hour and a wet member) were set
+# on those values, and HARMONIE's traces of 0,01-0,02 mm (drizzle in fog) would otherwise draw as tiny bars (v48)
+DECIMALS = {'temperature_2m': 1, 'apparent_temperature': 1, 'relative_humidity_2m': 0, 'precipitation': 1, 'rain': 1,
+            'snowfall': 1, 'wind_speed_10m': 1, 'wind_direction_10m': 0, 'wind_gusts_10m': 1, 'cloud_cover': 0,
             'cloud_cover_low': 0, 'cloud_cover_mid': 0, 'cloud_cover_high': 0, 'shortwave_radiation': 0, 'visibility': 0}
 MODEL_ID = 'knmi_harmonie_arome_netherlands'   # the suffix the app's parseForecast already reads
 

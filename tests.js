@@ -519,6 +519,23 @@ window.RegenTests = function runTests(R) {
       ok(labels.includes('18:00') && labels.filter(x => x === '00:00').length >= 2, 'van 00:00 tot 00:00: ' + labels.filter(x => /:00$/.test(x)).join(' '));
     } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; }
   });
+  test('v48: dag 3 is alleen een HARMONIE-dag als het ensemble ook zijn lichte uren dekt', () => {
+    const saved = { f: state.forecast, e: state.ens, c: state.ecmwf };
+    try {
+      const day = k => new Date(2026, 10, 2 + k);
+      const hd = k => ({ day: day(k), kind: 'clear', mn: 4, mx: 9, rain: 0 });
+      const ed = k => ({ day: day(k), kind: 'cloud', mn: 3, mx: 8, mnLo: 2, mxHi: 10, chance: 0.6, n: 50 });
+      state.forecast = { days: [hd(0), hd(1), hd(2)], models: {} }; state.ecmwf = { days: [ed(1), ed(2), ed(3), ed(4)] };
+      state.ens = { dayChance: [{ day: day(0), chance: 0 }, { day: day(1), chance: 0.2 }, { day: day(2), chance: 0.4 }], prob: [], bands: {} };
+      eq(weekDays().map(d => d.src || 'ecmwf').join(), 'harmonie,harmonie,harmonie,ecmwf,ecmwf', 'kans voor dag 3: HARMONIE');
+      eq(weekDays()[2].chance, 0.4);
+      state.ens = { dayChance: [{ day: day(0), chance: 0 }, { day: day(1), chance: 0.2 }], prob: [], bands: {} };
+      eq(weekDays().map(d => d.src || 'ecmwf').join(), 'harmonie,harmonie,ecmwf,ecmwf,ecmwf', 'het ensemble dekt dag 3 nog niet: ECMWF');
+      eq(weekDays()[2].mn, 3, 'de ECMWF-dag');
+      state.ens = null;
+      eq(weekDays().map(d => d.src || 'ecmwf').join(), 'harmonie,harmonie,harmonie,ecmwf,ecmwf', 'zonder ensemble blijven de HARMONIE-dagen');
+    } finally { state.forecast = saved.f; state.ens = saved.e; state.ecmwf = saved.c; }
+  });
   test('week: HARMONIE-dagen eerst, daarna ECMWF tot 7 dagen; kans onder het icoontje', () => {
     const saved = state.forecast, savedObs = state.obs, savedEns = state.ens, savedEc = state.ecmwf;
     try {

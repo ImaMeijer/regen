@@ -75,7 +75,7 @@ def test_process_deterministic_and_point_series(tmp):
     assert h['time'] == ['2026-12-03T12:00Z', '2026-12-03T13:00Z', '2026-12-03T14:00Z', '2026-12-03T15:00Z', '2026-12-03T16:00Z']
     g = lambda f: h[f'{f}_{hm.MODEL_ID}']  # noqa: E731
     assert g('temperature_2m') == [None, None, 9.0, 10.0, 11.0], 'step 0 is never used: the hour comes from a run before it'
-    assert g('precipitation') == [None, None, 0.0, 0.4, 1.0]          # in the hour BEFORE each time
+    assert g('precipitation') == [None, None, 0.0, 0.4, 1.0]          # in the hour BEFORE each time, in tenths of a mm
     assert g('rain') == g('precipitation') and g('snowfall') == [None, None, 0.0, 0.0, 0.0]
     assert g('shortwave_radiation') == [None, None, 100, 150, 0]       # mean W/m2 of the hour before
     assert g('wind_speed_10m')[2] == pytest.approx(14.4) and g('wind_direction_10m')[2] == 90   # from the east

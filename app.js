@@ -1831,7 +1831,16 @@ const WEEK_DAYS = 7;
    ECMWF ensemble for the days after, up to WEEK_DAYS. */
 function weekDays() {
   const chance = (state.ens && state.ens.dayChance) || [];
-  const out = ((state.forecast && state.forecast.days) || []).map(d => {
+  let hd = (state.forecast && state.forecast.days) || [];
+  // v48: a HARMONIE day after tomorrow counts only when the ensemble also covers its light hours (it has a chance of
+  // rain); else that day and the rest come from ECMWF. With the own server day 3 is a whole HARMONIE day from about
+  // 14:35 (the run of 11 UTC) and the ensemble covers its light hours from about 11:35, so this only bites when the
+  // ensemble lags behind. Without an ensemble at all (it failed) the HARMONIE days stay.
+  if (state.ens) {
+    const k = hd.findIndex((d, i) => i >= 2 && !chance.some(x => sameDay(x.day, d.day)));
+    if (k >= 0) hd = hd.slice(0, k);
+  }
+  const out = hd.map(d => {
     const c = chance.find(x => sameDay(x.day, d.day));
     return { ...d, chance: c ? c.chance : null, src: 'harmonie' };
   });
