@@ -1,24 +1,31 @@
 """Getting KNMI files in: once at start-up (the newest file per source), then live through the KNMI Notification
 Service (MQTT over WebSockets). Polling the API instead counts as abuse under KNMI fair use, so without a
-notification key the server only reads what is already on disk plus one start-up fetch."""
+notification key the server only reads what is already on disk plus one start-up fetch.
+
+Every file of the observations and the measured radar also goes to the history (history.py). After a start,
+backfill() fetches the files of the last day that the history misses, once, in name order."""
 from __future__ import annotations
 
+import datetime as dt
 import glob
 import json
 import logging
 import os
 import queue
+import shutil
 import ssl
+import tempfile
 import threading
 import uuid
 from dataclasses import dataclass
 from typing import Callable
 
 from .config import Settings
+from .history import PAST_HOURS, History, floor_hour, name_at, time_in_name
 from .knmi import OpenDataClient
 from .observations import read_observations
-from .radar import read_nowcast
-from .store import Store
+from .radar import read_nowcast, read_rtcor
+from .store import Store, utcnow
 from .weather_warnings import read_warnings
 
 log = logging.getLogger('regen.ingest')
@@ -32,34 +39,47 @@ class Source:
     suffix: str
     read: Callable[[str], object]
     time_of: Callable[[object], object]
+    step: dt.timedelta | None = None                # a file every step: kept in the history, filled in after a start
+    keep: Callable[[object], object] = lambda v: v  # what the store keeps of the newest file
 
 
 SOURCES = [
     Source('nowcast', 'radar_forecast', '2.0', '.h5', read_nowcast, lambda v: v.issued),
-    Source('observations', '10-minute-in-situ-meteorological-observations', '1.0', '.nc', read_observations, lambda v: v.time),
+    Source('observations', '10-minute-in-situ-meteorological-observations', '1.0', '.nc', read_observations, lambda v: v.time,
+           step=dt.timedelta(minutes=10)),
     Source('warnings', 'KNMI-public-weather-warnings', '1.0', '.json', read_warnings, lambda v: v.issued),
+    # the measured radar, for the hours that have passed: the history keeps the image, the store only its time (/health)
+    Source('radar_obs', 'nl_rdr_data_rtcor_5m', '1.0', '.h5', read_rtcor, lambda v: v.end,
+           step=dt.timedelta(minutes=5), keep=lambda v: None),
 ]
 BY_TOPIC = {f'dataplatform/file/v1/{s.dataset}/{s.version}/created': s for s in SOURCES}
+BY_KIND = {s.kind: s for s in SOURCES}
 
 
 class Ingest:
-    def __init__(self, settings: Settings, store: Store, client: OpenDataClient | None = None):
-        self.s, self.store = settings, store
+    def __init__(self, settings: Settings, store: Store, client: OpenDataClient | None = None,
+                 history: History | None = None):
+        self.s, self.store, self.history = settings, store, history
         self.client = client or (OpenDataClient(settings.api_key) if settings.api_key else None)
         self.jobs: queue.Queue[tuple[Source, str]] = queue.Queue()
 
     def _dir(self, src: Source) -> str:
         return os.path.join(self.s.data_dir, src.dataset)
 
-    def load(self, src: Source, path: str) -> bool:
+    def load(self, src: Source, path: str, quiet: bool = False) -> bool:
+        """Read a file: into the history (every file of a source with a step), and into the store when it is the
+        newest. True when the store took it."""
         try:
             value = src.read(path)
+            if self.history and src.step:
+                self.history.add(src.kind, value)
         except Exception as e:  # noqa: BLE001 - a bad file must not stop the server
             log.exception('kon %s niet lezen', path)
             self.store.fail(src.kind, f'{os.path.basename(path)}: {e}')
             return False
-        changed = self.store.put(src.kind, value, src.time_of(value), os.path.basename(path))
-        log.info('%s: %s %s', src.kind, os.path.basename(path), 'geladen' if changed else 'ouder dan wat er is, overgeslagen')
+        changed = self.store.put(src.kind, src.keep(value), src.time_of(value), os.path.basename(path))
+        if not quiet:
+            log.info('%s: %s %s', src.kind, os.path.basename(path), 'geladen' if changed else 'ouder dan het nieuwste, alleen bewaard')
         return changed
 
     def load_from_disk(self) -> None:
@@ -76,6 +96,9 @@ class Ingest:
         cur = self.store.get(src.kind)
         if cur and cur.filename == filename and os.path.exists(target):
             return  # already read (from disk at start-up, or a repeated notification)
+        t = time_in_name(filename)
+        if self.history and src.step and t and cur and cur.data_time >= t and self.history.has(src.kind, t):
+            return  # a replayed notification for a file the history already has
         try:
             if not os.path.exists(target):
                 if not self.client:
@@ -85,8 +108,8 @@ class Ingest:
             log.warning('%s: downloaden van %s mislukt: %s', src.kind, filename, e)
             self.store.fail(src.kind, f'downloaden mislukt: {e}')
             return
-        if self.load(src, target):
-            self._prune(src)
+        self.load(src, target)
+        self._prune(src)
 
     def _prune(self, src: Source) -> None:
         files = sorted(glob.glob(os.path.join(self._dir(src), '*' + src.suffix)))
@@ -107,6 +130,62 @@ class Ingest:
                 continue
             for name in names:
                 self.fetch(src, name)
+
+    def backfill(self, now: dt.datetime | None = None, hours: int = PAST_HOURS + 1) -> int:
+        """Fetch the files of the last `hours` hours (default PAST_HOURS + 1) that the history misses: after a start, or after a gap in
+        the notifications longer than the 24 hours the KNMI keeps them. One listing per few hundred names, then one
+        download per missing file; a whole day is about 470 requests (a registered key may do 1.000 an hour).
+        Downloads go to a folder of their own, so pruning by the live thread cannot remove one before it is read.
+        Returns the number of files read."""
+        if not self.history or not self.client or hours <= 0:
+            return 0
+        now = now or utcnow()
+        done = 0
+        for src in SOURCES:
+            cur = self.store.get(src.kind)
+            if not src.step or not cur:
+                continue  # without a file name to build the others from (the start-up fetch failed; the log says why)
+            first = floor_hour(now) - dt.timedelta(hours=hours)
+            wanted, t = set(), first + src.step  # the file ending at `first` belongs to the hour before
+            while t <= now - src.step:
+                if not self.history.has(src.kind, t):
+                    wanted.add(t)
+                t += src.step
+            if not wanted:
+                continue
+            log.info('%s: %d bestanden aanvullen vanaf %s', src.kind, len(wanted), min(wanted).isoformat())
+            last = max(wanted)
+            tmp = tempfile.mkdtemp(prefix='aanvullen-', dir=self.s.data_dir)
+            try:
+                after = name_at(cur.filename, min(wanted) - src.step)
+                while wanted:
+                    try:
+                        names = [n for n in self.client.after(src.dataset, src.version, after) if n.endswith(src.suffix)]
+                    except Exception as e:  # noqa: BLE001
+                        log.warning('%s: lijst voor aanvullen mislukt: %s', src.kind, e)
+                        break
+                    for name in names:
+                        t = time_in_name(name)
+                        if t not in wanted:
+                            continue
+                        wanted.discard(t)
+                        if self.history.has(src.kind, t):
+                            continue  # came in live meanwhile
+                        try:
+                            path = self.client.download(src.dataset, src.version, name, tmp)
+                        except Exception as e:  # noqa: BLE001
+                            log.warning('%s: aanvullen van %s mislukt: %s', src.kind, name, e)
+                            continue
+                        self.load(src, path, quiet=True)
+                        os.remove(path)
+                        done += 1
+                    if not names or (time_in_name(names[-1]) or last) >= last:
+                        break
+                    after = names[-1]
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+            log.info('%s: aanvullen klaar%s', src.kind, f', {len(wanted)} niet bij het KNMI gevonden' if wanted else '')
+        return done
 
     # ---- live: KNMI Notification Service ----
     def _worker(self) -> None:

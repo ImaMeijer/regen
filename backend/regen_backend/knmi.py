@@ -50,6 +50,13 @@ class OpenDataClient:
             names = [n for n in names if n.endswith(suffix)]
         return names[:count]
 
+    def after(self, dataset: str, version: str, start_after: str, max_keys: int = 500) -> list[str]:
+        """Names of the files after start_after, in name order (= time order for the KNMI file names). Used to fill
+        in the history after a start (ingest.backfill)."""
+        q = urllib.parse.urlencode({'startAfterFilename': start_after, 'maxKeys': max_keys})
+        data = json.loads(self._get(f'{self._files_url(dataset, version)}?{q}'))
+        return [f['filename'] for f in data.get('files', [])]
+
     def download(self, dataset: str, version: str, filename: str, target_dir: str) -> str:
         """Download to target_dir/filename (written to a temporary name first, then renamed)."""
         meta = json.loads(self._get(f'{self._files_url(dataset, version)}/{urllib.parse.quote(filename)}/url'))

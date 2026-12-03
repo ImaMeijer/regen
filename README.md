@@ -24,7 +24,8 @@ Push naar `main`. GitHub Actions (`.github/workflows/publiceren.yml`) draait eer
 
 | Laag | Bron | Resolutie | Horizon |
 |---|---|---|---|
-| Nowcast neerslag | Buienradar raintext (radar) | 5 min | 2 uur |
+| Nowcast neerslag | KNMI `radar_forecast` via de eigen server (sinds v42; daarvoor Buienradar raintext) | 1 km, 5 min | 2 uur |
+| Vandaag tot nu (v43) | KNMI-stations en gemeten radar (`nl_rdr_data_rtcor_5m`), bewaard op de eigen server | 1 km, per uur | 26 uur terug |
 | Hoofdmodel | KNMI UWC-West HARMONIE-AROME Cy43, NL-domein | 2 km, per uur | ±58 uur |
 | Temperatuur | DWD ICON-D2 | 2,2 km, per uur | ±48 uur |
 
@@ -661,3 +662,15 @@ Op verzoek van Ima (1 december 2026), nu de backend live staat op `https://api.r
 - **Info** noemt de KNMI-bronnen, met een regel Waarschuwingen in de brontabel en de vraag over waarschuwingen. Zonder server (alleen met `?api=uit`) blijft de oude tekst.
 - **Eerste vergelijking met Buienradar tijdens regen** (1 december, 21:50, Amsterdam, lichte regen): het eerste uur dezelfde natte vakjes en ongeveer dezelfde hoeveelheid (KNMI 0,12–0,48, Buienradar 0,29–0,49 mm/u). Daarna laat de KNMI-verwachting (pySTEPS) de lichte regen uitdoven vanaf ongeveer 45 minuten vooruit, terwijl Buienradar hem tot het eind van de 2 uur vasthoudt. De KNMI-waarden gaan in stappen van 0,12 mm/u (0,01 mm per 5 minuten), dus heel lichte motregen valt weg. Wie gelijk had, moet een toets tegen de gemeten radar uitwijzen.
 - Cache v42. Zelftests: 96 (de schakelaar test ook de standaard; de brontabel telt zeven regels met de eigen server).
+
+## Versie 43: het verstreken deel van vandaag is gemeten (fase 2, stap 1)
+
+Fase 2, stap 1 van het backend-stappenplan (3 december 2026). De server bewaart nu de metingen (zie "Metingen bewaren" in `backend/README.md`) en stuurt in `/v1/point` een blok `past` mee: per heel uur (UTC) de gemeten KNMI-radar op de plek en per station binnen 40 km zijn uurwaarden. Keuzes van Ima: vóór nu alles gemeten; vandaag telt de metingen plus de verwachting; de stationsmetingen blijven voor altijd bewaard.
+
+- **`parsePast`** kiest per uur met de regels van nu: temperatuur en wind van één station voor de hele dag (het dichtstbijzijnde binnen 25 km dat een temperatuur mat, zodat de lijn niet tussen stations springt), het zicht van het dichtstbijzijnde station binnen 30 km, het weerbeeld overdag uit de zon van de stations binnen 40 km (dichterbij zwaarder, als de tegel van nu) en 's nachts uit de bewolking die het dichtstbijzijnde station meet (okta), de regen uit de radar op de plek.
+- **`applyMeasured`** zet die metingen per uur en per waarde in de plaats van de modeluren van vandaag (`forecast.past`). Wat niet gemeten is, blijft het model. Een gemeten temperatuur krijgt `r.obs` (station en afstand), een gemeten regenstaaf `iv.measured`. Het weerbeeld van een gemeten uur volgt uit dezelfde `forecastKind`: overdag met de gemeten zon en zonder modelbewolking, 's nachts met de gemeten bewolking; mist uit het gemeten zicht. Daarna wordt vandaag in de weeklijst opnieuw geteld uit de gemeten uren plus de verwachting.
+- **Vandaag x° tot y°** telt voor de gemeten uren ook de laagste en hoogste temperatuur van de 10-minutenmetingen (`tn`, `tx`), dus de echte uitersten en niet alleen de hele uren (`buildDays`).
+- **Dagpagina van vandaag:** de uitlezing zegt "gemeten · Schiphol" voor een gemeten uur en "verwacht, niet gemeten" voor een uur zonder meting (met "regen verwacht" of "temperatuur verwacht" als maar één van de twee gemeten is). De tooltip van de temperatuur zegt hetzelfde, die van de regenstaaf "gemeten (radar)".
+- **Info:** de vraag "Is wat voorbij is gemeten?" en de regel "Vandaag tot nu" in de brontabel; de uitleg van de dagpagina zegt dat de uren vóór nu gemeten zijn. Met `?api=uit` blijft alles zoals het was (geen `past`, dus het model).
+- Getest tegen een lokale server met echte KNMI-data (3 december, motregen in Amsterdam): de staven van 9 tot 13 uur komen uit de radar (0,54, 0,32, 0,28 en 0,0 mm), de lijn uit Schiphol (7,7 tot 7,9°). Let op: de radar geeft motregen onder 0,12 mm/u als droog, terwijl het station "lichte regen" meldt.
+- Cache v43. Zelftests: 98 (twee nieuwe: `parsePast` en `applyMeasured`; Info telt zestien vragen en acht bronnen met de eigen server).

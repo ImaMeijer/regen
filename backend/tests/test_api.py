@@ -5,19 +5,21 @@ import os
 
 from starlette.testclient import TestClient
 
-from conftest import AMSTERDAM, AMSTERDAM_CELL, fog_part, fog_warning, square, write_observations, write_radar, write_warnings
+from conftest import (AMSTERDAM, AMSTERDAM_CELL, fog_part, fog_warning, square, write_observations, write_radar, write_rtcor,
+                      write_warnings)
 from regen_backend.api import create_app, point_json
 from regen_backend.config import Settings
+from regen_backend.history import History
 from regen_backend.ingest import BY_TOPIC, SOURCES, Ingest, filename_from_event
 from regen_backend.store import Store
 
 UTC = dt.timezone.utc
 
 
-def filled_store(tmp) -> tuple[Store, Ingest]:
+def filled_store(tmp, history: bool = False) -> tuple[Store, Ingest]:
     s = Settings(api_key='', notify_key='', mqtt_client_id='x', data_dir=str(tmp / 'data'))
     store = Store()
-    ing = Ingest(s, store)
+    ing = Ingest(s, store, history=History(s.data_dir) if history else None)
     r, c = AMSTERDAM_CELL
     now = dt.datetime.now(UTC).replace(second=0, microsecond=0)
     valid = now - dt.timedelta(minutes=now.minute % 5)
@@ -30,7 +32,8 @@ def filled_store(tmp) -> tuple[Store, Ingest]:
     warn = write_warnings(str(tmp / 'public_warnings_x.json'), valid.isoformat().replace('+00:00', 'Z'), [
         fog_warning([fog_part([[square(lat, lon, 0.3)]], onset=valid.isoformat().replace('+00:00', 'Z'),
                               expires=(valid + dt.timedelta(hours=3)).isoformat().replace('+00:00', 'Z'))])])
-    for src, path in zip(SOURCES, (radar, obs, warn)):
+    measured = write_rtcor(str(tmp / 'RAD_NL25_RAC_RT_x.h5'), valid, {(r, c): 3})
+    for src, path in zip(SOURCES, (radar, obs, warn, measured)):
         assert ing.load(src, path)
     return store, ing
 
@@ -46,7 +49,20 @@ def test_point_json_shape(tmp_path):
     assert st['name'] == 'Schiphol' and st['dist_km'] == 9.5 and st['desc'] == 'Nevel'
     w = d['warnings']['active']
     assert len(w) == 1 and w[0]['color_nl'] == 'geel'
+    assert d['past'] is None  # no history given
     json.dumps(d)  # serialisable
+
+
+def test_point_json_past(tmp_path):
+    store, ing = filled_store(tmp_path, history=True)
+    d = point_json(store, *AMSTERDAM, history=ing.history)
+    p = d['past']
+    assert len(p['hours']) == 26 and all(h.endswith(':00:00Z') for h in p['hours'])
+    assert p['radar']['source'] == 'KNMI nl_rdr_data_rtcor_5m 1.0' and len(p['radar']['mm']) == 26
+    assert p['fields'][0] == 'temp'
+    # one 10-minute file: at most the extremes of one past hour (when it ends one), never a temperature on the hour
+    assert all(len(st[f]) == 26 and st['temp'] == [None] * 26 for st in p['stations'] for f in p['fields'])
+    json.dumps(d)
 
 
 def test_point_outside_radar(tmp_path):
@@ -70,11 +86,12 @@ def test_health(tmp_path):
     with TestClient(create_app(Store())) as client:
         r = client.get('/health')
         assert r.status_code == 503 and r.json()['ok'] is False
-    store, _ = filled_store(tmp_path)
-    with TestClient(create_app(store)) as client:
+    store, ing = filled_store(tmp_path, history=True)
+    with TestClient(create_app(store, history=ing.history)) as client:
         r = client.get('/health')
         assert r.status_code == 200, r.json()
-        assert r.json()['sources']['nowcast']['fresh']
+        assert r.json()['sources']['nowcast']['fresh'] and r.json()['sources']['radar_obs']['fresh']
+        assert r.json()['history']['hours'] == 26 and r.json()['history']['observation_files'] in (0, 1)
 
 
 def test_store_keeps_newest(tmp_path):

@@ -1022,7 +1022,50 @@ function parsePoint(json, lat, lon) {
     nowcast: nc && nc.length ? nc : null,
     obs: feed ? parseObs(feed, lat, lon) : null,
     warnings: json.warnings && Array.isArray(json.warnings.active) ? json.warnings.active : null,
+    past: parsePast(json.past, lat, lon),
   };
+}
+/* v43 (phase 2 of the backend): the hours that have passed, measured. The server keeps the measurements and sends per
+   whole hour (UTC, up to the current hour) the measured KNMI radar at this place and, per station within 40 km, its
+   hourly values. This picks from them with the rules of now: temperature and wind of one station for the whole day,
+   the nearest within OBS_MAX_KM that measured a temperature (so the line does not hop between stations); the
+   visibility of the nearest within OBS_VIS_KM; the sky from the sunshine within OBS_SKY_KM, nearer counting more (by
+   day), else the cloud cover of the nearest station that measures it (at night). Per hour { t, temp, tmin, tmax,
+   station, dist, wind (km/u), dir, vis, sun (share of a clear sky, as the model's iv.sun), cloud (%), rain (mm) },
+   null where nothing was measured; null without past. */
+function parsePast(p, lat, lon) {
+  if (!p || !Array.isArray(p.hours) || !p.hours.length) return null;
+  const hours = p.hours.map(s => new Date(s));
+  if (hours.some(t => isNaN(t))) return null;
+  const list = (Array.isArray(p.stations) ? p.stations : [])
+    .filter(s => s && Number.isFinite(s.lat) && Number.isFinite(s.lon))
+    .map(s => ({ s, d: haversineKm(lat, lon, s.lat, s.lon) })).sort((a, b) => a.d - b.d);
+  const at = (x, f, i) => { const a = x && x.s[f]; return Array.isArray(a) && Number.isFinite(a[i]) ? a[i] : null; };
+  const nearest = (km, f, i) => list.find(x => x.d <= km && at(x, f, i) != null);
+  const tempSt = list.find(x => x.d <= OBS_MAX_KM && hours.some((_, i) => at(x, 'temp', i) != null)) || null;
+  const radar = p.radar && Array.isArray(p.radar.mm) ? p.radar.mm : null;
+  return hours.map((t, i) => {
+    const tEnd = new Date(t.getTime() + HOUR);
+    let ks = 0, kw = 0;
+    for (const x of list) {
+      if (x.d > OBS_SKY_KM) break;
+      const k = sunRatio(at(x, 'sun_wm2', i), t, tEnd, x.s.lat, x.s.lon);
+      if (k == null) continue;
+      const w = 1 / Math.max(x.d, 5);
+      ks += k * w; kw += w;
+    }
+    const vis = nearest(OBS_VIS_KM, 'visibility_m', i), okta = at(nearest(OBS_SKY_KM, 'cloud_okta', i), 'cloud_okta', i);
+    const wind = at(tempSt, 'wind_ms', i);
+    return {
+      t, temp: at(tempSt, 'temp', i), tmin: at(tempSt, 'tmin', i), tmax: at(tempSt, 'tmax', i),
+      station: tempSt ? String(tempSt.s.name || '') : null, dist: tempSt ? tempSt.d : null,
+      wind: wind != null ? wind * 3.6 : null, dir: at(tempSt, 'wind_dir', i),
+      vis: at(vis, 'visibility_m', i), visStation: vis ? String(vis.s.name || '') : null,
+      sun: kw ? ks / kw : null,
+      cloud: okta == null ? null : okta >= 9 ? 100 : Math.round(okta / 8 * 100), // 9: sky hidden (fog)
+      rain: radar && Number.isFinite(radar[i]) ? radar[i] : null,
+    };
+  });
 }
 const forecastUrl = (lat, lon) => `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
   `&hourly=${VARS.join(',')}&models=${PRIMARY.id},${TEMP_MODEL.id}&forecast_days=4&timezone=Europe%2FAmsterdam`;
@@ -1341,13 +1384,14 @@ async function load() {
   ]);
   if (state.loc !== loc) return; // another place was chosen while this was loading
   state.warnings = null;
+  let measured = null;
   if (viaApi) {
     // one answer carries radar, measurements and warnings: split it so the rest of the app sees its usual sources.
     // A stored copy keeps its radar for 30 minutes only, as before (MAX_AGE.nowcast).
     const part = k => (pt.status !== 'fulfilled' ? pt : { status: 'fulfilled', value: { ...pt.value,
       value: k === 'nowcast' && pt.value.stored && now - pt.value.at > MAX_AGE.nowcast ? null : pt.value.value[k] } });
     nc = part('nowcast'); ob = part('obs');
-    if (pt.status === 'fulfilled') state.warnings = pt.value.value.warnings;
+    if (pt.status === 'fulfilled') { state.warnings = pt.value.value.warnings; measured = pt.value.value.past; }
   }
   state.errors = {}; state.fetched = {};
   const take = (key, r) => {
@@ -1363,6 +1407,7 @@ async function load() {
   state.nowcast = fresh.nowcast; state.obs = fresh.obs;
   const H = state.forecast && state.forecast.models.harmonie;
   if (H) H.interval = blendRain(H.interval, state.nowcast); // every view (bars, icons, trees, totals) sees the radar hours
+  applyMeasured(state.forecast, measured, lat, lon); // v43: the hours of today that have passed, as measured
   state.updated = now;
   document.body.classList.remove('loading');
   render();
@@ -2248,12 +2293,15 @@ function buildDays(fc, lat, lon, maxDays = 7) {
     const a = new Date(fc.startHour); a.setDate(a.getDate() + k); a.setHours(0, 0, 0, 0);
     const b = new Date(a); b.setDate(b.getDate() + 1);
     const n = Math.round((b - a) / HOUR), inDay = p => p.t >= a && p.t < b;
-    const temps = M.instant.filter(inDay).map(p => p.temperature_2m).filter(v => v != null);
+    const rows = M.instant.filter(inDay);
+    const temps = rows.map(p => p.temperature_2m).filter(v => v != null);
+    // v43: a measured hour also brings the lowest and highest temperature of its 10-minute readings
+    const ext = rows.flatMap(p => [p.tmin, p.tmax]).filter(v => v != null);
     const rain = H.interval.filter(inDay);
     const kind = dayKind(H, a, b, lat, lon);
     if (kind == null || temps.length < n || rain.length < n) break;
     const lightRain = rain.filter(p => isLightHour(p.t, lat, lon)).reduce((s, p) => s + p.precipitation, 0);
-    out.push({ day: a, kind, mn: Math.min(...temps), mx: Math.max(...temps), rain: lightRain, fog: fogParts(H, a) });
+    out.push({ day: a, kind, mn: Math.min(...temps, ...ext), mx: Math.max(...temps, ...ext), rain: lightRain, fog: fogParts(H, a) });
   }
   return out;
 }
@@ -2283,6 +2331,49 @@ function withPast(m, key) {
   const merged = { ...m, instant: [...p.instant, ...m.instant], interval: [...p.interval, ...m.interval] };
   pastCache.set(m, { interval: m.interval, merged });
   return merged;
+}
+/* v43: the hours of today before now as measured (parsePast), in place of what the model expected for them. Per hour
+   and per value: what was measured replaces the model's value, what was not stays the model's. An instant row gets
+   r.obs = { station, dist } when its temperature was measured, an hour bar iv.measured when its rain came from the
+   radar. The sky: by day the sunshine of the stations (cloud cover left empty, so forecastKind reads the sun, as the
+   tile of now does), at night the measured cloud cover; fog from the measured visibility. Then today in the week list
+   is counted again from these hours plus the forecast. Changes f.past and f.days[0]; f is the parsed forecast after
+   blendRain. */
+function applyMeasured(f, meas, lat, lon) {
+  if (!f || !f.past || !Array.isArray(meas) || !meas.length) return f;
+  const byT = new Map(meas.map(m => [m.t.getTime(), m]));
+  const sky = m => m.sun != null || m.cloud != null;
+  const instant = r => {
+    const m = byT.get(r.t.getTime());
+    if (!m) return r;
+    const o = { ...r };
+    if (m.temp != null) { o.temperature_2m = m.temp; o.obs = { station: m.station, dist: m.dist }; }
+    if (m.tmin != null) o.tmin = m.tmin;
+    if (m.tmax != null) o.tmax = m.tmax;
+    if (m.wind != null) { o.wind_speed_10m = m.wind; if (m.dir != null) o.wind_direction_10m = m.dir; }
+    if (m.vis != null) o.visibility = m.vis;
+    if (sky(m)) { o.cloud_cover = m.sun != null ? null : m.cloud; o.cloud_cover_low = o.cloud_cover_mid = o.cloud_cover_high = null; }
+    return o;
+  };
+  const interval = iv => {
+    const m = byT.get(iv.t.getTime());
+    if (!m) return iv;
+    const o = { ...iv };
+    if (m.rain != null) { o.precipitation = m.rain; o.measured = true; }
+    if (sky(m)) o.sun = m.sun;
+    return o;
+  };
+  for (const p of Object.values(f.past)) { p.instant = p.instant.map(instant); p.interval = p.interval.map(interval); }
+  // today again, whole: the measured hours in front of the forecast, the same way buildDays counts any day
+  const whole = {};
+  for (const [k, m] of Object.entries(f.models)) {
+    const p = f.past[k];
+    whole[k] = p ? { ...m, instant: [...p.instant, ...m.instant], interval: [...p.interval, ...m.interval] } : m;
+  }
+  const d0 = new Date(f.startHour); d0.setHours(0, 0, 0, 0);
+  const today = buildDays({ startHour: d0, models: whole }, lat, lon, 1)[0];
+  if (today && f.days && f.days.length && sameDay(f.days[0].day, today.day)) f.days[0] = today;
+  return f;
 }
 
 /* ---------------- Overzicht: temperatuur per uur met weericoontjes ---------------- */
@@ -2406,10 +2497,17 @@ function renderOverview(c, day = null, now = new Date()) {
   const inSpan = t => t >= span.tMin && t < span.tMax;
   const k = card(!day ? spanTitle() : 'Per uur', []);
   c.appendChild(k.el);
-  // the hours before now are what the model expected, not what was measured: the tooltip says so (a foot line
-  // would push the page past one screen)
-  const PAST_NOTE = ' · verwacht, niet gemeten';
+  // the hours before now: measured where the server had a measurement (v43, applyMeasured), else what the model
+  // expected; the readout and the tooltips say which (a foot line would push the page past one screen)
+  const PAST_NOTE = 'verwacht, niet gemeten';
   const past = t => today && t < state.forecast.startHour;
+  const tempNote = t => { const r = rowAt(T, t); return r && r.obs ? `gemeten · ${r.obs.station}` : PAST_NOTE; };
+  const pastWord = t => {
+    const r = rowAt(T, t), iv = H.interval.find(q => q.t.getTime() === t.getTime());
+    const temp = !!(r && r.obs), rain = !!(iv && iv.measured);
+    if (temp) return rain ? `gemeten · ${r.obs.station}` : `gemeten · ${r.obs.station}, regen verwacht`;
+    return rain ? 'regen gemeten, temperatuur verwacht' : PAST_NOTE;
+  };
   // icons and trees are thinned by index, so they start at the window's first hour
   const icons = hourIcons(H).filter(ic => !day || inSpan(ic.hour));
   const pts = T.instant.map(r => ({ t: r.t, tEnd: new Date(r.t.getTime() + HOUR), v: r.temperature_2m, row: r }));
@@ -2424,22 +2522,22 @@ function renderOverview(c, day = null, now = new Date()) {
     return { label: dayTimeLong(p.t), kind: ic && ic.kind, night: ic && ic.night,
       big: r && r.temperature_2m != null ? `${wholeDeg(r.temperature_2m)}°` : '', word,
       hint: [iv ? (iv.precipitation >= 0.1 ? `${fmtMm(iv.precipitation)} mm regen` : 'droog') : null,
-        past(p.t) ? 'verwacht, niet gemeten' : sunWords(new Date(p.t.getTime() + HOUR / 2))].filter(Boolean).join(' · ') };
+        past(p.t) ? pastWord(p.t) : sunWords(new Date(p.t.getTime() + HOUR / 2))].filter(Boolean).join(' · ') };
   };
   drawChart(k.body, { sky: skyOf(), group: 'overview', readout,
     ...span, noZoom: !!day, unit: '°C', unitTip: '°C', ticks: 'days', now, yOpts: { minSpan: 8, targetTicks: 4 }, icons, trees, height: 240,
     series: [{ kind: 'line', name: 'Temperatuur', color: 'var(--s2)', colorAt: tempColor, points: pts.map(p => ({ t: p.t, v: p.v, row: p.row })), smooth: 'soft', area: true, areaOpacity: 0.16 }],
     fmt: v => fmtNum(v, 0), directLabels: 'minmax', tipTime: p => fmtDayTime(p.t),
-    tipNote: (s, p) => { const ic = iconFor(p); const iv = H.interval.find(q => q.t.getTime() === p.t.getTime()); return (ic ? ` · ${ic.kind === 'clear' && ic.night ? 'helder' : ICON_WORDS[ic.kind]}` : '') + (iv && iv.precipitation >= 0.1 ? ` · ${fmtMm(iv.precipitation)} mm` : '') + (past(p.t) ? PAST_NOTE : ''); },
+    tipNote: (s, p) => { const ic = iconFor(p); const iv = H.interval.find(q => q.t.getTime() === p.t.getTime()); return (ic ? ` · ${ic.kind === 'clear' && ic.night ? 'helder' : ICON_WORDS[ic.kind]}` : '') + (iv && iv.precipitation >= 0.1 ? ` · ${fmtMm(iv.precipitation)} mm` : '') + (past(p.t) ? ` · ${tempNote(p.t)}` : ''); },
     aria: 'Temperatuur per uur met weericoontjes',
   });
   const sub = h('div', 'chart sub');
   k.body.after(sub);
-  const rain = H.interval.map(p => ({ t: p.t, tEnd: p.tEnd, v: p.precipitation }));
+  const rain = H.interval.map(p => ({ t: p.t, tEnd: p.tEnd, v: p.precipitation, measured: !!p.measured }));
   drawChart(sub, { sky: skyOf(), group: 'overview', readout, compact: true,
     ...span, noZoom: !!day, unit: 'mm', unitTip: 'mm', ticks: 'days', now, yOpts: { zero: true, minSpan: 1, headroom: 1.15 }, height: 78,
     series: [{ kind: 'bar', name: 'Neerslag', color: 'var(--s1)', points: rain }], fmt: fmtMm, tipTime: p => `${fmtWd(p.t)} ${fmtHourRange(p.t)}`,
-    tipNote: (s, p) => (past(p.t) ? PAST_NOTE : ''),
+    tipNote: (s, p) => (past(p.t) ? ` · ${p.measured ? 'gemeten (radar)' : PAST_NOTE}` : ''),
     aria: 'Neerslag per uur',
   });
   k.tableHost.appendChild(dataTable(H.instant.filter(r => !day || inSpan(r.t)), [{ label: 'Uur', get: p => fmtDayTime(p.t) }, { label: '°C', num: true, get: p => { const r = rowAt(T, p.t); return r && r.temperature_2m != null ? fmtNum(r.temperature_2m, 0) : '–'; } }, { label: 'Weer', get: p => { const ic = icons.find(i => i.hour.getTime() === p.t.getTime()); return ic ? (ic.kind === 'clear' && ic.night ? 'helder' : ICON_WORDS[ic.kind]) : ''; } }, { label: 'mm', num: true, get: p => { const iv = H.interval.find(q => q.t.getTime() === p.t.getTime()); return iv ? fmtNum(iv.precipitation, 1) : '–'; } }]));
@@ -2644,7 +2742,7 @@ function renderInfo(c) {
     c.lastChild.querySelector('p').className = 'err';
   }
   const SEE = [
-    'De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>, dat temperatuur en weerbeeld per uur naast elkaar zet. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn wat het model verwachtte, geen metingen); voor de dagen na morgen komt die uit het ECMWF-ensemble: de lijn is de middelste van de 51 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de boompjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>. Alles begint op Overzicht; er is geen tabbalk.',
+    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>, dat temperatuur en weerbeeld per uur naast elkaar zet. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; ${API_BASE ? 'de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip' : 'de uren daarvoor zijn wat het model verwachtte, geen metingen'}); voor de dagen na morgen komt die uit het ECMWF-ensemble: de lijn is de middelste van de 51 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de boompjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>. Alles begint op Overzicht; er is geen tabbalk.`,
     'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan staat de tegel na een ogenblik weer op de dag of op nu.',
     'De achtergrond van elke grafiek volgt alleen de zon: licht met een zachte gele gloed overdag, donker in de nacht, met schemer ertussen. Het weer (bewolking, mist, regen) staat in de icoontjes erboven. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
     'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen. Het weerbeeld van nu in de tegel komt uit de metingen.',
@@ -2664,6 +2762,7 @@ function renderInfo(c) {
     '<b>Eerstvolgende neerslag</b> volgt eerst de radar. Daarna telt een uur als nat als het KNMI-model minstens 0,5 mm geeft; de kans van het ensemble staat erbij maar beslist niet. Anders staat er "Droog" met hoe lang (zo ver als radar en model kijken), en het natste uur eronder als dat er is. Is de radar droog, dan toont de kaart Komende 2 uur één regel in plaats van een lege grafiek.',
     '<b>Zonder verbinding</b> toont de app de laatst opgehaalde gegevens met het tijdstip waarop ze zijn opgehaald. Radar van meer dan een half uur oud, radar die al voorbij is en metingen van meer dan een uur oud worden dan niet meer getoond.',
     'Modeldata loopt via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>. Zonsopkomst, schemer en zonshoogte worden in de app zelf berekend.',
+    `<b>Het deel van vandaag dat voorbij is</b> (de dagpagina van vandaag, en de laagste en hoogste temperatuur, het weerbeeld en de regen van vandaag in Overzicht) komt uit metingen die de server van de app bewaart: de temperatuur, de wind en de laagste en hoogste temperatuur van één KNMI-station binnen ${OBS_MAX_KM} km (het dichtstbijzijnde, de hele dag hetzelfde), de regen per uur van de gemeten KNMI-radar op jouw plek (1 km, bijgesteld met regenmeters), en het weerbeeld zoals bij nu: overdag uit de zon van de stations binnen ${OBS_SKY_KM} km, 's nachts uit de bewolking die het dichtstbijzijnde station meet, en mist uit het gemeten zicht. Wat niet gemeten is, blijft de verwachting; de tooltip zegt per uur wat het is.`,
   ];
   const READ = [
     'Een <b>neerslagstaaf</b> is de som over dat uur; de radarstaven zijn de intensiteit op dat moment, in millimeter per uur. De uren die de radar dekt (ongeveer de eerste twee) komen ook in de uurgrafiek uit de radar, zodat beide grafieken hetzelfde zeggen; voor die uren staat er geen kans. Van het lopende uur telt alleen wat nog komt. Lichte regen is 0,1 tot 1 mm per uur, matige regen 1 tot 4, zware regen meer dan 4.',
@@ -2681,6 +2780,7 @@ function renderInfo(c) {
     ['Hoe beslist de app of en wanneer het gaat regenen?', [SRC[6]]],
     ['Wat is de kans op regen, en wat is de band in de grafiek?', [SRC[5]]],
     ['Waar komen de waarden van nu vandaan?', [SRC[0], SRC[1]]],
+    ...(API_BASE ? [['Is wat voorbij is gemeten?', [SRC[9]]]] : []),
     ['Waarom twee modellen voor de verwachting?', [SRC[3], SRC[4], SRC[2], SRC[8]]],
     ['Hoe zoom ik, en wat betekent de kleur achter een grafiek?', [SEE[1], SEE[2]]],
     ['Wat betekent een neerslagstaaf?', [READ[0]]],
@@ -2710,7 +2810,7 @@ function renderInfo(c) {
   const SOURCES = [
     ['Metingen van nu', API_BASE ? 'KNMI-stations' : 'KNMI-stations, via Buienradar', 'elke 10 min'],
     ['Radar, 2 uur', API_BASE ? 'KNMI-radarverwachting, 1 km' : 'Buienradar-nowcast', 'elke 5 min'],
-    ...(API_BASE ? [['Waarschuwingen', 'KNMI', 'bij elke wijziging']] : []),
+    ...(API_BASE ? [['Waarschuwingen', 'KNMI', 'bij elke wijziging'], ['Vandaag tot nu', 'KNMI-stations en gemeten radar', 'elk uur']] : []),
     ['Verwachting per uur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'],
     ['Temperatuur', 'DWD ICON-D2, 2,2 km', 'elke 3 uur'],
     ['Kans en band', 'DWD ICON-D2-EPS, 20 berekeningen', 'elke 3 uur'],
@@ -3621,14 +3721,14 @@ window.Regen = api;
    They get the internals they test from here; returns a promise of the results. */
 function runTests() {
   const internals = {
-    $, API_BASE, API_PROD, apiBaseFrom, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
-    geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS,
+    geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
-    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePoint, parseRaintext, placeFromPdok, placeFromWorld,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placeFromWorld,
     placeUrlNl, placeUrlWorld, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
     rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,

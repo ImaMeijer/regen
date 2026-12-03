@@ -4,14 +4,14 @@
 window.RegenTests = function runTests(R) {
   'use strict';
   const {
-    $, API_BASE, API_PROD, apiBaseFrom, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
-    geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourStrip, ICON_WORDS,
+    geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
-    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePoint, parseRaintext, placeFromPdok, placeFromWorld,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placeFromWorld,
     placeUrlNl, placeUrlWorld, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
     rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
@@ -1028,11 +1028,11 @@ window.RegenTests = function runTests(R) {
       state.errors = {};
       const host = h('div'); renderInfo(host);
       const qs = host.querySelectorAll('.faq details');
-      eq(qs.length, 15, 'vijftien vragen (v41: waarschuwingen)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
+      eq(qs.length, API_BASE ? 16 : 15, 'zestien vragen met de eigen server (v41: waarschuwingen, v43: wat voorbij is)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
       for (const d of qs) ok(d.querySelector('summary').textContent.trim().endsWith('?'), 'een vraag: ' + d.querySelector('summary').textContent);
       for (const words of ['HARMONIE-AROME', 'ICON-D2-EPS', 'Zonder verbinding', 'neerslagstaaf', 'Windpijlen', 'Zoomen', 'weerbeeld van een dag', 'ECMWF-ensemble'])
         ok(host.textContent.includes(words), 'tekst behouden: ' + words);
-      eq(host.querySelectorAll('table.src tbody tr').length, API_BASE ? 7 : 6, 'zeven bronnen met de eigen server (v42: waarschuwingen erbij), anders zes'); eq(host.querySelectorAll('table.bft tr').length, BEAUFORT.length);
+      eq(host.querySelectorAll('table.src tbody tr').length, API_BASE ? 8 : 6, 'acht bronnen met de eigen server (v42: waarschuwingen, v43: vandaag tot nu erbij), anders zes'); eq(host.querySelectorAll('table.bft tr').length, BEAUFORT.length);
       ok(!host.querySelector('.card.info h2') || host.querySelector('.card.info h2').textContent !== 'Wat er niet lukte', 'geen foutkaart zonder fouten');
     } finally { state.errors = saved; }
   });
@@ -1143,6 +1143,49 @@ window.RegenTests = function runTests(R) {
     eq(p.warnings.length, 1);
     eq(parsePoint({ ...json, nowcast: null, observations: null, warnings: null }, 52.37, 4.9).obs, null);
     let threw = false; try { parsePoint({ version: 2 }, 52, 5); } catch (e) { threw = true; } ok(threw, 'onbekende versie');
+  });
+  test('v43: wat voorbij is, gemeten: één station voor de dag, zicht en zon met de regels van nu, radar op de plek', () => {
+    const t = k => new Date(2026, 9, 31, 9 + k); // 09:00 tot 12:00 op 31 oktober: de zon is op
+    const ghi = (k, lat, lon) => clearSky(t(k), t(k + 1), lat, lon).ghi;
+    const json = { version: 1, lat: 52.37, lon: 4.9, past: { hours: [0, 1, 2].map(k => t(k).toISOString()),
+      radar: { mm: [0, 1.2, null] },
+      stations: [
+        { name: 'De Bilt', lat: 52.0989, lon: 5.1797, temp: [9, 9, 9], sun_wm2: [null, null, null], cloud_okta: [null, null, null] },
+        { name: 'Schiphol', lat: 52.3172, lon: 4.7897, temp: [5, null, 6], tmin: [4.6, null, 5.5], tmax: [5.2, null, 6.4],
+          wind_ms: [2, 3, null], wind_dir: [90, 100, null], visibility_m: [null, 800, null],
+          sun_wm2: [null, null, ghi(2, 52.3172, 4.7897) * 0.8], cloud_okta: [8, 9, null] },
+        { name: 'Assendelft', lat: 52.4819, lon: 4.7258, visibility_m: [5000, 5000, 900] },
+      ] } };
+    const p = parsePoint(json, 52.37, 4.90).past;
+    eq(p.length, 3); eq(p[0].t.getTime(), t(0).getTime());
+    eq(p.map(x => x.temp).join(), '5,,6', 'Schiphol de hele dag; De Bilt (35 km) telt niet, ook niet in het gat');
+    eq(p[0].station, 'Schiphol'); near(p[0].dist, 9.5, 0.1); eq(p[2].tmax, 6.4); near(p[0].wind, 7.2, 1e-9); eq(p[2].wind, null);
+    eq(p.map(x => x.vis).join(), '5000,800,900', 'het dichtstbijzijnde station dat zicht meet, per uur');
+    eq(p.map(x => x.rain).join(), '0,1.2,', 'radar op de plek; een uur zonder radar blijft leeg');
+    eq(p[0].cloud, 100); eq(p[1].cloud, 100, 'okta 9: hemel onzichtbaar'); eq(p[2].cloud, null);
+    near(p[2].sun, 0.8, 1e-9, 'zon als deel van een heldere hemel'); eq(p[0].sun, null);
+    eq(parsePoint({ version: 1, lat: 52.37, lon: 4.9 }, 52.37, 4.9).past, null, 'zonder past: null');
+    eq(parsePast({ hours: ['geen tijd'] }, 52.37, 4.9), null);
+    eq(parsePast({ hours: [t(0).toISOString()], stations: [{ name: 'Ver', lat: 53.2, lon: 5.8, temp: [1] }] }, 52.37, 4.9)[0].temp, null, 'geen station binnen 25 km');
+  });
+  test('v43: gemeten uren in de plaats van het model; vandaag telt de echte laagste en hoogste temperatuur', () => {
+    const f = withDays(mkJson(), NOW, 52.37, 4.9); // 31 okt, 20:18; het model zegt de hele dag 10°, droog, 40 % bewolking
+    const before = f.past.harmonie.instant.find(r => r.t.getHours() === 7);
+    const at = k => new Date(2026, 9, 31, k);
+    const m = (k, o) => ({ t: at(k), temp: null, tmin: null, tmax: null, station: 'Schiphol', dist: 9.5, wind: null, dir: null, vis: null, sun: null, cloud: null, rain: null, ...o });
+    applyMeasured(f, [m(8, { temp: 3, tmin: 2.5, tmax: 3.4, wind: 7.2, dir: 90, vis: 500, cloud: 100, rain: 0 }), m(9, { rain: 1.2 }),
+      m(10, { temp: 25, tmax: 26 }), m(23, { temp: -40 })], 52.37, 4.9);
+    const row = (key, k) => f.past[key].instant.find(r => r.t.getTime() === at(k).getTime());
+    const bar = k => f.past.harmonie.interval.find(r => r.t.getTime() === at(k).getTime());
+    for (const key of Object.keys(f.past)) { eq(row(key, 8).temperature_2m, 3, key); eq(row(key, 8).obs.station, 'Schiphol'); }
+    eq(row('harmonie', 8).visibility, 500); eq(row('harmonie', 8).wind_speed_10m, 7.2); eq(row('harmonie', 8).wind_direction_10m, 90);
+    eq(hourKind(bar(8), row('harmonie', 8)), 'fog', 'gemeten zicht 500 m');
+    eq(row('harmonie', 9).temperature_2m, 10, 'niet gemeten: het model'); ok(!row('harmonie', 9).obs, 'en geen station');
+    eq(bar(9).precipitation, 1.2); ok(bar(9).measured, 'regen van de radar'); eq(hourKind(bar(9), row('harmonie', 9)), 'rain');
+    ok(!bar(10).measured, 'uur zonder radar blijft het model'); eq(row('harmonie', 7), before, 'ongemeten uur onveranderd');
+    eq(f.days[0].mx, 26, 'hoogste uit de 10-minutenmetingen'); eq(f.days[0].mn, 2.5); near(f.days[0].rain, 1.2, 1e-9, 'gemeten regen telt in de dag');
+    ok(f.days.length >= 2 && f.days[1].mx === 10, 'morgen onveranderd');
+    eq(applyMeasured(f, null, 52.37, 4.9), f, 'zonder metingen verandert er niets');
   });
   test('F9 v41: een meting telt tot 25 km, verder weg zegt de tegel "verwacht"', () => {
     eq(OBS_MAX_KM, 25);

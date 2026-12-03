@@ -173,5 +173,8 @@ def read_observations(path: str, filename: str | None = None) -> Observations:
                 'ww': None if ww is None else int(round(ww)), 'cloud_okta': None if n is None else int(round(n)),
                 'sun_wm2': g('qg'), 'rain_mmh': g('rg'),
                 'desc': ww_text(ww) or cloud_text(n),
+                # kept for the history (history.py), not in the JSON of now: lowest and highest temperature of the
+                # 10 minutes, dew point, minutes of sunshine and seconds of rain in the 10 minutes
+                'tmin': g('tn'), 'tmax': g('tx'), 'dew': g('td'), 'sun_min': g('ss'), 'rain_s': g('dr'),
             })
     return Observations(time, stations, filename or path.replace('\\', '/').split('/')[-1])

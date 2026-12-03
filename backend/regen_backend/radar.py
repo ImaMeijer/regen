@@ -95,6 +95,49 @@ def read_grid(f: h5py.File) -> Grid:
                 int(_num(g.attrs['geo_number_columns'])), int(_num(g.attrs['geo_number_rows'])))
 
 
+def _calibration(img) -> tuple[float, float, set[int]]:
+    """(gain, offset, raw values that mean missing or outside the image) of an image group."""
+    cal = img['calibration']
+    formula = _text(cal.attrs['calibration_formulas'])  # 'GEO=0.010000*PV+0.000000'
+    gain, offset = (float(x) for x in formula.split('=')[1].replace('*PV', '').split('+'))
+    return gain, offset, {int(_num(cal.attrs['calibration_missing_data'])), int(_num(cal.attrs['calibration_out_of_image']))}
+
+
+# A five-minute sum above this (50 mm, 600 mm/h) is no rain but a radar artefact; capping it also keeps an hour's sum
+# of twelve images inside uint16 (history.py stores hundredths of a mm).
+MAX_CENTI_MM = 5000
+
+
+@dataclass
+class RadarImage:
+    """One measured five-minute radar image (dataset nl_rdr_data_rtcor_5m 1.0, files RAD_NL25_RAC_RT_YYYYMMDDHHMM.h5):
+    the precipitation sum over the 5 minutes that END at `end`, corrected with rain gauges, on the nowcast grid."""
+    end: dt.datetime
+    centi_mm: np.ndarray         # (rows, cols) uint16, hundredths of a mm in the 5 minutes; 0 where bad
+    bad: np.ndarray              # (rows, cols) bool, missing or outside the radar image
+    grid: Grid
+    filename: str
+
+
+def read_rtcor(path: str, filename: str | None = None) -> RadarImage:
+    with h5py.File(path, 'r') as f:
+        grid = read_grid(f)
+        end = parse_knmi_time(_text(f['overview'].attrs['product_datetime_end']))
+        img = f['image1']
+        unit = _text(img.attrs['image_geo_parameter'])
+        if unit != 'PRECIP_[MM]':
+            raise ValueError(f'image1: onverwachte grootheid {unit}')
+        gain, offset, bad_values = _calibration(img)
+        raw = img['image_data'][:]
+    if raw.shape != (grid.nrows, grid.ncols):
+        raise ValueError(f'image1: vorm {raw.shape} past niet bij het rooster')
+    bad = np.isin(raw, list(bad_values))
+    centi = np.rint((raw.astype(np.float32) * gain + offset) * 100)
+    centi[bad] = 0
+    centi = np.clip(centi, 0, MAX_CENTI_MM).astype(np.uint16)
+    return RadarImage(end, centi, bad, grid, filename or path.replace('\\', '/').split('/')[-1])
+
+
 def read_nowcast(path: str, filename: str | None = None) -> Nowcast:
     with h5py.File(path, 'r') as f:
         grid = read_grid(f)
@@ -105,14 +148,10 @@ def read_nowcast(path: str, filename: str | None = None) -> Nowcast:
             unit = _text(img.attrs['image_geo_parameter'])
             if unit != 'PRECIP_[MM]':
                 raise ValueError(f'image{k}: onverwachte grootheid {unit}')
-            cal = img['calibration']
-            formula = _text(cal.attrs['calibration_formulas'])  # 'GEO=0.010000*PV+0.000000'
-            gain, offset = (float(x) for x in formula.split('=')[1].replace('*PV', '').split('+'))
-            missing = int(_num(cal.attrs['calibration_missing_data']))
-            outside = int(_num(cal.attrs['calibration_out_of_image']))
+            gain, offset, bad_values = _calibration(img)
             raw = img['image_data'][:]
             mm = raw.astype(np.float32) * gain + offset
-            mm[(raw == missing) | (raw == outside)] = np.nan
+            mm[np.isin(raw, list(bad_values))] = np.nan
             if mm.shape != (grid.nrows, grid.ncols):
                 raise ValueError(f'image{k}: vorm {mm.shape} past niet bij het rooster')
             layers.append(mm)

@@ -1,12 +1,15 @@
 """python -m regen_backend serve [--host 127.0.0.1] [--port 8080]   start the API (and live ingest with KNMI_NOTIFY_KEY)
-python -m regen_backend fetch                                     fetch the newest file of each source once"""
+python -m regen_backend fetch                                     fetch the newest file of each source once, and fill in
+                                                                  the history of the last day (metingen.sqlite, radar-uur/)"""
 from __future__ import annotations
 
 import argparse
 import logging
+import threading
 
 from .api import create_app
 from .config import settings
+from .history import PAST_HOURS, History
 from .ingest import Ingest
 from .store import Store
 
@@ -18,14 +21,19 @@ def main() -> None:
     sv.add_argument('--host', default='127.0.0.1')
     sv.add_argument('--port', type=int, default=8080)
     sv.add_argument('--no-fetch', action='store_true', help='niet bij het starten ophalen, alleen wat al op schijf staat')
-    sub.add_parser('fetch')
+    fe = sub.add_parser('fetch')
+    for p in (sv, fe):  # locally a few hours spare the key: a whole day is about 470 requests of the 1.000 an hour
+        p.add_argument('--aanvullen-uren', type=int, default=PAST_HOURS + 1, metavar='N',
+                       help='zoveel uur terug de metingen aanvullen die ontbreken (standaard %(default)s, 0 = niet)')
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 
     s, store = settings(), Store()
-    ingest = Ingest(s, store)
+    history = History(s.data_dir)
+    ingest = Ingest(s, store, history=history)
     if args.cmd == 'fetch':
         ingest.fetch_latest()
+        ingest.backfill(hours=args.aanvullen_uren)
         for kind, err in store.errors.items():
             logging.error('%s: %s', kind, err[1])
         return
@@ -35,10 +43,12 @@ def main() -> None:
         if not args.no_fetch:
             ingest.fetch_latest()
         ingest.start_listening()
+        if not args.no_fetch:  # in the background: the API already answers with what there is
+            threading.Thread(target=ingest.backfill, kwargs={'hours': args.aanvullen_uren}, name='aanvullen', daemon=True).start()
 
     import uvicorn
     # no access log: a request line holds the user's position, and the server does not keep positions
-    uvicorn.run(create_app(store, startup), host=args.host, port=args.port, log_level='info', proxy_headers=True,
+    uvicorn.run(create_app(store, startup, history), host=args.host, port=args.port, log_level='info', proxy_headers=True,
                 access_log=False)
 
 

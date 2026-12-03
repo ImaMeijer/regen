@@ -2,7 +2,11 @@
 
 All times are UTC (ISO 8601 with Z). The app gets the radar slots for its point, the land stations within
 STATION_KM (the app picks what it needs: the nearest within 25 km counts as measured, visibility within 30 km,
-sunshine weighted within 40 km) and the warnings that cover its point."""
+sunshine weighted within 40 km) and the warnings that cover its point.
+
+`past` (fase 2): the whole hours before the current one (PAST_HOURS, enough for today since midnight), with the
+measured radar at the point in mm per hour and, per station within STATION_KM, its hourly values as lists aligned
+with `hours`. The app picks from these with the same rules as for now."""
 from __future__ import annotations
 
 import contextlib
@@ -14,16 +18,19 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from .history import HOURLY_FIELDS, History
 from .store import Store, utcnow
 
 API_VERSION = 1
 STATION_KM = 40
 # how old a source may be before /health reports it (the app judges freshness itself from the times it gets)
-MAX_AGE = {'nowcast': dt.timedelta(minutes=20), 'observations': dt.timedelta(minutes=40), 'warnings': dt.timedelta(hours=26)}
+MAX_AGE = {'nowcast': dt.timedelta(minutes=20), 'observations': dt.timedelta(minutes=40), 'warnings': dt.timedelta(hours=26),
+           'radar_obs': dt.timedelta(minutes=20)}
 SOURCE_NAMES = {
     'nowcast': 'KNMI radar_forecast 2.0',
     'observations': 'KNMI 10-minute-in-situ-meteorological-observations 1.0',
     'warnings': 'KNMI-public-weather-warnings 1.0',
+    'radar_obs': 'KNMI nl_rdr_data_rtcor_5m 1.0',
 }
 ATTRIBUTION = 'Bron: KNMI (CC BY 4.0), https://dataplatform.knmi.nl'
 CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET', 'Vary': 'Origin'}
@@ -37,10 +44,10 @@ def _round(v, nd=1):
     return None if v is None else round(v, nd)
 
 
-def point_json(store: Store, lat: float, lon: float, now: dt.datetime | None = None) -> dict:
+def point_json(store: Store, lat: float, lon: float, now: dt.datetime | None = None, history: History | None = None) -> dict:
     now = now or utcnow()
     out = {'version': API_VERSION, 'lat': lat, 'lon': lon, 'generated': iso(now), 'attribution': ATTRIBUTION,
-           'nowcast': None, 'observations': None, 'warnings': None}
+           'nowcast': None, 'observations': None, 'warnings': None, 'past': None}
 
     e = store.get('nowcast')
     if e:
@@ -69,6 +76,12 @@ def point_json(store: Store, lat: float, lon: float, now: dt.datetime | None = N
     if e:
         out['warnings'] = {'source': SOURCE_NAMES['warnings'], 'file': e.filename, 'issued': iso(e.data_time),
                            'fetched': iso(e.fetched), 'active': e.value.at(lat, lon, now)}
+
+    if history:
+        p = history.past(lat, lon, STATION_KM, now)
+        out['past'] = {'hours': [iso(h) for h in p['hours']], 'step_minutes': 60, 'fields': HOURLY_FIELDS,
+                       'radar': None if p['radar'] is None else {'source': SOURCE_NAMES['radar_obs'], 'mm': p['radar']},
+                       'stations': p['stations']}
     return out
 
 
@@ -80,12 +93,12 @@ def _coord(req: Request, name: str, lo: float, hi: float) -> float | None:
     return round(v, 3) if math.isfinite(v) and lo <= v <= hi else None
 
 
-def create_app(store: Store, on_startup=None) -> Starlette:
+def create_app(store: Store, on_startup=None, history: History | None = None) -> Starlette:
     async def point(req: Request):
         lat, lon = _coord(req, 'lat', -90, 90), _coord(req, 'lon', -180, 180)
         if lat is None or lon is None:
             return JSONResponse({'error': 'lat en lon nodig, in graden'}, status_code=400, headers=CORS)
-        return JSONResponse(point_json(store, lat, lon),
+        return JSONResponse(point_json(store, lat, lon, history=history),
                             headers={**CORS, 'Cache-Control': 'public, max-age=60'})
 
     async def health(req: Request):
@@ -99,7 +112,10 @@ def create_app(store: Store, on_startup=None) -> Starlette:
             report[kind] = {'file': e.filename if e else None, 'data_time': iso(e.data_time) if e else None,
                             'age_minutes': round(age.total_seconds() / 60, 1) if age is not None else None,
                             'fresh': fresh, 'last_error': {'at': iso(err[0]), 'message': err[1]} if err else None}
-        return JSONResponse({'ok': ok, 'now': iso(now), 'sources': report}, status_code=200 if ok else 503,
+        body = {'ok': ok, 'now': iso(now), 'sources': report}
+        if history:  # how complete the past hours are; for reading along, not part of ok
+            body['history'] = history.coverage(now)
+        return JSONResponse(body, status_code=200 if ok else 503,
                             headers={**CORS, 'Cache-Control': 'no-store'})
 
     @contextlib.asynccontextmanager

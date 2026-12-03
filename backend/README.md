@@ -1,9 +1,11 @@
-# Regen · backend (fase 1)
+# Regen · backend (fase 1, en fase 2 stap 1)
 
 De eigen server van de Regen-app. Hij haalt de **radarverwachting**, de **10-minutenmetingen** en de
 **weerwaarschuwingen** rechtstreeks bij het KNMI Data Platform en geeft per plek één JSON terug. Daarmee vervalt
-Buienradar, dat mobiele apps alleen met toestemming toestaat (audit F5). De modellen (HARMONIE, ICON-D2 en de
-ensembles) komen voorlopig nog van Open-Meteo; die volgen in fase 2.
+Buienradar, dat mobiele apps alleen met toestemming toestaat (audit F5). Sinds fase 2, stap 1 (3 december 2026)
+**bewaart** hij ook de metingen en de **gemeten radar**, zodat de app het verstreken deel van vandaag gemeten toont
+(zie "Metingen bewaren"). De modellen (HARMONIE, ICON-D2 en de ensembles) komen voorlopig nog van Open-Meteo; die
+volgen in de rest van fase 2.
 
 Alles staat in UTC. De app blijft zo dom als nu: de backend zoekt de juiste radarpixel en de stations in de buurt op,
 en de app kiest daaruit wat hij toont, met de regels die hij al had.
@@ -15,6 +17,7 @@ en de app kiest daaruit wat hij toont, met de regels die hij al had.
 | Radarverwachting, 2 uur | `radar_forecast` 2.0 | HDF5, ±290 kB: 25 beelden van 5 minuten op 1 km | elke 5 min, ±2,5 min na de tijd |
 | Metingen | `10-minute-in-situ-meteorological-observations` 1.0 | NetCDF4, ±160 kB, alle stations | elke 10 min, ±3,5 min na de tijd |
 | Waarschuwingen | `KNMI-public-weather-warnings` 1.0 | JSON, volledige momentopname | bij elke wijziging en dagelijks 05:30 UTC |
+| Gemeten radar (fase 2) | `nl_rdr_data_rtcor_5m` 1.0 | HDF5, ±90–160 kB: neerslag van 5 minuten op 1 km, bijgesteld met regenmeters | elke 5 min, ±1,5 min na de tijd |
 
 Bronvermelding: "Bron: KNMI" met een link; de JSON geeft die mee in `attribution`.
 
@@ -31,14 +34,49 @@ Bronvermelding: "Bron: KNMI" met een link; de JSON geeft die mee in `attribution
   dichtstbijzijnde binnen 25 km als meting (F9), het zicht tot 30 km en de zon tot 40 km.
 - **Waarschuwingen** (`weather_warnings.py`): de delen van een waarschuwing waarvan het gebied (GeoJSON) de plek
   bevat en die nog niet voorbij zijn, ook als ze pas later beginnen; de ernstigste eerst.
+- **Metingen bewaren** (`history.py`, fase 2): zie hieronder.
+
+## Metingen bewaren (fase 2, stap 1)
+
+Keuzes van Ima (3 december 2026): de dagpagina van vandaag toont vóór nu alles gemeten (temperatuur, regen, weerbeeld,
+wind); "vandaag x° tot y°", het dagicoontje en de regen van vandaag tellen de metingen tot nu plus de verwachting; de
+stationsmetingen blijven voor altijd bewaard.
+
+- **Stations, voor altijd:** elk 10-minutenbestand gaat met alle landstations in `metingen.sqlite` (in de datamap).
+  Tabel `obs` met per station en tijd (Unix-seconden, UTC, het einde van de 10 minuten) de KNMI-variabelen `ta`, `tn`,
+  `tx`, `td`, `rh`, `pp`, `ff`, `fx`, `dd`, `vv`, `ww`, `n`, `qg`, `ss`, `rg` en `dr`; tabel `station` met naam en
+  plek; tabel `obs_file` welke bestanden er zijn. Ongeveer 7.500 rijen per dag, ±107 bytes per rij: **±290 MB per jaar**.
+  Voor de controle van de verwachtingen later (F7, F8, de temperatuurcorrectie). Let op: het KNMI zet een
+  10-minutenbestand na ±10 minuten opnieuw neer met een paar extra stations (alleen wind, langs de Zeeuwse kust); de
+  server leest de eerste versie, dus die ontbreken in de database tenzij het bestand via het aanvullen binnenkwam.
+- **Gemeten radar, 48 uur:** elk 5-minutenbeeld van `nl_rdr_data_rtcor_5m` wordt per uur opgeteld op het hele rooster
+  (`radar-uur/JJJJMMDDUU.npz`, ±30–90 kB per uur). Een uur [u, u+1) zijn de twaalf beelden die eindigen op u:05 tot en
+  met u+1:00. Met 10 of 11 beelden wordt de som naar 12 opgeschaald, met minder is er geen som. Per uur gaat ook de som
+  op elk station in `metingen.sqlite` (tabel `radar_hour`), voor altijd. De radar zelf staat in het archief van het KNMI.
+- **Per uur** (voor de app) rekent de server per station: de temperatuur op het hele uur (de meting die eindigt op u,
+  net als het model), de laagste en hoogste temperatuur uit `tn` en `tx`, en over de zes metingen van het uur het
+  gemiddelde van wind en zon, de windrichting als vectorgemiddelde, het middelste zicht en de middelste bewolking (okta;
+  9 = hemel onzichtbaar door mist). Gemiddelden vragen minstens 4 van de 6 metingen.
+- **Aanvullen na een start** (`Ingest.backfill`): de server vraagt bij het KNMI de bestanden van de laatste 27 uur op
+  die ontbreken, op naam (`startAfterFilename`), en leest ze in een eigen map. Een hele dag is ±490 verzoeken (de
+  geregistreerde sleutel mag er 1.000 per uur) en duurt een paar minuten; de API antwoordt intussen gewoon. Na een
+  herstart ontbreekt meestal maar een paar minuten. Komt een melding van MQTT later binnen voor een bestand dat er al
+  is, dan wordt het niet opnieuw opgehaald.
 
 ## API
 
 - `GET /v1/point?lat=52.37&lon=4.90` → JSON met `nowcast` (vakjes `start` + `mmh`), `observations` (stations met
-  afstand) en `warnings` (`active`), elk met bestand en tijden; `null` voor een bron die er niet is. Coördinaten worden
-  op 3 decimalen afgerond (±100 m). `Cache-Control: max-age=60`, CORS open voor GET.
+  afstand), `warnings` (`active`) en `past`, elk met bestand en tijden; `null` voor een bron die er niet is.
+  Coördinaten worden op 3 decimalen afgerond (±100 m). `Cache-Control: max-age=60`, CORS open voor GET.
+  - `past`: `hours` (de 26 hele uren vóór het lopende uur, UTC, oudste eerst: genoeg voor vandaag vanaf middernacht,
+    ook op de dag van 25 uur), `radar.mm` (gemeten mm per uur op de plek, `null` zonder som) en `stations` (binnen
+    40 km, dichtstbij eerst), elk met per veld uit `fields` (`temp`, `tmin`, `tmax`, `wind_ms`, `gust_ms`, `wind_dir`,
+    `visibility_m`, `sun_wm2`, `cloud_okta`) een lijst gelijk aan `hours`. De app kiest daaruit met dezelfde regels als
+    voor nu. Onverpakt ±20 kB; Cloudflare comprimeert het.
 - `GET /health` → per bron de leeftijd en de laatste fout; `503` als een bron te oud is (radar 20 min, metingen 40 min,
-  waarschuwingen 26 uur). Bedoeld voor de bewaking (F19).
+  waarschuwingen 26 uur, gemeten radar 20 min). Onder `history` hoeveel van de 26 uren een radarsom hebben, hoeveel
+  10-minutenbestanden er zijn (van de 156) en hoe groot de database is; dat telt niet mee voor `ok`. Bedoeld voor de
+  bewaking (F19).
 
 ## Lokaal draaien
 
@@ -46,8 +84,9 @@ Bronvermelding: "Bron: KNMI" met een link; de JSON geeft die mee in `attribution
 cd backend
 python -m pip install -e .[dev]
 python -m pytest
-python -m regen_backend fetch      # haalt van elke bron het nieuwste bestand naar data/
+python -m regen_backend fetch      # haalt van elke bron het nieuwste bestand naar data/ en vult de metingen aan
 python -m regen_backend serve      # http://127.0.0.1:8080
+python -m regen_backend serve --aanvullen-uren 4   # lokaal: maar 4 uur aanvullen, dat spaart de sleutel
 ```
 
 Daarna de app openen met `?api=http://127.0.0.1:8080` (alleen adressen op deze computer of het thuisnetwerk worden
@@ -110,4 +149,6 @@ Draai het bij de eerstvolgende bui.
 - ~~De server zelf~~: staat sinds 1 december 2026 (zie hierboven).
 - ~~De live meldingen (MQTT)~~: getest op 1 december 2026, lokaal en op de server.
 - ~~Bewaking die een seintje geeft als `/health` faalt~~: zie "Bewaking" hierboven (2 december 2026).
-- De app standaard naar de backend laten wijzen zodra die live staat.
+- ~~De app standaard naar de backend laten wijzen~~: versie 42, 1 december 2026.
+- ~~Metingen bewaren (fase 2, stap 1)~~: zie "Metingen bewaren" (3 december 2026).
+- De rest van fase 2: HARMONIE en het HARMONIE-ensemble zelf verwerken, het ECMWF-ensemble van ECMWF, zoeken via PDOK.
