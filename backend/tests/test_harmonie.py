@@ -123,7 +123,7 @@ def test_ensemble_lagged_members_and_measured_past(tmp):
     assert meta['members'] == [0, 6, 7]
     now = r2 + dt.timedelta(minutes=30)
     measured = {r2: 0.3}  # radar: 0,3 mm in 13:00-14:00
-    d = hm.ensemble_json(store, *AMSTERDAM, now=now, measured_mm=measured, past_hours=1)
+    d = hm.ensemble_json(store, *AMSTERDAM, now=now, measured_mm=measured, past_hours=1, min_members=4)
     h = d['hourly']
     assert d['members'] == 5, 'one control (the newest) and the perturbed members of both files'
     assert h['time'] == ['2026-12-03T13:00Z', '2026-12-03T14:00Z', '2026-12-03T15:00Z', '2026-12-03T16:00Z'], \
@@ -218,3 +218,24 @@ def test_a_failing_file_is_given_up_also_across_restarts(tmp):
     assert again.handle(SOURCES[1], name) is None and len(Broken.opened) == 3, 'one last try, then never again'
     assert again.given_up(name) and not again.wanted(SOURCES[1], name)
     assert again.handle(SOURCES[1], name) is None and len(Broken.opened) == 3
+
+
+def test_ensemble_runs_on_while_15_members_are_left(tmp):
+    """v50: the lagged set reaches as far as 15 perturbed members do (the 3 newest files), not only as far as all 30."""
+    store = hm.RunStore(str(tmp / 'eps'), dt.timedelta(hours=7))
+    for k in range(6):   # 6 hourly files of 5 members, 4 steps each (0..3 h)
+        run = RUN + dt.timedelta(hours=k)
+        with open(eps_file(tmp, run, (0, *range(1 + 5 * k, 6 + 5 * k))), 'rb') as f:
+            hm.process_ensemble(f, store)
+    newest = RUN + dt.timedelta(hours=5)
+    d = hm.ensemble_json(store, *AMSTERDAM, now=newest + dt.timedelta(minutes=30), past_hours=0)
+    h = d['hourly']
+    assert d['members'] == 31 and h['time'][-1] == iso(newest + dt.timedelta(hours=1)),         'the 3rd newest file (run 3 hours earlier) ends 2 hours after the newest run starts: 1 hour after now'
+    nn = lambda i: sum(h[k][i] is not None for k in h if k.startswith('temperature_2m_member'))  # noqa: E731
+    assert all(nn(i) >= 15 for i in range(len(h['time']))) and nn(-1) == 15, 'never fewer than 15 members, 15 at the end'
+    full = hm.ensemble_json(store, *AMSTERDAM, now=newest + dt.timedelta(minutes=30), past_hours=5, min_members=30)
+    assert full['hourly']['time'][-1] == iso(newest - dt.timedelta(hours=2)), 'with all 30: only as far as the oldest file'
+
+
+def iso(t):
+    return hm.iso_hour(t)

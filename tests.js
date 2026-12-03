@@ -526,10 +526,10 @@ window.RegenTests = function runTests(R) {
       const hd = k => ({ day: day(k), kind: 'clear', mn: 4, mx: 9, rain: 0 });
       const ed = k => ({ day: day(k), kind: 'cloud', mn: 3, mx: 8, mnLo: 2, mxHi: 10, chance: 0.6, n: 50 });
       state.forecast = { days: [hd(0), hd(1), hd(2)], models: {} }; state.ecmwf = { days: [ed(1), ed(2), ed(3), ed(4)] };
-      state.ens = { dayChance: [{ day: day(0), chance: 0 }, { day: day(1), chance: 0.2 }, { day: day(2), chance: 0.4 }], prob: [], bands: {} };
+      state.ens = { dayChance: [{ day: day(0), chance: 0 }, { day: day(1), chance: 0.2 }, { day: day(2), chance: 0.4 }], prob: [], bands: {}, horizon: day(3) };
       eq(weekDays().map(d => d.src || 'ecmwf').join(), 'harmonie,harmonie,harmonie,ecmwf,ecmwf', 'kans voor dag 3: HARMONIE');
       eq(weekDays()[2].chance, 0.4);
-      state.ens = { dayChance: [{ day: day(0), chance: 0 }, { day: day(1), chance: 0.2 }], prob: [], bands: {} };
+      state.ens = { dayChance: [{ day: day(0), chance: 0 }, { day: day(1), chance: 0.2 }], prob: [], bands: {}, horizon: day(3) };
       eq(weekDays().map(d => d.src || 'ecmwf').join(), 'harmonie,harmonie,ecmwf,ecmwf,ecmwf', 'het ensemble dekt dag 3 nog niet: ECMWF');
       eq(weekDays()[2].mn, 3, 'de ECMWF-dag');
       state.ens = null;
@@ -557,6 +557,25 @@ window.RegenTests = function runTests(R) {
       const dry = host.querySelectorAll('.chart')[1];
       ok(!dry.querySelector('path.line') && !dry.querySelector('path.band'), 'droge dag (de band komt nergens aan 0,1 mm, hooguit 0,07): geen blauwe lijn');
     } finally { state.ecmwf = saved; }
+  });
+  test('v50: band op de dagpagina van een HARMONIE-dag; dag 3 alleen als het ensemble de hele dag dekt', () => {
+    const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast };
+    try {
+      state.forecast = withDays(mkJson({ harmonie: 96, icon: 0 }), NOW, 52.37, 4.9); state.obs = null; state.ecmwf = null; state.nowcast = null;
+      const ens = until => mkEnsJson(4, 15, ['precipitation', 'temperature_2m'], (v, m, i) => (i >= until ? null
+        : v === 'temperature_2m' ? 8 + m / 5 : (i % 24 === 14 && m < 4 ? 1.5 : 0)));
+      const parse = until => { const j = ens(until); j.hourly.time = j.hourly.time.map((_, i) => { const d = new Date(2026, 9, 31, 0); d.setHours(i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:00`; }); return parseEnsemble(j, NOW, 52.37, 4.9); };
+      state.ens = parse(96);
+      ok(state.ens.bands.precipitation.length > 24, 'regenband per uur'); near(state.ens.bands.precipitation[0].hi, 0, 1e-9);
+      const days = weekDays();
+      eq(days.filter(d => d.src === 'harmonie').length, 3, 'ensemble tot na dag 3: drie HARMONIE-dagen');
+      const host = h('div'); renderOverview(host, days[2], NOW);
+      const charts = host.querySelectorAll('.chart');
+      ok(charts[0].querySelector('path.band'), 'temperatuurband achter de lijn');
+      ok(charts[1].querySelector('path.band'), 'regenband: 4 van 15 leden 1,5 mm om 14 uur, de 90 % komt boven 0,1 mm');
+      state.ens = parse(48 + 20); // stops on day 3 at 20:00
+      eq(weekDays().filter(d => d.src === 'harmonie').length, 2, 'ensemble stopt om 20:00 op dag 3: dag 3 uit ECMWF (of niet)');
+    } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; }
   });
   test('week: HARMONIE-dagen eerst, daarna ECMWF tot 7 dagen; kans onder het icoontje', () => {
     const saved = state.forecast, savedObs = state.obs, savedEns = state.ens, savedEc = state.ecmwf;

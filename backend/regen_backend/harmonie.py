@@ -347,12 +347,17 @@ def forecast_json(store: RunStore, lat: float, lon: float, now: dt.datetime, pas
             'runs_used': sorted(iso_hour(dt.datetime.fromisoformat(r)) for r in used), 'hourly': hourly}
 
 
+ENS_MIN_MEMBERS = 15   # the ensemble runs on as long as this many perturbed members have a value (v50)
+
+
 def ensemble_json(store: RunStore, lat: float, lon: float, now: dt.datetime, files: int = 6,
-                  measured_mm: dict | None = None, past_hours: int = 26) -> dict | None:
+                  measured_mm: dict | None = None, past_hours: int = 26, min_members: int = ENS_MIN_MEMBERS) -> dict | None:
     """Open-Meteo-shaped ensemble at a point: the control of the newest file as the plain field names and the perturbed
-    members of the newest `files` files as _member01.. (the lagged ensemble). The hours run up to where every member
-    still has a value. Hours that have passed get the measured radar for precipitation (`measured_mm`: hour END ->
-    mm in the hour before), the same for every member: what fell is no longer uncertain."""
+    members of the newest `files` files as _member01.. (the lagged ensemble). The hours run on as long as at least
+    `min_members` perturbed members have a value (v50): the members of an older file stop earlier (5 per hourly file,
+    so with 15 the set reaches 58 hours after the newest run instead of 55); after their end they are null. Hours
+    that have passed get the measured radar for precipitation (`measured_mm`: hour END -> mm in the hour before), the
+    same for every member: what fell is no longer uncertain."""
     runs = [m for m in store.index() if m.get('members')]
     if not runs:
         return None
@@ -373,7 +378,10 @@ def ensemble_json(store: RunStore, lat: float, lon: float, now: dt.datetime, fil
             series.append((member, dt.datetime.fromisoformat(m['run']), m['steps'], vals))
     series.sort(key=lambda x: (x[0] != 0, -x[1].timestamp(), x[0]))
     start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0) - HOUR * past_hours
-    end = min(r + HOUR * (steps - 1) for _, r, steps, _ in series)
+    ends = sorted((r + HOUR * (steps - 1) for member, r, steps, _ in series if member != 0), reverse=True)
+    if not ends:
+        return None
+    end = ends[min(min_members, len(ends)) - 1]   # where only min_members perturbed members are left
     times = []
     t = start
     while t <= end:

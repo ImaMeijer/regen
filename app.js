@@ -1140,6 +1140,14 @@ function parseEnsemble(json, now = new Date(), lat = null, lon = null) {
     }
     bands[v] = rows;
   }
+  // v50: the rain per hour as a band too (10/50/90 %), for the day pages: the hour (t, tEnd], as the bars
+  const pr = [];
+  for (let i = i0 + 1; i < times.length; i++) {
+    const vals = P.map(a => a[i]).filter(x => x != null).sort((a, b) => a - b);
+    if (vals.length < 5) break;
+    pr.push({ t: times[i - 1], tEnd: times[i], lo: quantile(vals, 0.1), med: quantile(vals, 0.5), hi: quantile(vals, 0.9), n: vals.length });
+  }
+  bands.precipitation = pr;
   const horizon = prob.length ? prob[prob.length - 1].tEnd : null;
   return { startHour, hours: prob.length, horizon, prob, bands, members: P.length, dayChance: lat != null ? ensDayChance(json, now, lat, lon) : [] };
 }
@@ -1832,12 +1840,13 @@ const WEEK_DAYS = 7;
 function weekDays() {
   const chance = (state.ens && state.ens.dayChance) || [];
   let hd = (state.forecast && state.forecast.days) || [];
-  // v48: a HARMONIE day after tomorrow counts only when the ensemble also covers its light hours (it has a chance of
-  // rain); else that day and the rest come from ECMWF. With the own server day 3 is a whole HARMONIE day from about
-  // 14:35 (the run of 11 UTC) and the ensemble covers its light hours from about 11:35, so this only bites when the
-  // ensemble lags behind. Without an ensemble at all (it failed) the HARMONIE days stay.
+  // v48/v50: a HARMONIE day after tomorrow counts only when the ensemble covers it too, the whole day up to midnight
+  // (the band on its day page) and so its chance of rain; else that day and the rest come from ECMWF. With the own
+  // server the ensemble runs on while 15 members are left: day 3 is a HARMONIE day from about 16:35 (the HARMONIE run
+  // itself reaches its midnight from about 14:35). Without an ensemble at all (it failed) the HARMONIE days stay.
   if (state.ens) {
-    const k = hd.findIndex((d, i) => i >= 2 && !chance.some(x => sameDay(x.day, d.day)));
+    const covers = d => { const b = new Date(d.day); b.setDate(b.getDate() + 1); return !!state.ens.horizon && state.ens.horizon >= b; };
+    const k = hd.findIndex((d, i) => i >= 2 && (!chance.some(x => sameDay(x.day, d.day)) || !covers(d)));
     if (k >= 0) hd = hd.slice(0, k);
   }
   const out = hd.map(d => {
@@ -2564,6 +2573,17 @@ function renderOverview(c, day = null, now = new Date()) {
     span = { tMin: new Date(start), tMax: new Date(Math.min(end.getTime(), H.horizon.getTime() + HOUR)) };
   }
   const inSpan = t => t >= span.tMin && t < span.tMax;
+  // v50: on a day page the band of 8 of the 10 ensemble runs behind the line and behind the bars (the hours from now on;
+  // what has passed is measured). The rain band only when it reaches BAND_RAIN_MM somewhere, as on an ECMWF day, from
+  // the start of its first hour to the end of its last, at the middle of each hour in between.
+  const eb = day && state.ens ? state.ens.bands : null;
+  const tempBand = eb && eb.temperature_2m ? eb.temperature_2m.filter(r => r.t >= span.tMin && r.t <= span.tMax && r.lo != null) : [];
+  const rainRows = eb && eb.precipitation ? eb.precipitation.filter(r => r.t >= span.tMin && r.t < span.tMax) : [];
+  const rainBand = rainRows.some(r => r.hi >= BAND_RAIN_MM)
+    ? [{ t: rainRows[0].t, lo: rainRows[0].lo, hi: rainRows[0].hi },
+      ...rainRows.map(r => ({ t: new Date(r.t.getTime() + HOUR / 2), lo: r.lo, hi: r.hi })),
+      { t: rainRows[rainRows.length - 1].tEnd, lo: rainRows[rainRows.length - 1].lo, hi: rainRows[rainRows.length - 1].hi }]
+    : [];
   const k = card(!day ? spanTitle() : 'Per uur', []);
   c.appendChild(k.el);
   // the hours before now: measured where the server had a measurement (v43, applyMeasured), else what the model
@@ -2595,7 +2615,8 @@ function renderOverview(c, day = null, now = new Date()) {
   };
   drawChart(k.body, { sky: skyOf(), group: 'overview', readout,
     ...span, noZoom: !!day, unit: '°C', unitTip: '°C', ticks: 'days', now, yOpts: { minSpan: 8, targetTicks: 4 }, icons, trees, height: 240,
-    series: [{ kind: 'line', name: 'Temperatuur', color: 'var(--s2)', colorAt: tempColor, points: pts.map(p => ({ t: p.t, v: p.v, row: p.row })), smooth: 'soft', area: true, areaOpacity: 0.16 }],
+    series: [...(tempBand.length > 1 ? [{ kind: 'band', name: BAND_NAME, color: 'var(--s2)', points: tempBand.map(r => ({ t: r.t, lo: r.lo, hi: r.hi })) }] : []),
+      { kind: 'line', name: 'Temperatuur', color: 'var(--s2)', colorAt: tempColor, points: pts.map(p => ({ t: p.t, v: p.v, row: p.row })), smooth: 'soft', area: !tempBand.length, areaOpacity: 0.16 }],
     fmt: v => fmtNum(v, 0), directLabels: 'minmax', tipTime: p => fmtDayTime(p.t),
     tipNote: (s, p) => { const ic = iconFor(p); const iv = H.interval.find(q => q.t.getTime() === p.t.getTime()); return (ic ? ` · ${ic.kind === 'clear' && ic.night ? 'helder' : ICON_WORDS[ic.kind]}` : '') + (iv && iv.precipitation >= 0.1 ? ` · ${fmtMm(iv.precipitation)} mm` : '') + (past(p.t) ? ` · ${tempNote(p.t)}` : ''); },
     aria: 'Temperatuur per uur met weericoontjes',
@@ -2605,7 +2626,8 @@ function renderOverview(c, day = null, now = new Date()) {
   const rain = H.interval.map(p => ({ t: p.t, tEnd: p.tEnd, v: p.precipitation, measured: !!p.measured }));
   drawChart(sub, { sky: skyOf(), group: 'overview', readout, compact: true,
     ...span, noZoom: !!day, unit: 'mm', unitTip: 'mm', ticks: 'days', now, yOpts: { zero: true, minSpan: 1, headroom: 1.15 }, height: 78,
-    series: [{ kind: 'bar', name: 'Neerslag', color: 'var(--s1)', points: rain }], fmt: fmtMm, tipTime: p => `${fmtWd(p.t)} ${fmtHourRange(p.t)}`,
+    series: [...(rainBand.length ? [{ kind: 'band', name: BAND_NAME, color: 'var(--s1)', points: rainBand }] : []),
+      { kind: 'bar', name: 'Neerslag', color: 'var(--s1)', points: rain }], fmt: fmtMm, tipTime: p => `${fmtWd(p.t)} ${fmtHourRange(p.t)}`,
     tipNote: (s, p) => (past(p.t) ? ` · ${p.measured ? 'gemeten (radar)' : PAST_NOTE}` : ''),
     aria: 'Neerslag per uur',
   });

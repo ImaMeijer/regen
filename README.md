@@ -734,3 +734,13 @@ Wensen van Ima (3 december), na het vergelijken met de testmodus.
 - **Regen in de ensembles weer in honderdsten** (server: het HARMONIE-ensemble en ECMWF), zoals de ensemble-API van Open-Meteo ze gaf (bijvoorbeeld 0,33 mm per uur voor 1 mm in 3 uur). De afronding op tienden van versie 48 geldt alleen voor de HARMONIE-run; voor de ensembles veranderde die de kans (0,05–0,09 mm werd 0,1 en telde als nat).
 - **Waarom woensdag in de twee standen verschilt:** vooral in de nacht en vroege ochtend (tot 08:00 UTC). Open-Meteo gebruikt daar de nieuwere ECMWF-run van 06 UTC, die maar 144 uur vooruit rekent en woensdag om 06 UTC stopt; daarna vult Open-Meteo aan met de run van 00 UTC, dezelfde die de eigen server gebruikt (vanaf 08:00 UTC zijn de waarden vrijwel gelijk). De eigen server slaat de runs van 06 en 18 UTC over, omdat die dag 7 niet halen; de run van 12 UTC staat ±19:30–20:00 UTC bij ECMWF en is er dan binnen ±30 minuten plus ±25 minuten verwerking.
 - Cache v49. Zelftests: 103.
+
+## Versie 50: de onzekerheidsband ook op de dagen uit HARMONIE (vandaag tot en met dag 3)
+
+Op verzoek van Ima (3 december): de band van 8 van de 10 berekeningen voor temperatuur en regen ook op de dagpagina's van vandaag, morgen en dag 3, niet alleen op de ECMWF-dagen.
+
+- **Op de dagpagina van een HARMONIE-dag** staat de band van het ensemble achter de temperatuurlijn (de lijn zelf blijft de HARMONIE-run, zonder de vlakvulling eronder) en achter de regenstaven. De regenband alleen als hij ergens 0,1 mm haalt, zoals op een ECMWF-dag (`BAND_RAIN_MM`), van het begin van zijn eerste uur tot het eind van zijn laatste. Voor vandaag alleen vanaf nu: wat voorbij is, is gemeten. `parseEnsemble` rekent daarvoor ook de regen per uur als band uit (`bands.precipitation`, 10/50/90 %).
+- **Het HARMONIE-ensemble loopt door zolang er minstens 15 berekeningen zijn** (server, `ENS_MIN_MEMBERS`): de 3 nieuwste uurbestanden, tot 58 uur na de nieuwste run in plaats van 55 (waar alle 30 ophouden). Het oudere deel van de leden is daarna leeg.
+- **Dag 3 is een HARMONIE-dag** als HARMONIE de hele dag dekt én het ensemble (minstens 15 berekeningen) ook, tot middernacht; anders komt dag 3 uit ECMWF. In de winter is dag 3 daarmee een HARMONIE-dag vanaf ±16:35 (de run van 13 UTC); daarvoor uit ECMWF.
+- In de gewone stand geldt hetzelfde voor vandaag en morgen, met de band van het ICON-D2-ensemble rond de ICON-D2-lijn.
+- Cache v50. Zelftests: 104. Backendtests: 56.
