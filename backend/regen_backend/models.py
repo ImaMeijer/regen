@@ -12,6 +12,7 @@ The ECMWF ensemble (ecmwf.py) has no notifications: every half hour one small re
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import os
 import queue
@@ -28,6 +29,7 @@ from .config import Settings
 from .harmonie import RunStore, process_deterministic, process_ensemble
 from .ingest import filename_from_event
 from .knmi import OpenDataClient
+from .verification import RunArchive
 
 log = logging.getLogger('regen.modellen')
 UTC = dt.timezone.utc
@@ -59,6 +61,7 @@ def run_of(filename: str) -> dt.datetime | None:
 
 
 ECMWF_KEEP = dt.timedelta(hours=24)   # the newest run and the one before
+MAX_TRIES = 4   # attempts per file, counted on disk: also a crash (out of memory) counts, so a restart never loops
 
 
 def stores(data_dir: str) -> dict[str, RunStore]:
@@ -72,8 +75,37 @@ class ModelWorker:
         self.s = settings
         self.client = client or OpenDataClient(settings.api_key, timeout=300)
         self.stores = stores(settings.data_dir)
+        self.archive = RunArchive(settings.data_dir)
         self.jobs: queue.Queue[tuple[ModelSource, str]] = queue.Queue()
         self.retries, self.wait = retries, wait
+
+    # ---- attempts per file, kept on disk so that they survive a crash and a restart ----
+    def _tries_path(self) -> str:
+        return os.path.join(self.s.data_dir, 'modellen', 'pogingen.json')
+
+    def tries(self) -> dict:
+        try:
+            with open(self._tries_path(), encoding='utf-8') as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def _set_tries(self, key: str, n: int | None) -> None:
+        t = self.tries()
+        if n is None:
+            t.pop(key, None)
+        else:
+            t[key] = n
+        if len(t) > 200:   # old entries: keep the newest names
+            t = dict(sorted(t.items())[-200:])
+        os.makedirs(os.path.dirname(self._tries_path()), exist_ok=True)
+        tmp = self._tries_path() + '.part'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(t, f)
+        os.replace(tmp, self._tries_path())
+
+    def given_up(self, key: str) -> bool:
+        return self.tries().get(key, 0) >= MAX_TRIES
 
     def wanted(self, src: ModelSource, filename: str, now: dt.datetime | None = None) -> bool:
         run = run_of(filename)
@@ -84,6 +116,9 @@ class ModelWorker:
         newest = dt.datetime.fromisoformat(idx[0]['run']) if idx else None
         if newest and run < newest - src.keep:
             return False   # too old to be kept (a late, replayed notification)
+        if self.given_up(filename):
+            log.warning('%s: %s overgeslagen na %d mislukte pogingen', src.kind, filename, MAX_TRIES)
+            return False
         return not store.has(run.strftime('%Y%m%d%H'))
 
     def handle(self, src: ModelSource, filename: str) -> dict | None:
@@ -91,12 +126,18 @@ class ModelWorker:
             return None
         delay = self.wait
         for attempt in range(1, self.retries + 1):
+            done = self.tries().get(filename, 0)
+            if done >= MAX_TRIES:
+                return None
+            self._set_tries(filename, done + 1)   # before: a crash halfway counts too
             t0 = time.monotonic()
             try:
                 with self.client.open_stream(src.dataset, src.version, filename) as stream:
                     meta = src.process(stream, self.stores[src.kind], filename)
+                self._set_tries(filename, None)
                 log.info('%s: %s verwerkt in %.0f s (run %s, %d stappen%s)', src.kind, filename, time.monotonic() - t0,
                          meta['run'], meta['steps'], f", leden {meta['members']}" if meta.get('members') else '')
+                self.keep_on_stations(src, meta)
                 return meta
             except Exception as e:  # noqa: BLE001 - one bad file must not stop the worker
                 log.warning('%s: %s mislukt (poging %d van %d): %s', src.kind, filename, attempt, self.retries, e)
@@ -104,6 +145,15 @@ class ModelWorker:
                     time.sleep(delay)
                     delay *= 2   # KNMI fair use: wait longer after every failure
         return None
+
+    def keep_on_stations(self, src: ModelSource, meta: dict) -> None:
+        """The run on the KNMI stations, for checking it later (verification.py); never stops the processing."""
+        try:
+            store = self.stores[src.kind]
+            n = self.archive.add_ensemble(store) if src.kind == 'harmonie_eps' else self.archive.add_deterministic(store, meta)
+            log.info('%s: %d rijen op de stations bewaard', src.kind, n)
+        except Exception:  # noqa: BLE001
+            log.exception('%s: bewaren op de stations mislukt', src.kind)
 
     def catch_up(self, now: dt.datetime | None = None) -> list[str]:
         """What a start needs: the newest files of each source, and for HARMONIE one run of a day ago."""
@@ -134,10 +184,17 @@ class ModelWorker:
         store = self.stores['ecmwf']
         if run is None or store.has(run.strftime('%Y%m%d%H')):
             return None
+        key = 'ecmwf-' + run.strftime('%Y%m%d%H')
         delay = self.wait
         for attempt in range(1, self.retries + 1):
+            done = self.tries().get(key, 0)
+            if done >= MAX_TRIES:
+                log.warning('ecmwf: run %s overgeslagen na %d mislukte pogingen', run.isoformat(), MAX_TRIES)
+                return None
+            self._set_tries(key, done + 1)
             try:
                 meta = ecmwf.process_run(run, store)
+                self._set_tries(key, None)
                 log.info('ecmwf: run %s verwerkt in %d s, %d MB, %d leden', meta['run'], meta['seconds'], meta['megabytes'], len(meta['members']))
                 return meta
             except Exception as e:  # noqa: BLE001

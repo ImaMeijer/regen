@@ -7,7 +7,11 @@ import numpy as np
 import pytest
 from starlette.testclient import TestClient
 
-from conftest import AMSTERDAM, grib1, harmonie_tar
+import sqlite3
+
+from conftest import AMSTERDAM, grib1, harmonie_tar, write_observations
+from regen_backend.history import ObsHistory
+from regen_backend.observations import read_observations
 from regen_backend import harmonie as hm
 from regen_backend.api import create_app
 from regen_backend.config import Settings
@@ -152,9 +156,14 @@ def test_worker_catches_up_once_and_skips_what_it_has(tmp):
     runs = [RUN + dt.timedelta(hours=k) for k in range(0, 27)]
     files = {}
     for r in runs[:1] + runs[-2:]:
-        files[os.path.basename(det_run(tmp, r))] = det_run(tmp, r)
-    files[os.path.basename(eps_file(tmp, runs[-1]))] = eps_file(tmp, runs[-1])
+        df = det_run(tmp, r)
+        files[os.path.basename(df)] = df
+    ef = eps_file(tmp, runs[-1], members=(0, 6, 7, 8, 9, 10))
+    files[os.path.basename(ef)] = ef
     s = Settings(api_key='x', notify_key='', mqtt_client_id='x', data_dir=str(tmp / 'data'))
+    ObsHistory(os.path.join(s.data_dir, 'metingen.sqlite')).add(read_observations(write_observations(
+        str(tmp / 'o.nc'), [{'id': '06240', 'name': 'Schiphol', 'lat': 52.3172, 'lon': 4.7897, 'ta': 5.0}],
+        (RUN - dt.datetime(1950, 1, 1, tzinfo=UTC)).total_seconds())))
     w = ModelWorker(s, client=FakeClient(files), wait=0)
     queued = w.catch_up(now)
     assert queued == ['HARM43_V1_P1_2026120415.tar', 'HARM43_V1_P1_2026120414.tar', 'HARM43_V1_P1_2026120313.tar',
@@ -162,6 +171,15 @@ def test_worker_catches_up_once_and_skips_what_it_has(tmp):
     while not w.jobs.empty():
         w.handle(*w.jobs.get())
     assert len(w.stores['harmonie'].index(force=True)) == 3 and len(w.stores['harmonie_eps'].index(force=True)) == 1
+    # every run is also kept on the stations (verification.py), for checking it later
+    db = sqlite3.connect(os.path.join(s.data_dir, 'modelruns.sqlite'))
+    assert db.execute('SELECT count(*) FROM harmonie').fetchone()[0] == 3 * 4, '3 runs x 4 steps on 1 station'
+    row = db.execute('SELECT step, temperature_2m, precipitation, wind_direction_10m FROM harmonie WHERE run = ? AND step = 3',
+                     (int(runs[-1].timestamp()),)).fetchone()
+    assert row == (3, 11.0, 1.0, 90.0)
+    eps = db.execute('SELECT members, prob_rain, temp_p50 FROM harmonie_eps ORDER BY valid').fetchall()
+    assert eps == [(5, 1.0, 14.0), (5, 1.0, 15.0), (5, 1.0, 16.0)], 'the 5 perturbed members of the one file, steps 1-3'
+    db.close()
     assert w.catch_up(now) == [] and w.handle(SOURCES[0], 'HARM43_V1_P1_2026120415.tar') is None, 'never twice'
     assert run_of('harm43_v1_P2a_2026120313.tar') == RUN and run_of('iets.tar') is None
     # the endpoints read what the worker wrote
@@ -178,3 +196,24 @@ def test_worker_catches_up_once_and_skips_what_it_has(tmp):
     empty = create_app(Store(), model_stores={k: hm.RunStore(str(tmp / 'leeg' / k), dt.timedelta(hours=1)) for k in w.stores})
     with TestClient(empty) as c:
         assert c.get('/v1/forecast', params={'lat': 52, 'lon': 5}).status_code == 503
+
+
+def test_a_failing_file_is_given_up_also_across_restarts(tmp):
+    """3 December: the worker was killed (out of memory) on one ensemble file and restarted 41 times, downloading it
+    again each time. Attempts are now counted on disk before each try, so a crash counts too."""
+    class Broken:
+        opened = []
+
+        def open_stream(self, dataset, version, filename, timeout=120):
+            self.opened.append(filename)
+            raise OSError('verbinding weg')
+
+    s = Settings(api_key='x', notify_key='', mqtt_client_id='x', data_dir=str(tmp / 'data'))
+    name = 'harm43_v1_P2a_2026120314.tar'
+    w = ModelWorker(s, client=Broken(), retries=2, wait=0)
+    assert w.handle(SOURCES[1], name) is None and len(Broken.opened) == 2 and w.tries()[name] == 2
+    w._set_tries(name, 3)   # as if it crashed once more halfway
+    again = ModelWorker(s, client=Broken(), retries=2, wait=0)   # a restart
+    assert again.handle(SOURCES[1], name) is None and len(Broken.opened) == 3, 'one last try, then never again'
+    assert again.given_up(name) and not again.wanted(SOURCES[1], name)
+    assert again.handle(SOURCES[1], name) is None and len(Broken.opened) == 3

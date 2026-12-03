@@ -1,11 +1,12 @@
-# Regen · backend (fase 1, en fase 2 stap 1)
+# Regen · backend (fase 1 en fase 2)
 
 De eigen server van de Regen-app. Hij haalt de **radarverwachting**, de **10-minutenmetingen** en de
 **weerwaarschuwingen** rechtstreeks bij het KNMI Data Platform en geeft per plek één JSON terug. Daarmee vervalt
 Buienradar, dat mobiele apps alleen met toestemming toestaat (audit F5). Sinds fase 2, stap 1 (3 december 2026)
 **bewaart** hij ook de metingen en de **gemeten radar**, zodat de app het verstreken deel van vandaag gemeten toont
-(zie "Metingen bewaren"). De modellen (HARMONIE, ICON-D2 en de ensembles) komen voorlopig nog van Open-Meteo; die
-volgen in de rest van fase 2.
+(zie "Metingen bewaren"). Sinds 3 december verwerkt hij ook de **modellen** zelf: HARMONIE en het HARMONIE-ensemble van
+het KNMI, en het ECMWF-ensemble rechtstreeks van ECMWF (zie "Modellen"). De app gebruikt die voorlopig alleen met
+`?modellen=server`; tot Ima akkoord geeft komen de modellen in de gewone stand nog van Open-Meteo.
 
 Alles staat in UTC. De app blijft zo dom als nu: de backend zoekt de juiste radarpixel en de stations in de buurt op,
 en de app kiest daaruit wat hij toont, met de regels die hij al had.
@@ -18,6 +19,11 @@ en de app kiest daaruit wat hij toont, met de regels die hij al had.
 | Metingen | `10-minute-in-situ-meteorological-observations` 1.0 | NetCDF4, ±160 kB, alle stations | elke 10 min, ±3,5 min na de tijd |
 | Waarschuwingen | `KNMI-public-weather-warnings` 1.0 | JSON, volledige momentopname | bij elke wijziging en dagelijks 05:30 UTC |
 | Gemeten radar (fase 2) | `nl_rdr_data_rtcor_5m` 1.0 | HDF5, ±90–160 kB: neerslag van 5 minuten op 1 km, bijgesteld met regenmeters | elke 5 min, ±1,5 min na de tijd |
+| HARMONIE (fase 2) | `harmonie_arome_cy43_p1` 1.0 | tar, ±1 GB: 61 GRIB1-bestanden (stap 0–60 u), 49 velden, 390 × 390 punten | elk uur, ±2,3 uur na de run |
+| HARMONIE-ensemble (fase 2) | `harmonie_arome_cy43_p2a` 1.0 | tar, ±2,25 GB: controle + 5 leden, 61 stappen, 20 velden | elk uur (de leden wisselen; 6 uur = 30 leden) |
+
+Daarnaast het **ECMWF-ensemble** (fase 2) uit de open data van ECMWF (CC BY 4.0, "Bron: ECMWF"): GRIB2 voor de hele
+wereld op 0,25°, 50 leden, runs van 00 en 12 UTC, alleen de 9 velden die de app gebruikt.
 
 Bronvermelding: "Bron: KNMI" met een link; de JSON geeft die mee in `attribution`.
 
@@ -63,6 +69,53 @@ stationsmetingen blijven voor altijd bewaard.
   herstart ontbreekt meestal maar een paar minuten. Komt een melding van MQTT later binnen voor een bestand dat er al
   is, dan wordt het niet opnieuw opgehaald.
 
+## Modellen (fase 2, stap 2 tot en met 4)
+
+Een eigen proces naast de API: `python -m regen_backend modellen`, op de server de dienst `regen-modellen` (lagere
+prioriteit, eigen MQTT-client-id, geheugen tot 2,5 GB). Het schrijft naar `modellen/` in de datamap; de API leest daaruit.
+
+- **HARMONIE** (`harmonie.py`, `grib1.py`): elke nieuwe run komt binnen via de KNMI-meldingen en wordt als stroom
+  ingelezen (geen tar op schijf). Een eigen GRIB1-lezer in numpy (eenvoudige pakking, regelmatig rooster) leest de
+  velden die de app gebruikt: temperatuur en vocht op 2 m, wind en windstoten op 10 m, bewolking (totaal, laag,
+  midden, hoog), zicht, neerslag, regen en sneeuw (opgeteld sinds de start) en straling (opgeteld). Nederland wordt
+  uitgesneden (50,4–54,0 N, 2,6–7,8 O: 202 × 181 punten van ±2 km) en per run bewaard als één array (±130 MB),
+  30 uur lang. Op de server kost een run 12–18 s.
+- **HARMONIE-ensemble**: elk uurbestand heeft de controle en 5 leden; de laatste 6 bestanden samen geven 30 leden
+  (een *lagged ensemble*). Per bestand worden neerslag, temperatuur, wind en bewolking bewaard (float16, ±100 MB),
+  7 uur lang. Een bestand van 2,25 GB kost op de server ±40 s.
+- **ECMWF-ensemble** (`ecmwf.py`): de werker kijkt elk half uur of er een nieuwere run van 00 of 12 UTC compleet is
+  (één HEAD-verzoek). Per stap (24 tot 144 u per 3 uur, 150 tot 180 u per 6 uur: 47 stappen) leest hij het
+  indexbestand en haalt de 450 berichten (9 velden × 50 leden) op met veel byte-ranges per verzoek; de server van
+  ECMWF antwoordt met `multipart/byteranges`. Dat is ±225 MB per stap, ±10,6 GB per run, ±25 minuten op de server.
+  Decoderen gaat met ecCodes (CCSDS-pakking; de Python-wheel brengt de bibliotheek mee).
+- **Na een start** haalt de werker in wat ontbreekt: de 2 nieuwste HARMONIE-runs en die van 27 uur geleden (zodat
+  de voorbije uren van vandaag meteen gedekt zijn), de 6 nieuwste ensemblebestanden en de nieuwste ECMWF-run. De
+  eerste keer is dat ±16 GB bij het KNMI en ±10 GB bij ECMWF.
+- **Dataverkeer:** ±3,3 GB per uur bij het KNMI en ±21 GB per dag bij ECMWF, samen ±100 GB per dag. Het KNMI noemt
+  geen grens voor de hoeveelheid, alleen 1.000 verzoeken per uur; dit zijn er ±50. Netcup rekent het verkeer als
+  "flat rate". Fair use van het KNMI: alleen via de meldingen, nooit een bestand twee keer, langer wachten na elke fout.
+- **Op de stations bewaard** (`verification.py`, `modelruns.sqlite`, voor F7 en F8): elke HARMONIE-run op elk
+  KNMI-landstation per stap (±3.200 rijen per run), en per uur het ensemble op de stations: aantal leden, kans op
+  ≥ 0,1 mm, mediaan van de regen en 10/50/90 % van de temperatuur. Samen ±5 GB per jaar.
+
+Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij Open-Meteo las:
+
+- `GET /v1/forecast?lat=..&lon=..` → `hourly.time` (UTC) en per veld `<veld>_knmi_harmonie_arome_netherlands`, van
+  26 uur vóór het lopende uur tot het eind van de nieuwste run. Elk uur komt uit de nieuwste run die vóór dat uur
+  begon (stap 1 of later): de voorbije uren uit de runs van die uren, de rest uit de nieuwste. Neerslag, regen,
+  sneeuw (cm, 0,7 cm per mm water) en straling (gemiddelde W/m²) gelden voor het uur vóór de tijd, stoten zijn de
+  hoogste van dat uur. De gevoelstemperatuur is die van de metingen (windchill onder 10 °C, hitte-index vanaf 27 °C),
+  niet die van Open-Meteo. Vergeleken met Open-Meteo voor dezelfde run en plek: temperatuur, vocht, wind, stoten,
+  bewolking en zicht gelijk.
+- `GET /v1/ensemble?lat=..&lon=..` → de controle van het nieuwste bestand als gewone veldnaam, de 30 leden als
+  `_member01..`, tot waar elk lid nog een waarde heeft (±57 uur). De regen van de voorbije uren is de gemeten radar,
+  voor alle leden gelijk: de kans op regen voor vandaag telt wat er al viel.
+- `GET /v1/ecmwf?lat=..&lon=..` → 50 leden, per uur van stap 24 tot 180: momentwaarden lineair ertussen, neerslag
+  gelijk verdeeld over de uren van een stap, straling als hetzelfde deel van een heldere hemel in elk uur van de stap
+  (de app leest het weerbeeld uit dat deel). Per rooster-cel één keer per run berekend.
+- Alle drie: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland. `/health`
+  toont onder `models` per model de nieuwste run en de leeftijd; dat telt nog niet mee voor `ok`.
+
 ## API
 
 - `GET /v1/point?lat=52.37&lon=4.90` → JSON met `nowcast` (vakjes `start` + `mmh`), `observations` (stations met
@@ -87,6 +140,7 @@ python -m pytest
 python -m regen_backend fetch      # haalt van elke bron het nieuwste bestand naar data/ en vult de metingen aan
 python -m regen_backend serve      # http://127.0.0.1:8080
 python -m regen_backend serve --aanvullen-uren 4   # lokaal: maar 4 uur aanvullen, dat spaart de sleutel
+python -m regen_backend modellen   # de modelverwerking (let op: ±16 GB bij de eerste start; lokaal --niet-inhalen)
 ```
 
 Daarna de app openen met `?api=http://127.0.0.1:8080` (alleen adressen op deze computer of het thuisnetwerk worden
@@ -110,7 +164,7 @@ binnen via een MQTT-melding en vraagt de server bij het starten alleen één kee
 - **Machine:** Netcup VPS 500 G12.5 (2 vCore x86, 4 GB, 64 GB, EU), Ubuntu 24.04, IPv4 62.83.153.216, tijdzone Amsterdam.
 - **Inloggen:** alleen met de SSH-sleutel `~/.ssh/regen_server` op de laptop: `ssh -i ~/.ssh/regen_server root@62.83.153.216`.
 - **Firewall:** binnen alleen SSH (ufw). De backend luistert alleen op `127.0.0.1:8080`. De buitenwereld komt via **Cloudflare Tunnel** (`cloudflared`, tunnel `regen-api`, configuratie in `/etc/cloudflared/config.yml`), dus er staan geen webpoorten open en HTTPS regelt Cloudflare. DNS: `api.regenapp.nl` is een CNAME naar de tunnel, in de Cloudflare-zone van regenapp.nl.
-- **Service:** `regen-backend` (systemd, `deploy/regen-backend.service`), draait als gebruiker `regen` en mag alleen in `/var/lib/regen` schrijven. De sleutels staan in `/etc/regen/regen.env` (alleen root en `regen`); vervangen kan met `regen-sleutels` op de server.
+- **Service:** `regen-backend` (systemd, `deploy/regen-backend.service`), draait als gebruiker `regen` en mag alleen in `/var/lib/regen` schrijven. Daarnaast `regen-modellen` (`deploy/regen-modellen.service`, fase 2): de modelverwerking, met lagere prioriteit (Nice 10, schijf "idle") en geheugen tot 1,6 GB (zacht) en 2,5 GB (hard); `deploy.sh` zet en herstart ze allebei. Let op: een herstart onderbreekt een ECMWF-run die bezig is (±25 minuten), die begint dan opnieuw. De sleutels staan in `/etc/regen/regen.env` (alleen root en `regen`); vervangen kan met `regen-sleutels` op de server.
 - **Beveiligingsupdates** gaan automatisch (unattended-upgrades).
 
 Opnieuw opbouwen of bijwerken:
@@ -120,7 +174,7 @@ Opnieuw opbouwen of bijwerken:
 | Kale server inrichten | `ssh … root@IP 'bash -s' < backend/deploy/server-inrichten.sh` |
 | Nieuwe versie van de backend erop zetten | `bash backend/deploy/deploy.sh` (vanaf de laptop, Git Bash) |
 | Sleutels vervangen | `ssh -t … root@IP regen-sleutels` |
-| Logboek bekijken | `ssh … root@IP journalctl -u regen-backend -n 50` |
+| Logboek bekijken | `ssh … root@IP journalctl -u regen-backend -n 50` (de modellen: `-u regen-modellen`) |
 | Cloudflare Tunnel opnieuw koppelen | `cloudflared tunnel login` op de server, link openen, dan `tunnel create`, `tunnel route dns` en `/etc/cloudflared/config.yml` zoals hierboven |
 
 ## Bewaking
@@ -151,4 +205,7 @@ Draai het bij de eerstvolgende bui.
 - ~~Bewaking die een seintje geeft als `/health` faalt~~: zie "Bewaking" hierboven (2 december 2026).
 - ~~De app standaard naar de backend laten wijzen~~: versie 42, 1 december 2026.
 - ~~Metingen bewaren (fase 2, stap 1)~~: zie "Metingen bewaren" (3 december 2026).
-- De rest van fase 2: HARMONIE en het HARMONIE-ensemble zelf verwerken, het ECMWF-ensemble van ECMWF, zoeken via PDOK.
+- ~~De rest van fase 2~~: HARMONIE, het HARMONIE-ensemble en het ECMWF-ensemble draaien sinds 3 december op de server
+  (zie "Modellen"); zoeken gaat via PDOK (app versie 44). Nog te doen: de modellen standaard maken in de app (na
+  Ima's akkoord), ze dan meetellen in `/health`, Open-Meteo opruimen, en de temperatuur corrigeren zodra er genoeg
+  bewaarde runs en metingen zijn.

@@ -128,7 +128,9 @@ def read_tar(fileobj, keys: list, ensemble: bool) -> tuple[dt.datetime, Crop, di
                     continue
                 if crop is None:
                     crop = crop_for(msg.grid)
-                v = msg.values()[crop.j0:crop.j1, crop.i0:crop.i1]
+                # a copy: a slice would keep the whole 390 x 390 grid of every field alive (4 times the memory;
+                # on 3 December that made an ensemble file need 2 GB and the worker was killed)
+                v = msg.values()[crop.j0:crop.j1, crop.i0:crop.i1].copy()
                 out.setdefault(member, {}).setdefault(msg.key, {})[step] = v
     if run is None or crop is None:
         raise ValueError('HARMONIE: geen bruikbare velden in het bestand')

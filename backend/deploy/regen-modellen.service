@@ -2,6 +2,9 @@
 Description=Regen-modellen (HARMONIE en het HARMONIE-ensemble van het KNMI verwerken, fase 2)
 After=network-online.target
 Wants=network-online.target
+# na 5 mislukte starts binnen een half uur stopt systemd met herstarten (en dus met downloaden); de bewaking ziet het
+StartLimitIntervalSec=1800
+StartLimitBurst=5
 
 [Service]
 User=regen
@@ -23,7 +26,9 @@ ProtectHome=yes
 ReadWritePaths=/var/lib/regen
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-MemoryMax=2G
+# vooral schijfcache van het wegschrijven; boven MemoryHigh ruimt het systeem eerst die cache op
+MemoryHigh=1600M
+MemoryMax=2500M
 
 [Install]
 WantedBy=multi-user.target
