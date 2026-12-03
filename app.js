@@ -1067,13 +1067,35 @@ function parsePast(p, lat, lon) {
     };
   });
 }
-const forecastUrl = (lat, lon) => `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-  `&hourly=${VARS.join(',')}&models=${PRIMARY.id},${TEMP_MODEL.id}&forecast_days=4&timezone=Europe%2FAmsterdam`;
-/* ICON-D2-EPS: 20 leden, 2,2 km, ±48 u. Alleen voor kans en spreiding; HARMONIE blijft de verwachting. */
-const ENS = { id: 'icon_d2_eps', name: 'ICON-D2-ensemble', long: 'DWD ICON-D2-EPS', members: 20, res: '2,2 km' };
+/* v45 (fase 2, test): ?modellen=server haalt de verwachting en de kans van de eigen server: HARMONIE en het HARMONIE-
+   ensemble van het KNMI, die de server zelf verwerkt (backend/regen_backend/harmonie.py), in dezelfde vorm als
+   Open-Meteo maar met tijden in UTC (F14). De temperatuur komt dan ook uit HARMONIE (ICON-D2 valt weg) en de kans uit
+   30 leden. ?modellen=openmeteo zet het terug; de keuze wordt in deze browser onthouden. Alleen met de eigen server
+   (niet met ?api=uit). Tot Ima akkoord geeft blijft Open-Meteo de standaard. */
+function modelsFrom(param, saved, apiBase) {
+  if (apiBase == null) return false;
+  return (param === 'server' || param === 'openmeteo' ? param : saved) === 'server';
+}
+const SERVER_MODELS = (() => {
+  try {
+    const q = new URLSearchParams(location.search).get('modellen');
+    if (q === 'server' || q === 'openmeteo') localStorage.setItem('regen.modellen', q);
+    return modelsFrom(q, localStorage.getItem('regen.modellen'), API_BASE);
+  } catch (e) { return false; }
+})();
+const serverUrl = (path, lat, lon) => `${API_BASE}/v1/${path}?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
+const forecastUrl = (lat, lon) => (SERVER_MODELS ? serverUrl('forecast', lat, lon)
+  : `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
+    `&hourly=${VARS.join(',')}&models=${PRIMARY.id},${TEMP_MODEL.id}&forecast_days=4&timezone=Europe%2FAmsterdam`);
+/* ICON-D2-EPS: 20 leden, 2,2 km, ±48 u. Alleen voor kans en spreiding; HARMONIE blijft de verwachting.
+   Met ?modellen=server het HARMONIE-ensemble: de laatste 6 uurbestanden samen, 30 leden, ±54 u. */
+const ENS = SERVER_MODELS
+  ? { id: 'harmonie_eps', name: 'HARMONIE-ensemble', long: 'KNMI HARMONIE-AROME EPS', members: 30, res: '2 km' }
+  : { id: 'icon_d2_eps', name: 'ICON-D2-ensemble', long: 'DWD ICON-D2-EPS', members: 20, res: '2,2 km' };
 const ENS_VARS = ['precipitation', 'temperature_2m', 'wind_speed_10m', 'cloud_cover'];
-const ensembleUrl = (lat, lon) => `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-  `&hourly=${ENS_VARS.join(',')}&models=${ENS.id}&forecast_days=3&timezone=Europe%2FAmsterdam`;
+const ensembleUrl = (lat, lon) => (SERVER_MODELS ? serverUrl('ensemble', lat, lon)
+  : `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
+    `&hourly=${ENS_VARS.join(',')}&models=${ENS.id}&forecast_days=3&timezone=Europe%2FAmsterdam`);
 /* ECMWF-ensemble (IFS ENS, 51 leden, 0,25°), hetzelfde ensemble als de KNMI-pluim. Alleen voor de dagen in Week
    voorbij wat HARMONIE en ICON-D2 dekken. */
 const ECMWF = { id: 'ecmwf_ifs025', long: 'ECMWF-ensemble', members: 51, res: '25 km' };
@@ -1474,7 +1496,7 @@ function render() {
     t.appendChild(btn);
   }
   $('subtitle').textContent = state.tab === 'info' ? 'Over deze app en haar bronnen'
-    : placeTitle ? [state.loc.admin, when].filter(Boolean).join(' · ') || ' '
+    : placeTitle ? [state.loc.admin, when, SERVER_MODELS ? 'eigen modellen' : null].filter(Boolean).join(' · ') || ' '
     : state.updated ? `${state.loc.name}${state.loc.admin ? ', ' + state.loc.admin : ''} · ${when}` : state.loc.name;
   const infoBtn = $('infoBtn'); if (infoBtn) infoBtn.hidden = state.tab === 'info';
   // sunrise and sunset are cells in the hourly strip now; the full line with twilight only where the hours are
@@ -2433,7 +2455,7 @@ function certainty(d) {
   let lo = d.mxLo, hi = d.mxHi;
   if (lo == null || hi == null) {
     const e = state.ens, T0 = tempModel();
-    if (!e || !e.bands.temperature_2m || !T0 || T0.key !== TEMP_MODEL.key) return null;
+    if (!e || !e.bands.temperature_2m || !T0 || T0.key !== (SERVER_MODELS ? PRIMARY.key : TEMP_MODEL.key)) return null; // the band belongs to the model of the line
     const end = new Date(d.day); end.setDate(end.getDate() + 1);
     let top = null;
     for (const r of withPast(T0, T0.key).instant) {
@@ -2748,6 +2770,7 @@ function renderInfo(c) {
     for (const p of paras) { const el = h('p'); el.innerHTML = p; s.appendChild(el); }
     c.appendChild(s);
   };
+  if (SERVER_MODELS) sec('Testmodus: eigen modellen', ['De verwachting per uur, de temperatuur en de kans op regen komen nu van de eigen server: HARMONIE en het HARMONIE-ensemble (30 berekeningen) van het KNMI, door de server zelf verwerkt. ICON-D2 doet niet meer mee. Dag 3 tot en met 7 komen nog van Open-Meteo. De uitleg hieronder beschrijft nog de gewone stand. Terug naar de gewone stand: open de app met <code>?modellen=openmeteo</code>.']);
   // the technical reason of a failed fetch lives here, not in the screens
   const errs = Object.entries(state.errors || {});
   if (errs.length) {
@@ -2826,8 +2849,8 @@ function renderInfo(c) {
     ['Radar, 2 uur', API_BASE ? 'KNMI-radarverwachting, 1 km' : 'Buienradar-nowcast', 'elke 5 min'],
     ...(API_BASE ? [['Waarschuwingen', 'KNMI', 'bij elke wijziging'], ['Vandaag tot nu', 'KNMI-stations en gemeten radar', 'elk uur']] : []),
     ['Verwachting per uur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'],
-    ['Temperatuur', 'DWD ICON-D2, 2,2 km', 'elke 3 uur'],
-    ['Kans en band', 'DWD ICON-D2-EPS, 20 berekeningen', 'elke 3 uur'],
+    SERVER_MODELS ? ['Temperatuur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'] : ['Temperatuur', 'DWD ICON-D2, 2,2 km', 'elke 3 uur'],
+    SERVER_MODELS ? ['Kans en band', 'KNMI HARMONIE-ensemble, 30 berekeningen', 'elk uur'] : ['Kans en band', 'DWD ICON-D2-EPS, 20 berekeningen', 'elke 3 uur'],
     ['Dag 3 tot 7', 'ECMWF-ensemble, 51 berekeningen, 25 km', 'elke 6 uur'],
   ];
   const t = h('table', 'src');
@@ -3728,7 +3751,7 @@ window.Regen = api;
    They get the internals they test from here; returns a promise of the results. */
 function runTests() {
   const internals = {
-    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,

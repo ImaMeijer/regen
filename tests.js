@@ -4,7 +4,7 @@
 window.RegenTests = function runTests(R) {
   'use strict';
   const {
-    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
@@ -525,15 +525,15 @@ window.RegenTests = function runTests(R) {
     eq(descKind('Mix van opklaringen en middelbare of lage bewolking'), 'partly'); eq(descKind('Lichte buien'), 'rain'); eq(descKind(''), null); eq(descKind(undefined), null);
   });
   test('tegel: volgt de stations, niet het model; regen en terugval', () => {
-    const saved = state.forecast, savedObs = state.obs;
+    const saved = state.forecast, savedObs = state.obs, savedNc = state.nowcast;
     try {
-      state.forecast = null;
+      state.forecast = null; state.nowcast = null; // zonder radar: de echte radar van nu (droog of nat) mag niet meetellen
       state.obs = { desc: 'Zwaar bewolkt', sky: 10 }; eq(nowKind(new Date()), 'clear', 'zon rondom wint van de omschrijving');
       state.obs = { desc: 'Vrijwel onbewolkt (zonnig/helder)', sky: 85 }; eq(nowKind(new Date()), 'cloud');
       state.obs = { desc: 'Mix van opklaringen en middelbare of lage bewolking', sky: null }; eq(nowKind(new Date()), 'partly', 'nacht: omschrijving');
       state.obs = { desc: 'Zwaar bewolkt en regen', sky: 0 }; eq(nowKind(new Date()), 'rain');
       state.obs = null; eq(nowKind(new Date()), 'clear', 'zonder meting en model: helder (zoals sunWeatherKind)');
-    } finally { state.forecast = saved; state.obs = savedObs; }
+    } finally { state.forecast = saved; state.obs = savedObs; state.nowcast = savedNc; }
   });
   test('tegel v38: de radar beslist over regen, ook binnen het uur', () => {
     const saved = state.forecast, savedObs = state.obs, savedNc = state.nowcast;
@@ -997,6 +997,23 @@ window.RegenTests = function runTests(R) {
       const spacer = h('div'); spacer.style.height = '3000px'; s.appendChild(spacer);
       try { scrollJump(200); ok(!ptrStart(100, 200), 'niet als de pagina naar beneden gescrold is'); } finally { spacer.remove(); toTop(); }
     } finally { nav.stack = savedNav; ptr.reload = savedReload; ptr.busy = false; ptr.on = false; ptr.engaged = false; ptrHide(); }
+  });
+  test('v45: ?modellen=server haalt verwachting en kans van de eigen server; standaard blijft Open-Meteo', () => {
+    eq(modelsFrom(null, null, API_PROD), false, 'standaard Open-Meteo'); eq(modelsFrom('server', null, API_PROD), true);
+    eq(modelsFrom(null, 'server', API_PROD), true, 'onthouden'); eq(modelsFrom('openmeteo', 'server', API_PROD), false, 'terugzetten');
+    eq(modelsFrom('server', null, null), false, 'niet zonder eigen server (?api=uit)'); eq(modelsFrom('iets', null, API_PROD), false);
+    eq(SERVER_MODELS, false, 'de zelftests draaien in de gewone stand');
+    eq(serverUrl('forecast', 52.3701, 4.9), 'https://api.regenapp.nl/v1/forecast?lat=52.370&lon=4.900');
+    ok(forecastUrl(52.37, 4.9).startsWith('https://api.open-meteo.com/'), 'gewone stand: Open-Meteo');
+    ok(ensembleUrl(52.37, 4.9).startsWith('https://ensemble-api.open-meteo.com/'));
+    // the server answers in the shape of Open-Meteo, with UTC times: parseForecast reads it as it is
+    const time = [], t2 = [], pr = [], base = Date.UTC(2026, 9, 31, 0);
+    for (let i = 0; i < 70; i++) { time.push(new Date(base + i * HOUR).toISOString().slice(0, 16) + 'Z'); t2.push(10 + (i % 24) / 10); pr.push(i === 21 ? 1.2 : 0); }
+    const hourly = { time, [`temperature_2m_${PRIMARY.id}`]: t2, [`precipitation_${PRIMARY.id}`]: pr };
+    const f = parseForecast({ latitude: 52.37, longitude: 4.9, hourly }, new Date(base + 20 * HOUR + 18 * 60e3));
+    eq(f.models.harmonie.instant[0].t.getTime(), base + 20 * HOUR, 'UTC-tijd los van de tijdzone van de telefoon (F14)');
+    eq(f.models.harmonie.instant[0].temperature_2m, 12); eq(f.models.icon.applicable, false, 'zonder ICON-D2');
+    eq(f.models.harmonie.interval[0].precipitation, 1.2, 'de regen van 20:00-21:00 UTC');
   });
   test('v44: zoeken via PDOK: alleen Nederlandse woonplaatsen, met de gemeente als die anders heet (F27)', () => {
     ok(geoUrl('den bosch').startsWith('https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=den%20bosch&fq=type:woonplaats'), geoUrl('den bosch'));

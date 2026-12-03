@@ -682,3 +682,15 @@ Fase 2, punt 5 van het backend-stappenplan (3 december 2026).
 - **Zoeken** gaat via de PDOK Locatieserver (Kadaster, gratis en zonder sleutel), net als de plaatsnaam bij je positie al deed, in plaats van via Open-Meteo. Alleen woonplaatsen in Nederland: "Bergen" geeft nu Bergen L, Bergen (NH), Bergen aan Zee en Bergen op Zoom bovenaan (audit F27). Woonplaatsen die meekomen omdat hun gemeente zo heet, krijgen de gemeente erbij ("Schoorl · gemeente Bergen (NH) · Noord-Holland"). België valt weg.
 - **BigDataCloud is weg:** buiten Nederland krijgt je positie geen plaatsnaam meer ("Mijn locatie"). De privacytekst zegt dat ook wat je intypt naar PDOK gaat.
 - Cache v44. Zelftests: 99 (een nieuwe voor `placesFromPdok`; de test van BigDataCloud is weg).
+
+## Versie 45: eigen modellen als testmodus (fase 2, stap 2 en 3)
+
+Fase 2, punten 2 en 3 van het backend-stappenplan (3 december 2026). De server verwerkt HARMONIE en het HARMONIE-ensemble nu zelf (zie "Modellen" in `backend/README.md`). Afspraak met Ima: de app gebruikt ze alleen met `?modellen=server`, zodat zij ze naast de gewone stand kan leggen; pas na haar akkoord worden ze de standaard en gaat Open-Meteo eruit.
+
+- **`?modellen=server`** haalt de verwachting per uur en de kans en band van `api.regenapp.nl/v1/forecast` en `/v1/ensemble`, in de vorm van Open-Meteo, dus `parseForecast` en `parseEnsemble` lezen het zoals het is. De tijden zijn UTC (F14). `?modellen=openmeteo` zet het terug; de keuze wordt in de browser onthouden (`regen.modellen`). Zonder eigen server (`?api=uit`) altijd Open-Meteo.
+- **De temperatuur komt dan uit HARMONIE** (ICON-D2 doet niet mee), en **de kans en de band uit het HARMONIE-ensemble**: de laatste 6 uurbestanden samen, 30 leden plus de controle, ±57 uur vooruit. Lijn, band en kans komen zo uit één model (F2). Het zekerheidswoord van een dag hoort nu bij de HARMONIE-lijn.
+- **De voorbije uren** van vandaag komen uit de runs van die uren (de verwachting zoals die toen was), en worden daarna door de metingen vervangen (versie 43). In het ensemble is de regen van de voorbije uren de gemeten radar, voor alle leden gelijk: de kans op regen voor vandaag telt wat er al viel.
+- **Zichtbaar:** onder de plaatsnaam staat "eigen modellen", bovenaan Info een kaart "Testmodus: eigen modellen", en de brontabel noemt HARMONIE en het HARMONIE-ensemble. De rest van Info beschrijft nog de gewone stand; die teksten gaan om bij het omzetten.
+- Dag 3 tot en met 7 komen in deze versie nog van Open-Meteo (ECMWF-ensemble).
+- Een zelftest van de tegel van nu hing af van de echte radar als de pagina die al had geladen; die zet de radar nu zelf op leeg.
+- Cache v45. Zelftests: 100.

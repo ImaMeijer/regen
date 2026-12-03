@@ -2,7 +2,7 @@
    de app bewaart zelf de laatste versie mét ophaaltijd en meldt het als die verouderd is.
    Bij het publiceren zet GitHub Actions de commitcode achter CACHE (regen-v40-abc1234), zodat oude schillen
    altijd worden opgeruimd. Het nummer hier ophogen geeft een versie een nummer en een tag. */
-const CACHE = 'regen-v44';
+const CACHE = 'regen-v45';
 const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
