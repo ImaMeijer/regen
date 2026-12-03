@@ -1,7 +1,7 @@
 [project]
 name = "regen-backend"
 version = "0.1.0"
-description = "Backend van de Regen-app: radar, metingen en waarschuwingen van het KNMI, per locatie als JSON"
+description = "Backend van de Regen-app: radar, metingen, waarschuwingen en modellen van het KNMI en ECMWF, per locatie als JSON"
 requires-python = ">=3.11"
 dependencies = [
   "numpy>=1.26",
@@ -9,6 +9,7 @@ dependencies = [
   "starlette>=0.37",
   "uvicorn>=0.29",
   "paho-mqtt>=2.0",
+  "eccodes>=2.38",   # ECMWF GRIB2 (CCSDS packing); the wheels bring the ecCodes library along
 ]
 
 [project.optional-dependencies]

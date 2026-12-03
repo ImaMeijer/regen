@@ -5,7 +5,10 @@ It listens to the KNMI Notification Service for new HARMONIE files (a client id 
 API's MQTT session out), streams each new tar from the KNMI, keeps the Netherlands of it on disk (harmonie.py) and
 leaves the rest. After a start it catches up once: the newest runs, and for the deterministic model also the run of
 a day ago, so that the hours of today that have passed are covered from the first minute. KNMI fair use: one
-download per new file, never one it already has, and waiting longer after every failure."""
+download per new file, never one it already has, and waiting longer after every failure.
+
+The ECMWF ensemble (ecmwf.py) has no notifications: every half hour one small request asks whether a newer run of
+00 or 12 UTC is complete; then the 9 fields of its 47 steps are fetched (about 10,6 GB, twice a day)."""
 from __future__ import annotations
 
 import datetime as dt
@@ -20,6 +23,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Callable
 
+from . import ecmwf
 from .config import Settings
 from .harmonie import RunStore, process_deterministic, process_ensemble
 from .ingest import filename_from_event
@@ -54,8 +58,13 @@ def run_of(filename: str) -> dt.datetime | None:
     return dt.datetime.strptime(m.group(1), '%Y%m%d%H').replace(tzinfo=UTC) if m else None
 
 
+ECMWF_KEEP = dt.timedelta(hours=24)   # the newest run and the one before
+
+
 def stores(data_dir: str) -> dict[str, RunStore]:
-    return {s.kind: RunStore(os.path.join(data_dir, 'modellen', s.kind), s.keep) for s in SOURCES}
+    out = {s.kind: RunStore(os.path.join(data_dir, 'modellen', s.kind), s.keep) for s in SOURCES}
+    out['ecmwf'] = RunStore(os.path.join(data_dir, 'modellen', 'ecmwf'), ECMWF_KEEP)
+    return out
 
 
 class ModelWorker:
@@ -119,6 +128,33 @@ class ModelWorker:
                     queued.append(n)
         return queued
 
+    # ---- ECMWF: every half hour a look whether a newer run is complete ----
+    def ecmwf_once(self, now: dt.datetime | None = None) -> dict | None:
+        run = ecmwf.latest_run(now or dt.datetime.now(UTC))
+        store = self.stores['ecmwf']
+        if run is None or store.has(run.strftime('%Y%m%d%H')):
+            return None
+        delay = self.wait
+        for attempt in range(1, self.retries + 1):
+            try:
+                meta = ecmwf.process_run(run, store)
+                log.info('ecmwf: run %s verwerkt in %d s, %d MB, %d leden', meta['run'], meta['seconds'], meta['megabytes'], len(meta['members']))
+                return meta
+            except Exception as e:  # noqa: BLE001
+                log.warning('ecmwf: run %s mislukt (poging %d van %d): %s', run.isoformat(), attempt, self.retries, e)
+                if attempt < self.retries:
+                    time.sleep(delay)
+                    delay *= 2
+        return None
+
+    def ecmwf_loop(self, every: float = 1800) -> None:
+        while True:
+            try:
+                self.ecmwf_once()
+            except Exception:  # noqa: BLE001
+                log.exception('ecmwf')
+            time.sleep(every)
+
     # ---- live: KNMI Notification Service ----
     def on_message(self, topic: str, payload: bytes) -> None:
         src = BY_TOPIC.get(topic)
@@ -169,6 +205,7 @@ class ModelWorker:
 
     def run_forever(self, catch_up: bool = True) -> None:
         threading.Thread(target=self.work, name='modellen-werk', daemon=True).start()
+        threading.Thread(target=self.ecmwf_loop, name='ecmwf', daemon=True).start()
         if catch_up:
             log.info('inhalen: %s', ', '.join(self.catch_up()) or 'niets')
         if self.s.notify_key:

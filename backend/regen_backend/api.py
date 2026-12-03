@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import harmonie
+from . import ecmwf, harmonie
 from .history import HOUR, HOURLY_FIELDS, History, past_hours
 from .store import Store, utcnow
 
@@ -115,12 +115,12 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
     def coords(req: Request):
         return _coord(req, 'lat', -90, 90), _coord(req, 'lon', -180, 180)
 
-    def model_response(body, kind: str):
+    def model_response(body, kind: str, attribution: str = MODEL_ATTRIBUTION):
         if body is None:
             idx = model_stores[kind].index() if kind in model_stores else []
             msg = 'nog geen run binnen' if not idx else 'deze plek valt buiten het gebied van het model (Nederland)'
             return JSONResponse({'error': msg}, status_code=503 if not idx else 404, headers=CORS)
-        body['attribution'] = MODEL_ATTRIBUTION
+        body = {**body, 'attribution': attribution}
         return JSONResponse(body, headers={**CORS, 'Cache-Control': 'public, max-age=300'})
 
     def forecast(req: Request):  # sync: Starlette runs it in a thread, so reading the arrays never blocks /v1/point
@@ -130,6 +130,14 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
         if 'harmonie' not in model_stores:
             return JSONResponse({'error': 'geen modellen op deze server'}, status_code=503, headers=CORS)
         return model_response(harmonie.forecast_json(model_stores['harmonie'], lat, lon, utcnow()), 'harmonie')
+
+    def ecmwf_ens(req: Request):
+        lat, lon = coords(req)
+        if lat is None or lon is None:
+            return JSONResponse({'error': 'lat en lon nodig, in graden'}, status_code=400, headers=CORS)
+        if 'ecmwf' not in model_stores:
+            return JSONResponse({'error': 'geen modellen op deze server'}, status_code=503, headers=CORS)
+        return model_response(ecmwf.ensemble_json(model_stores['ecmwf'], lat, lon), 'ecmwf', ecmwf.ATTRIBUTION)
 
     def ensemble(req: Request):
         lat, lon = coords(req)
@@ -179,4 +187,5 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
         yield
 
     return Starlette(routes=[Route('/v1/point', point), Route('/v1/forecast', forecast), Route('/v1/ensemble', ensemble),
+                             Route('/v1/ecmwf', ecmwf_ens),
                              Route('/health', health)], lifespan=lifespan)
