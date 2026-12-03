@@ -501,7 +501,23 @@ window.RegenTests = function runTests(R) {
   test('ICON-D2-ensemble: dagkans = deel van de leden met ≥ 0,5 mm in de lichte uren', () => {
     const json = mkEnsJson(3, 5, ['precipitation'], (v, m, i) => (m < 2 && i === 37 ? 2 : m === 2 && i === 28 ? 5 : m === 4 && i === 38 ? 0.3 : 0));
     const dc = ensDayChance(json, new Date(2026, 10, 2, 15), 52.37, 4.9);
-    eq(dc.length, 2); eq(dc[0].chance, 0); eq(dc[1].chance, 0.4, '2 van 5 leden; 5 mm in de nacht en 0,3 mm tellen niet'); eq(dc[1].day.getDate(), 3);
+    eq(dc.length, 3, 'v47: ook de derde dag, die om 23:00 eindigt: zijn lichte uren zijn er'); eq(dc[0].chance, 0);
+    eq(dc[1].chance, 0.4, '2 van 5 leden; 5 mm in de nacht en 0,3 mm tellen niet'); eq(dc[1].day.getDate(), 3); eq(dc[2].day.getDate(), 4);
+    // an ensemble that stops at 15:00 does not cover the light hours of that day: no chance for it
+    const short = mkEnsJson(3, 5, ['precipitation'], () => 0); short.hourly.time = short.hourly.time.slice(0, 48 + 16);
+    for (const k of Object.keys(short.hourly)) if (k !== 'time') short.hourly[k] = short.hourly[k].slice(0, 48 + 16);
+    eq(ensDayChance(short, new Date(2026, 10, 2, 15), 52.37, 4.9).length, 2, 'tot 15:00: de laatste lichte uren ontbreken');
+  });
+  test('v47: een dagpagina loopt tot middernacht, ook voorbij 48 uur na nu (dag 3 uit HARMONIE)', () => {
+    const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast };
+    try {
+      state.forecast = withDays(mkJson({ harmonie: 96, icon: 0 }), NOW, 52.37, 4.9); state.obs = null; state.ens = null; state.ecmwf = null; state.nowcast = null;
+      const days = state.forecast.days;
+      ok(days.length >= 3, 'HARMONIE dekt dag 3 helemaal: ' + days.length);
+      const host = h('div'); renderOverview(host, days[2], NOW);
+      const labels = [...host.querySelectorAll('svg text')].map(x => x.textContent);
+      ok(labels.includes('18:00') && labels.filter(x => x === '00:00').length >= 2, 'van 00:00 tot 00:00: ' + labels.filter(x => /:00$/.test(x)).join(' '));
+    } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; }
   });
   test('week: HARMONIE-dagen eerst, daarna ECMWF tot 7 dagen; kans onder het icoontje', () => {
     const saved = state.forecast, savedObs = state.obs, savedEns = state.ens, savedEc = state.ecmwf;

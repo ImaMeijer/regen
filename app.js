@@ -1165,14 +1165,26 @@ function ensDays(times, now, maxDays) {
   }
   return out;
 }
-/* Per day the share of members with at least DAY_RAIN_MM over the light hours of that day. */
+/* Per day the share of members with at least DAY_RAIN_MM over the light hours of that day. v47: a day counts as soon
+   as the ensemble covers its light hours, not only when it reaches midnight: the HARMONIE ensemble of the own server
+   stops in the evening of day 3, and day 3 is then a HARMONIE day in the week list. */
 function ensDayChance(json, now, lat, lon) {
   const hh = json.hourly, times = hh.time.map(s => new Date(s));
+  const at = new Map(times.map((t, i) => [t.getTime(), i]));
   const P = memberSuffixes(hh, 'precipitation').map(s => hh['precipitation' + s]);
-  const out = [];
-  for (const { a, ia, n } of ensDays(times, now, 3)) {
+  const out = [], d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+  for (let k = 0; k < 3; k++) {
+    const a = new Date(d0); a.setDate(a.getDate() + k);
+    const b = new Date(a); b.setDate(b.getDate() + 1);
     const light = [];
-    for (let i = ia; i < ia + n; i++) if (isLightHour(times[i], lat, lon)) light.push(i + 1);
+    let covered = true;
+    for (let t = a.getTime(); t < b.getTime(); t += HOUR) {
+      if (!isLightHour(new Date(t), lat, lon)) continue;
+      const i = at.get(t);
+      if (i == null || i + 1 >= times.length) { covered = false; break; }
+      light.push(i + 1); // the rain of the hour [t, t + 1 h) stands at its end
+    }
+    if (!covered) { if (times.length && times[0] > a) continue; break; }
     const sums = P.map(arr => { let s = 0; for (const i of light) { if (arr[i] == null) return null; s += arr[i]; } return s; }).filter(x => x != null);
     if (sums.length < 5) break;
     out.push({ day: a, chance: sums.filter(x => x >= DAY_RAIN_MM).length / sums.length, n: sums.length });
@@ -2532,7 +2544,9 @@ function renderOverview(c, day = null, now = new Date()) {
   if (day) {
     const end = new Date(day.day); end.setDate(end.getDate() + 1);
     const start = today ? Math.max(day.day.getTime(), H.instant[0].t.getTime()) : Math.max(day.day.getTime(), span.tMin.getTime());
-    span = { tMin: new Date(start), tMax: new Date(Math.min(end.getTime(), span.tMax.getTime())) };
+    // v47: a day page runs to the end of its day, or of the model: the 48 hours of spanFor are for Per uur. With the
+    // own HARMONIE (60 hours) day 3 is a whole HARMONIE day, and its evening was cut off at now + 48 h.
+    span = { tMin: new Date(start), tMax: new Date(Math.min(end.getTime(), H.horizon.getTime() + HOUR)) };
   }
   const inSpan = t => t >= span.tMin && t < span.tMax;
   const k = card(!day ? spanTitle() : 'Per uur', []);

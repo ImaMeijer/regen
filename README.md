@@ -703,3 +703,12 @@ Fase 2, punt 4 (3 december 2026). De server haalt het ECMWF-ensemble nu rechtstr
 - **`ensDays`** slaat een dag over die vóór het begin van de reeks ligt, in plaats van daar te stoppen. De ECMWF-reeks van de server begint op dag 2 (de eerste dagen komen uit HARMONIE); bij Open-Meteo begon hij om middernacht, dus daar verandert niets.
 - **Info** (testmodus) noemt ECMWF als bron ("Bron: ECMWF", CC BY 4.0) en de brontabel "50 berekeningen, rechtstreeks van ECMWF, elke 12 uur" (de server gebruikt de runs van 00 en 12 UTC).
 - Cache v46. Zelftests: 100 (de test van de testmodus kijkt ook naar `ensDays`).
+
+## Versie 47: dag 3 uit HARMONIE heel laten zien (testmodus)
+
+Ima zag het op 3 december in de testmodus: zaterdag (dag 3) zag er raar uit. Met de eigen HARMONIE (60 uur vooruit, ICON-D2 stopte bij 48 uur) is dag 3 vaak een hele HARMONIE-dag in de weeklijst, maar:
+
+- **De dagpagina stopte om 48 uur na nu** (bijvoorbeeld zaterdag om 18:00), omdat `renderOverview` de grens van `spanFor` overnam, die voor Per uur bedoeld is. Een dagpagina loopt nu tot middernacht, of tot het eind van het model als dat eerder komt.
+- **De kans op regen voor dag 3 ontbrak**, omdat `ensDayChance` een dag pas telde als het ensemble tot middernacht reikte; het HARMONIE-ensemble stopt in de avond van dag 3. Voor de dagkans tellen alleen de lichte uren, dus een dag telt nu zodra die gedekt zijn.
+- In de gewone stand verandert er niets zichtbaars (daar is dag 3 een ECMWF-dag).
+- Cache v47. Zelftests: 101 (een nieuwe voor de dagpagina voorbij 48 uur; de dagkans-test telt nu ook de derde dag).
