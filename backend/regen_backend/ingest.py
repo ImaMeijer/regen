@@ -121,11 +121,12 @@ class Ingest:
         return None
 
     def load_from_disk(self) -> None:
-        """Newest file per source already on disk: data right after a restart, without a request to the KNMI."""
+        """Newest file per source already on disk: data right after a restart, without a request to the KNMI. When
+        the newest is not complete (refused), the one before it."""
         for src in SOURCES:
-            files = sorted(glob.glob(os.path.join(self._dir(src), '*' + src.suffix)))
-            if files:
-                self.load(src, files[-1])
+            for path in sorted(glob.glob(os.path.join(self._dir(src), '*' + src.suffix)), reverse=True):
+                if self.load(src, path):
+                    break
 
     def fetch(self, src: Source, filename: str) -> None:
         if not filename.endswith(src.suffix):
@@ -169,16 +170,19 @@ class Ingest:
                 pass
 
     def fetch_latest(self) -> None:
-        """One listing per source: the newest file. Used at start-up and by `python -m regen_backend fetch`."""
+        """One listing per source: the newest file, or when that one is not complete yet, the newest before it that
+        is. Used at start-up and by `python -m regen_backend fetch`."""
         for src in SOURCES:
             try:
-                names = self.client.latest(src.dataset, src.version, 1, src.suffix) if self.client else []
+                names = self.client.latest(src.dataset, src.version, 3, src.suffix) if self.client else []
             except Exception as e:  # noqa: BLE001
                 log.warning('%s: lijst ophalen mislukt: %s', src.kind, e)
                 self.store.fail(src.kind, f'lijst ophalen mislukt: {e}')
                 continue
             for name in names:
                 self.fetch(src, name)
+                if name not in self.incomplete:
+                    break
 
     def backfill(self, now: dt.datetime | None = None, hours: int = PAST_HOURS + 1) -> int:
         """Fetch the files of the last `hours` hours (default PAST_HOURS + 1) that the history misses: after a start, or after a gap in

@@ -263,3 +263,15 @@ def test_a_time_kept_without_stations_does_not_count_as_in(tmp):
     h.db.commit()
     again = ObsHistory(db)
     assert again.has(t(0)) and not again.has(t(10)), 'the file of 3 December 19:00 with 0 stations gets fetched again'
+
+
+def test_start_up_takes_the_newest_complete_file(tmp):
+    """After a restart with the empty file of 19:00 as the newest on disk, the one of 18:50 is the measurement of now."""
+    s = Settings(api_key='', notify_key='', mqtt_client_id='x', data_dir=str(tmp / 'data'))
+    d = tmp / 'data' / '10-minute-in-situ-meteorological-observations'
+    d.mkdir(parents=True)
+    obs_file(d, dt.datetime(2026, 12, 3, 18, 50, tzinfo=UTC), [{**SCHIPHOL, 'ta': 5.0}])
+    obs_file(d, dt.datetime(2026, 12, 3, 19, 0, tzinfo=UTC), [{**SCHIPHOL, 'ff': 3.0}])
+    ing = Ingest(s, Store(), history=History(s.data_dir))
+    ing.load_from_disk()
+    assert ing.store.get('observations').filename == 'KMDS__OPER_P___10M_OBS_L2_202612031850.nc'
