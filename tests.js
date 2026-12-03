@@ -536,26 +536,27 @@ window.RegenTests = function runTests(R) {
       eq(weekDays().map(d => d.src || 'ecmwf').join(), 'harmonie,harmonie,harmonie,ecmwf,ecmwf', 'zonder ensemble blijven de HARMONIE-dagen');
     } finally { state.forecast = saved.f; state.ens = saved.e; state.ecmwf = saved.c; }
   });
-  test('v49: ECMWF-dag: regenlijn en band alleen als de band ergens regen geeft, en van 00:00 tot 24:00', () => {
+  test('v49/v52: ECMWF-dag: regenstaven en band alleen als de band ergens regen geeft, de band van 00:00 tot 24:00', () => {
     const saved = state.ecmwf;
     try {
       const day = new Date(2026, 10, 7);
       const hours = wet => Array.from({ length: 25 }, (_, i) => { const t = new Date(day.getTime() + i * HOUR);
-        return { t, tEnd: new Date(t.getTime() + HOUR), tMed: 8, tLo: 6, tHi: 10, pMed: 0, pLo: 0, pHi: wet && i === 14 ? 0.6 : i === 14 ? 0.07 : 0.01,
+        return { t, tEnd: new Date(t.getTime() + HOUR), tMed: 8, tLo: 6, tHi: 10, pMed: wet && i === 14 ? 0.37 : 0.02, pLo: 0, pHi: wet && i === 14 ? 0.6 : i === 14 ? 0.07 : 0.01,
           chance: 0, cover: 80, kind: 'cloud', kmh: 10, dir: 200, n: 50 }; });
       const d = { day, kind: 'cloud', mn: 5, mx: 9, mnLo: 4, mxHi: 10, mxLo: 8, chance: 0.1, n: 50 };
       const firstLast = path => { const xs = [...path.getAttribute('d').matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(m => +m[1]); return [xs[0], xs[xs.length - 1]]; };
       state.ecmwf = { hours: hours(true), days: [d] };
       let host = h('div'); renderEnsDay(host, d);
       const charts = host.querySelectorAll('.chart');
-      const temp = charts[0].querySelector('path.line'), rain = charts[1].querySelector('path.line');
-      ok(rain && charts[1].querySelector('path.band'), 'natte dag: lijn en band');
-      const [t0, t1] = firstLast(temp), [r0, r1] = firstLast(rain);
-      near(r0, t0, 0.01, 'begint om 00:00 zoals de temperatuur'); near(r1, t1, 0.01, 'eindigt om 24:00');
+      const temp = charts[0].querySelector('path.line'), band = charts[1].querySelector('path.band');
+      ok(band && !charts[1].querySelector('path.line'), 'natte dag: band, en geen lijn meer');
+      eq(charts[1].querySelectorAll('path.bar').length, 1, 'één staaf: de middelste 0,37 wordt 0,4; 0,02 wordt 0 en tekent niets');
+      const xs = [...band.getAttribute('d').matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(m => +m[1]), [t0, t1] = firstLast(temp);
+      near(Math.min(...xs), t0, 0.01, 'band begint om 00:00 zoals de temperatuur'); near(Math.max(...xs), t1, 0.01, 'en eindigt om 24:00');
       state.ecmwf = { hours: hours(false), days: [d] };
       host = h('div'); renderEnsDay(host, d);
       const dry = host.querySelectorAll('.chart')[1];
-      ok(!dry.querySelector('path.line') && !dry.querySelector('path.band'), 'droge dag (de band komt nergens aan 0,1 mm, hooguit 0,07): geen blauwe lijn');
+      ok(!dry.querySelector('path.bar') && !dry.querySelector('path.band'), 'droge dag (de band komt nergens aan 0,1 mm, hooguit 0,07): geen staven, geen band');
     } finally { state.ecmwf = saved; }
   });
   test('v50: band op de dagpagina van een HARMONIE-dag; dag 3 alleen als het ensemble de hele dag dekt', () => {

@@ -2127,8 +2127,8 @@ function renderDayPage(c) {
   if (!d) { state.tab = 'overview'; resetNav(); render(); return; }
   if (d.src === 'harmonie') renderOverview(c, d); else renderEnsDay(c, d);
 }
-/* Per uur for an ECMWF day, as the KNMI plume shows it: temperature as the median with a band holding 90 % of
-   the members, rain per hour the same (the median drawn as a line, as the plume does), per hour the median icon,
+/* Per uur for an ECMWF day, as the KNMI plume shows it: temperature as the median with a band holding 80 % of
+   the members, rain per hour the same (v52: the median as bars, as on the HARMONIE days), per hour the median icon,
    and the little trees with the wind of the middle run. The sky follows the sun only, as on every chart (v39). */
 const BAND_RAIN_MM = 0.1; // v49: an hour is rain from 0,1 mm, as everywhere in the app; below that the band says "droog"
 function renderEnsDay(c, d) {
@@ -2169,15 +2169,16 @@ function renderEnsDay(c, d) {
   const edges = pts => (pts.length ? [{ ...pts[0], t: a }, ...pts, { ...pts[pts.length - 1], t: b }] : pts);
   drawChart(sub, { sky, group: 'overview', readout, compact: true, tMin: a, tMax: b, noZoom: true, unit: 'mm', unitTip: 'mm', ticks: 'days', now: new Date(),
     yOpts: { zero: true, minSpan: 1, headroom: 1.15 }, height: 78,
-    // as the plume: the middle of the members as a line, at the middle of its hour, inside the band of 90 % of them;
-    // the tooltip gives the band as a plain range ("0,0 tot 0,4 mm"), since the median alone is mostly 0
-    series: wet ? [
-      { kind: 'band', name: BAND_NAME, color: 'var(--s1)', points: edges(blocks.map(p => ({ t: mid(p), lo: p.pLo, hi: p.pHi }))) },
-      { kind: 'line', name: 'Neerslag', color: 'var(--s1)', points: edges(blocks.map(p => ({ t: mid(p), v: p.pMed, row: p }))) },
-    ] : [{ kind: 'bar', name: 'Neerslag', color: 'var(--s1)', points: blocks.map(p => ({ t: p.t, tEnd: p.tEnd, v: 0, row: p })) }],
+    // v52: bars, as on every other day (Ima: "overal gewoon bars"): the middle of the members per hour, in tenths of a
+    // mm as HARMONIE's bars, in front of the band of 8 of the 10; the tooltip gives the band as a plain range
+    // ("0,0 tot 0,4 mm"), since the middle alone is mostly 0. A dry day has no bars and no band.
+    series: [
+      ...(wet ? [{ kind: 'band', name: BAND_NAME, color: 'var(--s1)', points: edges(blocks.map(p => ({ t: mid(p), lo: p.pLo, hi: p.pHi }))) }] : []),
+      { kind: 'bar', name: 'Neerslag', color: 'var(--s1)', points: blocks.map(p => ({ t: p.t, tEnd: p.tEnd, v: wet ? Math.round(p.pMed * 10) / 10 : 0, row: p })) },
+    ],
     fmt: fmtMm, tipTime: p => `${fmtWd(p.row.t)} ${fmtHourRange(p.row.t)}`,
     tipValue: (s, p) => p.row ? `${fmtMm(p.row.pLo)} tot ${fmtMm(p.row.pHi)} mm` : null,
-    aria: 'Neerslag per uur, middelste lijn met band',
+    aria: 'Neerslag per uur, middelste berekening als staven met band',
   });
   k.tableHost.appendChild(dataTable(blocks, [
     { label: 'Uur', get: p => fmtDayTime(p.t) }, { label: '°C', num: true, get: p => fmtNum(p.tMed, 0) },

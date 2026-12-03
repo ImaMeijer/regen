@@ -752,3 +752,11 @@ Op verzoek van Ima (3 december), om de regenband op droge dagen te kunnen zien e
 - **`?testregen=1`** zet verzonnen buien in de modellen van de komende dagen: morgen 13–18 uur (tot 2,4 mm per uur), dag 3 6–11 uur en 19–23 uur, dag 5 9–15 uur en dag 7 12–20 uur (`TEST_SHOWERS`). De buien gaan in de JSON vóór die wordt verwerkt (`testRain`), dus staven, banden, kansen en icoontjes lopen door dezelfde code als echte regen. In een ensemble krijgt elk lid een eigen hoeveelheid en een uur eerder of later, en elk vierde lid blijft droog, zodat er een band is. Radar en metingen blijven echt; de verleden uren ook.
 - Alleen met de vlag in het adres, niet onthouden. Onder de plaatsnaam staat dan "testregen". Werkt in beide standen, bijvoorbeeld `?modellen=server&testregen=1`.
 - Cache v51. Zelftests: 105.
+
+## Versie 52: overal staven voor de regen
+
+Wens van Ima (3 december): "overal gewoon bars".
+
+- **Op de dagpagina van een ECMWF-dag** is de regen nu staven in plaats van een lijn: per uur de middelste van de 50 berekeningen, afgerond op tienden van een mm zoals de HARMONIE-staven, voor de band van 8 van de 10 (alleen als die band ergens 0,1 mm haalt, versie 49). De tooltip noemt de band ("0,0 tot 0,4 mm"), omdat de middelste vaak 0 is. Een droge dag heeft geen staven en geen band.
+- Daarmee is de regen op elke pagina staven: de radar, Per uur, de HARMONIE-dagen en de ECMWF-dagen.
+- Cache v52. Zelftests: 105.
