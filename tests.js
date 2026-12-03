@@ -11,8 +11,8 @@ window.RegenTests = function runTests(R) {
     geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
-    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placeFromWorld,
-    placeUrlNl, placeUrlWorld, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placesFromPdok,
+    placeUrlNl, geoUrl, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
     rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
@@ -998,14 +998,22 @@ window.RegenTests = function runTests(R) {
       try { scrollJump(200); ok(!ptrStart(100, 200), 'niet als de pagina naar beneden gescrold is'); } finally { spacer.remove(); toTop(); }
     } finally { nav.stack = savedNav; ptr.reload = savedReload; ptr.busy = false; ptr.on = false; ptr.engaged = false; ptrHide(); }
   });
-  test('v33/v36: volg mijn locatie: plaatsnaam uit PDOK of BigDataCloud; opnieuw laden vanaf 300 m; pijltje achter de naam', () => {
+  test('v44: zoeken via PDOK: alleen Nederlandse woonplaatsen, met de gemeente als die anders heet (F27)', () => {
+    ok(geoUrl('den bosch').startsWith('https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=den%20bosch&fq=type:woonplaats'), geoUrl('den bosch'));
+    const doc = (w, g, p, ll) => ({ type: 'woonplaats', woonplaatsnaam: w, gemeentenaam: g, provincienaam: p, centroide_ll: ll });
+    const r = placesFromPdok({ response: { docs: [doc('Bergen L', 'Bergen (L)', 'Limburg', 'POINT(6.06477211 51.605255)'),
+      doc('Bergen (NH)', 'Bergen (NH)', 'Noord-Holland', 'POINT(4.69334523 52.66421061)'), doc('Siebengewald', 'Bergen (L)', 'Limburg', 'POINT(6.07637166 51.65134186)'),
+      doc('Zonder plek', 'X', 'Y', ''), { type: 'woonplaats', centroide_ll: 'POINT(5 52)' }] } });
+    eq(r.length, 3, 'zonder naam of plek valt weg'); eq(r[0].name, 'Bergen L'); near(r[0].lat, 51.605255, 1e-9); near(r[0].lon, 6.06477211, 1e-9);
+    eq(r[0].gemeente, 'Bergen (L)'); eq(r[1].gemeente, null, 'zelfde naam als de gemeente: niet herhalen'); eq(r[2].admin, 'Limburg');
+    eq(placesFromPdok(null).length, 0); eq(placesFromPdok({ response: {} }).length, 0);
+  });
+  test('v33/v36: volg mijn locatie: plaatsnaam uit PDOK; opnieuw laden vanaf 300 m; pijltje achter de naam', () => {
     const pd = (naam, prov, afstand) => ({ response: { numFound: 1, docs: [{ woonplaatsnaam: naam, provincienaam: prov, afstand }] } });
     eq(placeFromPdok(pd('Wijk bij Duurstede', 'Utrecht', 0)).name, 'Wijk bij Duurstede'); eq(placeFromPdok(pd('Utrecht', 'Utrecht', 0)).admin, 'Utrecht');
     eq(placeFromPdok(pd('Putte', 'Noord-Brabant', 15066)), null, 'over de grens: niet de dichtstbijzijnde Nederlandse plaats op 15 km');
     eq(placeFromPdok({ response: { docs: [] } }), null); eq(placeFromPdok(null), null);
-    eq(placeFromWorld({ city: 'Antwerpen', locality: 'Historisch Centrum', principalSubdivision: 'Vlaams Gewest' }).name, 'Antwerpen', 'de stad, niet de wijk');
-    eq(placeFromWorld({ city: '', locality: 'Anjum', principalSubdivision: 'Friesland' }).name, 'Anjum', 'zonder stad: het dorp'); eq(placeFromWorld({}), null);
-    ok(placeUrlNl(52.123456, 5.987654).includes('lat=52.123&lon=5.988'), 'positie afgerond op 3 decimalen'); ok(placeUrlWorld(52.123456, 5.987654).includes('latitude=52.123&longitude=5.988'));
+    ok(placeUrlNl(52.123456, 5.987654).includes('lat=52.123&lon=5.988'), 'positie afgerond op 3 decimalen');
     eq(hereStep({ lat: 52, lon: 5 }, 52, 5), 'move', 'een gekozen plaats: eerste keer volgen laadt je eigen plek');
     const at = { lat: 52, lon: 5, here: true, named: true };
     eq(hereStep(at, 52.002, 5), 'keep', '220 m verder: niets'); eq(hereStep(at, 52.005, 5), 'move', '550 m verder: opnieuw laden (v36; was 2 km)'); eq(hereStep(at, 52.03, 5), 'move', '3,3 km verder');

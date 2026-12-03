@@ -674,3 +674,11 @@ Fase 2, stap 1 van het backend-stappenplan (3 december 2026). De server bewaart 
 - **Info:** de vraag "Is wat voorbij is gemeten?" en de regel "Vandaag tot nu" in de brontabel; de uitleg van de dagpagina zegt dat de uren vóór nu gemeten zijn. Met `?api=uit` blijft alles zoals het was (geen `past`, dus het model).
 - Getest tegen een lokale server met echte KNMI-data (3 december, motregen in Amsterdam): de staven van 9 tot 13 uur komen uit de radar (0,54, 0,32, 0,28 en 0,0 mm), de lijn uit Schiphol (7,7 tot 7,9°). Let op: de radar geeft motregen onder 0,12 mm/u als droog, terwijl het station "lichte regen" meldt.
 - Cache v43. Zelftests: 98 (twee nieuwe: `parsePast` en `applyMeasured`; Info telt zestien vragen en acht bronnen met de eigen server).
+
+## Versie 44: zoeken via PDOK (fase 2, stap 5)
+
+Fase 2, punt 5 van het backend-stappenplan (3 december 2026).
+
+- **Zoeken** gaat via de PDOK Locatieserver (Kadaster, gratis en zonder sleutel), net als de plaatsnaam bij je positie al deed, in plaats van via Open-Meteo. Alleen woonplaatsen in Nederland: "Bergen" geeft nu Bergen L, Bergen (NH), Bergen aan Zee en Bergen op Zoom bovenaan (audit F27). Woonplaatsen die meekomen omdat hun gemeente zo heet, krijgen de gemeente erbij ("Schoorl · gemeente Bergen (NH) · Noord-Holland"). België valt weg.
+- **BigDataCloud is weg:** buiten Nederland krijgt je positie geen plaatsnaam meer ("Mijn locatie"). De privacytekst zegt dat ook wat je intypt naar PDOK gaat.
+- Cache v44. Zelftests: 99 (een nieuwe voor `placesFromPdok`; de test van BigDataCloud is weg).

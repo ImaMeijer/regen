@@ -1268,7 +1268,21 @@ function nextRain(nowcast, H, ens, now = new Date()) {
   }
   return { kind: 'dry', until: new Date(end), maxMm, maxT };
 }
-const geoUrl = q => `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=nl&format=json`;
+/* v44 (fase 2, punt 5): zoeken via de PDOK Locatieserver (Kadaster; gratis, zonder sleutel), net als de plaatsnaam bij
+   je positie. Alleen woonplaatsen in Nederland, dus "Bergen" geeft Bergen (L), Bergen (NH), Bergen aan Zee en Bergen op
+   Zoom (audit F27). Ook woonplaatsen in een gemeente met die naam komen mee; die krijgen de gemeente erbij. */
+const geoUrl = q => `https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=${encodeURIComponent(q)}&fq=type:woonplaats&rows=10&fl=woonplaatsnaam,gemeentenaam,provincienaam,centroide_ll`;
+function placesFromPdok(json) {
+  const docs = json && json.response && Array.isArray(json.response.docs) ? json.response.docs : [];
+  const out = [];
+  for (const d of docs) {
+    const m = /^POINT\(([-\d.]+) ([-\d.]+)\)$/.exec(d.centroide_ll || '');
+    if (!d.woonplaatsnaam || !m) continue;
+    const gem = d.gemeentenaam && d.gemeentenaam !== d.woonplaatsnaam ? d.gemeentenaam : null;
+    out.push({ name: d.woonplaatsnaam, admin: d.provincienaam || '', lat: +m[2], lon: +m[1], gemeente: gem });
+  }
+  return out;
+}
 
 async function fetchOk(url, asText) {
   const r = await fetch(url, { cache: 'no-store' });
@@ -2834,7 +2848,7 @@ function renderInfo(c) {
   sec('Beaufort volgens KNMI', [
     '<table class="bft">' + BEAUFORT.map((b, i) => `<tr><td class="num">${i}</td><td>${b[0]}</td><td>${b[1]}</td></tr>`).join('') + '</table>',
   ]);
-  c.appendChild(h('p', 'info-foot', 'Deze app is een privéprototype. Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; er worden geen gegevens verzameld. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden, en buiten Nederland naar BigDataCloud. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet) en bij Open-Meteo (ongeveer 10 meter). Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.'));
+  c.appendChild(h('p', 'info-foot', 'Deze app is een privéprototype. Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; er worden geen gegevens verzameld. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden. Zoek je een plaats, dan gaat wat je intypt ook naar PDOK. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet) en bij Open-Meteo (ongeveer 10 meter). Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.'));
 }
 
 /* ---------------- Wind ---------------- */
@@ -3566,14 +3580,13 @@ $('searchForm').addEventListener('submit', async ev => {
   const q = $('q').value.trim(); if (!q) return;
   const list = $('results'); list.textContent = '';
   try {
-    const json = await fetchOk(geoUrl(q));
-    const hits = (json.results || []).filter(x => ['NL', 'BE'].includes(x.country_code));
-    if (!hits.length) { const li = h('li'); li.appendChild(h('button', null, 'Geen plaats gevonden in Nederland of België')); list.appendChild(li); }
+    const hits = placesFromPdok(await fetchOk(geoUrl(q)));
+    if (!hits.length) { const li = h('li'); li.appendChild(h('button', null, 'Geen plaats gevonden in Nederland')); list.appendChild(li); }
     for (const x of hits) {
       const li = h('li'); const btn = h('button'); btn.type = 'button';
       btn.appendChild(document.createTextNode(x.name));
-      btn.appendChild(h('span', 'sub', [x.admin1, x.country_code === 'BE' ? 'België' : 'Nederland'].filter(Boolean).join(' · ')));
-      btn.addEventListener('click', () => setLocation({ name: x.name, admin: x.admin1 || '', lat: x.latitude, lon: x.longitude }));
+      btn.appendChild(h('span', 'sub', [x.gemeente ? `gemeente ${x.gemeente}` : null, x.admin].filter(Boolean).join(' · ')));
+      btn.addEventListener('click', () => setLocation({ name: x.name, admin: x.admin, lat: x.lat, lon: x.lon }));
       li.appendChild(btn); list.appendChild(li);
     }
   } catch (e) { const li = h('li'); li.appendChild(h('button', null, `Zoeken mislukt: ${e.message}`)); list.appendChild(li); }
@@ -3581,9 +3594,9 @@ $('searchForm').addEventListener('submit', async ev => {
 /* ---- Volg mijn locatie (v33). With this on, the place is where you are: asked when the app opens and every
    time you come back to it (a website cannot follow you in the background), and the weather is loaded again
    once you are HERE_MOVE_KM further. A place picked from the list switches it off.
-   Coordinates always become the name of the nearest place: inside the Netherlands the woonplaats you are in,
-   from PDOK (Kadaster); elsewhere the town from BigDataCloud. Both get the position rounded to 3 decimals
-   (about 100 m). Without a name: "Mijn locatie", and the name is asked again next time. ---- */
+   Coordinates always become the name of the woonplaats you are in, from PDOK (Kadaster), which gets the position
+   rounded to 3 decimals (about 100 m). Outside the Netherlands there is no name (v44: BigDataCloud is gone, phase 2):
+   "Mijn locatie", and the name is asked again next time. ---- */
 /* v36: the weather is for where you stand, not for a spot up to 2 km back. It is loaded again once you are
    HERE_MOVE_KM (300 m) further: the radar's cells are about 1 km and HARMONIE's 2 km, so finer than this changes
    nothing, and a smaller step would reload on the jitter of a phone's position indoors. A fix that is less
@@ -3592,18 +3605,12 @@ $('searchForm').addEventListener('submit', async ev => {
    (enableHighAccuracy); when that fails, once more the quick, coarse way. */
 const HERE_MOVE_KM = 0.3, HERE_COARSE_KM = 2, HERE_EVERY = 2 * 60e3;
 const placeUrlNl = (lat, lon) => `https://api.pdok.nl/bzk/locatieserver/search/v3_1/reverse?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&type=woonplaats&rows=1&distance=1000&fl=woonplaatsnaam,provincienaam,afstand`;
-const placeUrlWorld = (lat, lon) => `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&localityLanguage=nl`;
 function placeFromPdok(json) { // only the woonplaats you are in (afstand 0): across the border PDOK names the nearest Dutch one, km away
   const d = json && json.response && json.response.docs && json.response.docs[0];
   return d && d.woonplaatsnaam && d.afstand <= 250 ? { name: d.woonplaatsnaam, admin: d.provincienaam || '' } : null;
 }
-function placeFromWorld(json) {
-  const name = json && (json.city || json.locality);
-  return name ? { name, admin: json.principalSubdivision || '' } : null;
-}
 async function placeName(lat, lon) {
-  try { const p = placeFromPdok(await fetchOk(placeUrlNl(lat, lon))); if (p) return p; } catch (e) {}
-  try { return placeFromWorld(await fetchOk(placeUrlWorld(lat, lon))); } catch (e) { return null; }
+  try { return placeFromPdok(await fetchOk(placeUrlNl(lat, lon))); } catch (e) { return null; }
 }
 /* what to do with a new position: 'move' = load the weather for it, 'name' = same spot, still without a name, 'keep' = nothing */
 function hereStep(cur, lat, lon, accuracyM = 0) {
@@ -3728,8 +3735,8 @@ function runTests() {
     geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowcastUrl, nowKind, OBS_MAX_KM, obsSky, pageTitle,
-    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placeFromWorld,
-    placeUrlNl, placeUrlWorld, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
+    parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, parseRaintext, placeFromPdok, placesFromPdok,
+    placeUrlNl, geoUrl, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
     rainRow, raintextToMmh, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
