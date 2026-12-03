@@ -4,7 +4,7 @@
 window.RegenTests = function runTests(R) {
   'use strict';
   const {
-    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
@@ -1006,6 +1006,11 @@ window.RegenTests = function runTests(R) {
     eq(serverUrl('forecast', 52.3701, 4.9), 'https://api.regenapp.nl/v1/forecast?lat=52.370&lon=4.900');
     ok(forecastUrl(52.37, 4.9).startsWith('https://api.open-meteo.com/'), 'gewone stand: Open-Meteo');
     ok(ensembleUrl(52.37, 4.9).startsWith('https://ensemble-api.open-meteo.com/'));
+    // v46: the ECMWF series of the server starts at day 2: the days before it are skipped, not the whole week
+    const start = new Date(2026, 9, 31, 0), ts = [];
+    for (let i = 24; i < 24 * 5; i++) ts.push(new Date(start.getTime() + i * HOUR));
+    const days = ensDays(ts, new Date(2026, 9, 31, 20), 8);
+    eq(days.length, 3, 'zo, ma en di: de dagen die de reeks heel dekt, za ervoor overgeslagen'); eq(days[0].a.getDate(), 1); eq(days[0].ia, 0);
     // the server answers in the shape of Open-Meteo, with UTC times: parseForecast reads it as it is
     const time = [], t2 = [], pr = [], base = Date.UTC(2026, 9, 31, 0);
     for (let i = 0; i < 70; i++) { time.push(new Date(base + i * HOUR).toISOString().slice(0, 16) + 'Z'); t2.push(10 + (i % 24) / 10); pr.push(i === 21 ? 1.2 : 0); }

@@ -694,3 +694,12 @@ Fase 2, punten 2 en 3 van het backend-stappenplan (3 december 2026). De server v
 - Dag 3 tot en met 7 komen in deze versie nog van Open-Meteo (ECMWF-ensemble).
 - Een zelftest van de tegel van nu hing af van de echte radar als de pagina die al had geladen; die zet de radar nu zelf op leeg.
 - Cache v45. Zelftests: 100.
+
+## Versie 46: ook dag 3 tot en met 7 van de eigen server, in de testmodus (fase 2, stap 4)
+
+Fase 2, punt 4 (3 december 2026). De server haalt het ECMWF-ensemble nu rechtstreeks bij ECMWF (open data, CC BY 4.0; zie "Modellen" in `backend/README.md`).
+
+- **Met `?modellen=server`** komt het ECMWF-ensemble van `api.regenapp.nl/v1/ecmwf`: 50 leden, per uur van dag 2 tot en met dag 7, in de vorm van Open-Meteo. Daarmee vraagt de app in de testmodus **niets meer bij Open-Meteo op**: de verwachting en de kans komen van het KNMI via de eigen server, de dagen daarna van ECMWF via de eigen server, en zoeken gaat via PDOK (versie 44). In de gewone stand verandert er niets.
+- **`ensDays`** slaat een dag over die vóór het begin van de reeks ligt, in plaats van daar te stoppen. De ECMWF-reeks van de server begint op dag 2 (de eerste dagen komen uit HARMONIE); bij Open-Meteo begon hij om middernacht, dus daar verandert niets.
+- **Info** (testmodus) noemt ECMWF als bron ("Bron: ECMWF", CC BY 4.0) en de brontabel "50 berekeningen, rechtstreeks van ECMWF, elke 12 uur" (de server gebruikt de runs van 00 en 12 UTC).
+- Cache v46. Zelftests: 100 (de test van de testmodus kijkt ook naar `ensDays`).

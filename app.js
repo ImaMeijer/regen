@@ -1100,8 +1100,10 @@ const ensembleUrl = (lat, lon) => (SERVER_MODELS ? serverUrl('ensemble', lat, lo
    voorbij wat HARMONIE en ICON-D2 dekken. */
 const ECMWF = { id: 'ecmwf_ifs025', long: 'ECMWF-ensemble', members: 51, res: '25 km' };
 const ECMWF_VARS = ['temperature_2m', 'precipitation', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'shortwave_radiation', 'wind_speed_10m', 'wind_direction_10m'];
-const ecmwfUrl = (lat, lon) => `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-  `&hourly=${ECMWF_VARS.join(',')}&models=${ECMWF.id}&forecast_days=8&timezone=Europe%2FAmsterdam`;
+// v46 (fase 2, test): met ?modellen=server het ECMWF-ensemble rechtstreeks van ECMWF via de eigen server (50 leden, vanaf dag 2)
+const ecmwfUrl = (lat, lon) => (SERVER_MODELS ? serverUrl('ecmwf', lat, lon)
+  : `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
+    `&hourly=${ECMWF_VARS.join(',')}&models=${ECMWF.id}&forecast_days=8&timezone=Europe%2FAmsterdam`);
 
 /* Ensemble JSON → { hours, horizon, prob: [{t, tEnd, v, n}], bands: { var: [{t, lo, med, hi, n}] } }.
    prob = share of members with ≥ 0,1 mm in the hour (t, tEnd]; bands = 10/50/90-percentiel per uur. */
@@ -1149,13 +1151,15 @@ const DAY_RAIN_MM = 0.5; // een dag telt als nat bij minstens 0,5 mm in de licht
 const isLightHour = (t, lat, lon) => sunAltitude(new Date(t.getTime() + HOUR / 2), lat, lon) >= SUN_RISESET;
 const memberSuffixes = (hh, v) => Object.keys(hh).filter(k => k === v || k.startsWith(v + '_member')).map(k => k.slice(v.length)).sort();
 /* Whole local days from midnight of `now` that the hourly axis covers, with the interval value of the last hour
-   (at index ia + n) included: [{ a, ia, n }]. */
+   (at index ia + n) included: [{ a, ia, n }]. v46: a day before the axis starts is skipped, not the end (the ECMWF
+   ensemble of the own server starts at day 2). */
 function ensDays(times, now, maxDays) {
   const out = [], d0 = new Date(now); d0.setHours(0, 0, 0, 0);
   for (let k = 0; k < maxDays; k++) {
     const a = new Date(d0); a.setDate(a.getDate() + k);
     const b = new Date(a); b.setDate(b.getDate() + 1);
     const ia = times.findIndex(t => t.getTime() === a.getTime()), n = Math.round((b - a) / HOUR);
+    if (ia < 0 && times.length && times[0] > a) continue;
     if (ia < 0 || ia + n >= times.length) break;
     out.push({ a, ia, n });
   }
@@ -2770,7 +2774,7 @@ function renderInfo(c) {
     for (const p of paras) { const el = h('p'); el.innerHTML = p; s.appendChild(el); }
     c.appendChild(s);
   };
-  if (SERVER_MODELS) sec('Testmodus: eigen modellen', ['De verwachting per uur, de temperatuur en de kans op regen komen nu van de eigen server: HARMONIE en het HARMONIE-ensemble (30 berekeningen) van het KNMI, door de server zelf verwerkt. ICON-D2 doet niet meer mee. Dag 3 tot en met 7 komen nog van Open-Meteo. De uitleg hieronder beschrijft nog de gewone stand. Terug naar de gewone stand: open de app met <code>?modellen=openmeteo</code>.']);
+  if (SERVER_MODELS) sec('Testmodus: eigen modellen', ['De verwachting per uur, de temperatuur en de kans op regen komen nu van de eigen server: HARMONIE en het HARMONIE-ensemble (30 berekeningen) van het KNMI, door de server zelf verwerkt. ICON-D2 doet niet meer mee. De dagen daarna komen uit het ECMWF-ensemble (50 berekeningen), dat de server rechtstreeks bij ECMWF ophaalt (open data, CC BY 4.0; bron: ECMWF). Open-Meteo wordt in deze stand niet meer gebruikt. De uitleg hieronder beschrijft nog de gewone stand. Terug naar de gewone stand: open de app met <code>?modellen=openmeteo</code>.']);
   // the technical reason of a failed fetch lives here, not in the screens
   const errs = Object.entries(state.errors || {});
   if (errs.length) {
@@ -2851,7 +2855,7 @@ function renderInfo(c) {
     ['Verwachting per uur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'],
     SERVER_MODELS ? ['Temperatuur', 'KNMI HARMONIE-AROME, 2 km', 'elk uur'] : ['Temperatuur', 'DWD ICON-D2, 2,2 km', 'elke 3 uur'],
     SERVER_MODELS ? ['Kans en band', 'KNMI HARMONIE-ensemble, 30 berekeningen', 'elk uur'] : ['Kans en band', 'DWD ICON-D2-EPS, 20 berekeningen', 'elke 3 uur'],
-    ['Dag 3 tot 7', 'ECMWF-ensemble, 51 berekeningen, 25 km', 'elke 6 uur'],
+    SERVER_MODELS ? ['Dag 3 tot 7', 'ECMWF-ensemble, 50 berekeningen, 25 km, rechtstreeks van ECMWF', 'elke 12 uur'] : ['Dag 3 tot 7', 'ECMWF-ensemble, 51 berekeningen, 25 km', 'elke 6 uur'],
   ];
   const t = h('table', 'src');
   const head = t.createTHead().insertRow();
@@ -3751,7 +3755,7 @@ window.Regen = api;
    They get the internals they test from here; returns a promise of the results. */
 function runTests() {
   const internals = {
-    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, applyMeasured, modelsFrom, SERVER_MODELS, serverUrl, forecastUrl, ensembleUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, ensLegend, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
