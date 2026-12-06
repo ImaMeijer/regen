@@ -254,6 +254,7 @@ h1 { font-size: var(--t-large); font-weight: 700; letter-spacing: -0.02em; margi
 .chart .sun .fog line { stroke: var(--label-2); stroke-width: 1.5; stroke-linecap: round; }
 .chart .sun.fog .sun-core { opacity: 0.55; }
 .chart .sun .drops line { stroke: var(--s1); stroke-width: 1.3; stroke-linecap: round; }
+.chart .sun .flakes line { stroke: var(--s1); stroke-width: 1.1; stroke-linecap: round; }
 .chart .sun .horizon { stroke: var(--label-3); stroke-width: 1; opacity: 0.55; }
 .chart .sun.sunrise .sun-core { animation: sun-rise 1.8s cubic-bezier(.2,.7,.2,1) both; }
 .chart .sun.sunset .sun-core { animation: sun-set 1.8s cubic-bezier(.4,0,.6,1) both; }
@@ -512,8 +513,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .chart .wicon .cloud path, .wicon-big .wicon .cloud path { fill: var(--card); stroke: var(--label-3); stroke-width: 1; stroke-linejoin: round; }
 .chart .wicon .veil line, .wicon-big .wicon .veil line { stroke: var(--label-2); stroke-width: 1.2; stroke-linecap: round; }
 .chart .wicon .fog line, .wicon-big .wicon .fog line { stroke: var(--label-2); stroke-width: 1.6; stroke-linecap: round; }
-.chart .wicon.cloud .cloud path, .chart .wicon.rain .cloud path, .wicon-big .wicon.cloud .cloud path, .wicon-big .wicon.rain .cloud path { fill: var(--cloud-lo); }
+.chart .wicon.cloud .cloud path, .chart .wicon.rain .cloud path, .chart .wicon.snow .cloud path, .wicon-big .wicon.cloud .cloud path, .wicon-big .wicon.rain .cloud path, .wicon-big .wicon.snow .cloud path { fill: var(--cloud-lo); }
 .chart .wicon .drops line, .wicon-big .wicon .drops line { stroke: var(--s1); stroke-width: 1.2; stroke-linecap: round; }
+.chart .wicon .flakes line, .wicon-big .wicon .flakes line { stroke: var(--s1); stroke-width: 1.05; stroke-linecap: round; }
 .hero .wicon-big { width: 44px; height: 44px; overflow: visible; }
 
 /* ---------- the tree (seen from slightly above) ---------- */
@@ -596,6 +598,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   background: var(--tint); color: #fff; font-size: var(--t-body); font-weight: 600;
 }
 .error-state button:disabled { opacity: 0.6; }
+.error-state button + button { display: block; margin: 10px auto 0; }
+.error-state button.secondary, .screen.sky .error-state button.secondary { background: transparent; color: inherit; box-shadow: inset 0 0 0 1.5px currentColor; }
 .card.info p.err { color: var(--label-2); font-size: var(--t-foot); font-variant-numeric: tabular-nums; }
 
 /* ---------- v21: the place as title, the weather of now on top (UX-audit B1, B2, direction A) ---------- */
@@ -689,7 +693,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .screen.sky .chart rect.sky { opacity: 0.5; }
 .screen.sky .chart .wicon .cloud path { fill: #eef2f7; stroke: rgba(20, 30, 50, 0.25); }
-.screen.sky .chart .wicon.cloud .cloud path, .screen.sky .chart .wicon.rain .cloud path { fill: var(--cloud-lo); }
+.screen.sky .chart .wicon.cloud .cloud path, .screen.sky .chart .wicon.rain .cloud path, .screen.sky .chart .wicon.snow .cloud path { fill: var(--cloud-lo); }
 .screen.sky .chart .wicon .moon { fill: #f4f0dc; }
 .screen.sky .error-state button { color: #10182c; }
 .screen.sky .week-bar { background: rgba(0, 10, 30, 0.3); }
@@ -699,7 +703,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .screen.sky .wicon-big .wicon .cloud path { fill: #eef2f7; stroke: rgba(20, 30, 50, 0.25); }
-.screen.sky .wicon-big .wicon.cloud .cloud path, .screen.sky .wicon-big .wicon.rain .cloud path { fill: var(--cloud-lo); }
+.screen.sky .wicon-big .wicon.cloud .cloud path, .screen.sky .wicon-big .wicon.rain .cloud path, .screen.sky .wicon-big .wicon.snow .cloud path { fill: var(--cloud-lo); }
 .screen.sky .wicon-big .wicon .moon { fill: #f4f0dc; }
 /* C1: the weather in one or two sentences, where the feels-like line was */
 .now-say { margin: var(--sp-1) 0 0; font-size: var(--t-sub); line-height: 1.3; color: var(--label); }

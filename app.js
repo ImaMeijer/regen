@@ -25,7 +25,12 @@ const CLOUD_VARS = new Set(['cloud_cover', 'cloud_cover_low', 'cloud_cover_mid',
 const $ = id => document.getElementById(id);
 const nl = 'nl-NL';
 // a missing value shows as "–": a model can end at different hours per variable
-const fmtNum = (v, d = 1) => (v == null || !Number.isFinite(v) ? '–' : v.toLocaleString(nl, { minimumFractionDigits: d, maximumFractionDigits: d }));
+// v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
+const fmtNum = (v, d = 1) => {
+  if (v == null || !Number.isFinite(v)) return '–';
+  const s = v.toLocaleString(nl, { minimumFractionDigits: d, maximumFractionDigits: d });
+  return /^[-−]0(?:[.,]0+)?$/.test(s) ? s.slice(1) : s;
+};
 const fmtMm = v => (v > 0 && v < 0.05 ? '< 0,1' : fmtNum(v, v >= 10 ? 0 : 1)); // a little rain is never "0,0"
 const fmtTime = d => d.toLocaleTimeString(nl, { hour: '2-digit', minute: '2-digit' });
 const fmtDay = d => d.toLocaleDateString(nl, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -185,8 +190,23 @@ const VEIL_HIGH = 40, VEIL_SUN = 0.60; // high cloud (%) from which it is a veil
    80 to 220 m where Schiphol measured 250 to 600 m, so "dichte mist" (under DENSE_FOG, as the KNMI warns) is only
    said from a measurement. */
 const FOG_VIS = 1000, DENSE_FOG = 200;
-function forecastKind({ cloud, low, mid, high, sun, rain, vis }) {
-  if (rain != null && rain >= 0.1) return 'rain';
+/* v59 (QA-14): snow is its own weather. Until v58 every precipitation from 0,1 mm was "regen", also when the model
+   (and the living sky behind the page) said snow.
+   - HARMONIE gives the snow of the hour (snowfall, cm; the server converts 0,7 cm per mm water, SNOW_CM_PER_MM), so its
+     share of the hour's precipitation is known; half or more makes the hour snow.
+   - Where that share is missing (ECMWF days: the open data the server takes has no snow; an hour whose rain comes from
+     the radar while the model is dry) the 2 m temperature decides: at or below SNOW_T it counts as snow. A rule of
+     thumb, so the icon is "snow likely", not a measurement; sleet is not told apart.
+   - Now: the station's wording ("sneeuw") first, then the model's hour, then the measured temperature. */
+const SNOW_CM_PER_MM = 0.7, SNOW_T = 1;
+function snowShare(iv, temp) {
+  const mm = iv ? (iv.model != null ? iv.model : iv.precipitation) : null;
+  if (iv && iv.snowfall != null && mm != null && mm >= 0.05) return clamp(iv.snowfall / SNOW_CM_PER_MM / mm, 0, 1);
+  return temp == null ? null : temp <= SNOW_T ? 1 : 0;
+}
+const isPrecip = k => k === 'rain' || k === 'snow';
+function forecastKind({ cloud, low, mid, high, sun, rain, vis, snow }) {
+  if (rain != null && rain >= 0.1) return snow != null && snow >= 0.5 ? 'snow' : 'rain';
   if (vis != null && vis < FOG_VIS) return 'fog';
   if (cloud == null) return sun == null ? 'clear' : sunWeatherKind({ cloud: Math.round(clamp((0.9 - sun) / 0.6, 0, 1) * 100) });
   if (cloud < 30) return 'clear';
@@ -332,10 +352,10 @@ function parseForecast(json, now = new Date()) {
    2. Chart engine (SVG)
    ====================================================================== */
 /* ---- sun glyphs: the weather of the hour decides the picture ---- */
-const SUN_WORDS = { clear: 'helder', partly: 'half bewolkt', thin: 'dunne bewolking', cloud: 'bewolkt', fog: 'mist', rain: 'regen' };
+const SUN_WORDS = { clear: 'helder', partly: 'half bewolkt', thin: 'dunne bewolking', cloud: 'bewolkt', fog: 'mist', rain: 'regen', snow: 'sneeuw' };
 function sunWeatherKind(w) {
   if (!w) return 'clear';
-  if (w.rain != null && w.rain >= 0.1) return 'rain';
+  if (w.rain != null && w.rain >= 0.1) return w.snow ? 'snow' : 'rain';
   if (w.cloud != null && w.cloud >= 70) return 'cloud';
   if (w.cloud != null && w.cloud >= 30) return 'partly';
   return 'clear';
@@ -378,7 +398,7 @@ function sunGlyph(px, py, event, kind, title) {
       const drops = svgEl('g', { class: 'drops' });
       for (const dx of [-3.2, -0.4, 2.4]) drops.appendChild(svgEl('line', { x1: dx + 0.6, y1: 5.2, x2: dx - 0.2, y2: 7.4 }));
       g.appendChild(drops);
-    }
+    } else if (kind === 'snow') g.appendChild(snowFlakes([[-2.9, 6.5], [0.2, 8.1], [3.3, 6.5]], 1.3));
   }
   g.appendChild(svgEl('line', { class: 'horizon', x1: -8, x2: 8, y1: 5.5, y2: 5.5 }));
   g.appendChild(svgEl('title', {}, title));
@@ -427,13 +447,22 @@ function weatherIcon(px, py, kind, night, scale = 1) {
       const drops = svgEl('g', { class: 'drops' });
       for (const dx of [-2.8, 0, 2.8]) drops.appendChild(svgEl('line', { x1: dx + 0.6, y1: 4.6, x2: dx - 0.2, y2: 7 }));
       g.appendChild(drops);
-    }
+    } else if (kind === 'snow') g.appendChild(snowFlakes([[-2.9, 5.9], [0, 7.6], [2.9, 5.9]], 1.4));
   }
-  const words = { clear: night ? 'helder' : 'zonnig', partly: 'half bewolkt', thin: 'dunne bewolking', cloud: 'bewolkt', fog: 'mist', rain: 'regen' };
+  const words = { clear: night ? 'helder' : 'zonnig', partly: 'half bewolkt', thin: 'dunne bewolking', cloud: 'bewolkt', fog: 'mist', rain: 'regen', snow: 'sneeuw' };
   g.appendChild(svgEl('title', {}, words[kind]));
   return g;
 }
-const ICON_WORDS = { clear: 'zonnig', partly: 'half bewolkt', thin: 'dunne bewolking', cloud: 'bewolkt', fog: 'mist', rain: 'regen' };
+/* v59: three small six-pointed flakes under the cloud, where the rain icon has its drops */
+function snowFlakes(at, r) {
+  const g = svgEl('g', { class: 'flakes' });
+  for (const [x, y] of at) for (const a of [0, 60, 120]) {
+    const dx = Math.cos(rad(a)) * r, dy = Math.sin(rad(a)) * r;
+    g.appendChild(svgEl('line', { x1: (x - dx).toFixed(2), y1: (y - dy).toFixed(2), x2: (x + dx).toFixed(2), y2: (y + dy).toFixed(2) }));
+  }
+  return g;
+}
+const ICON_WORDS = { clear: 'zonnig', partly: 'half bewolkt', thin: 'dunne bewolking', cloud: 'bewolkt', fog: 'mist', rain: 'regen', snow: 'sneeuw' };
 /* The word for the weather of now: "helder" for a clear night, "dichte mist" under DENSE_FOG when the station
    measured it (vis), else the icon's word. */
 const kindWord = (kind, night, vis) => (kind === 'clear' && night ? 'helder'
@@ -1419,7 +1448,10 @@ function ensDayChance(json, now, lat, lon) {
   return out;
 }
 /* Icon of hour i of an ECMWF member by the forecast rule: its smoothed cloud cover and layers, sunshine and rain. */
-const memberKind = (m, i, rain, sun) => forecastKind({ cloud: smoothAt(m.C, i), low: smoothAt(m.L, i), mid: smoothAt(m.M, i), high: smoothAt(m.Hc, i), sun, rain });
+// v59: snow or rain by the member's temperature over the hour (the ECMWF data the server takes has no snow, SNOW_T)
+const memberTemp = (m, i) => (m.T[i] != null && m.T[i + 1] != null ? (m.T[i] + m.T[i + 1]) / 2 : m.T[i]);
+const memberKind = (m, i, rain, sun) => forecastKind({ cloud: smoothAt(m.C, i), low: smoothAt(m.L, i), mid: smoothAt(m.M, i), high: smoothAt(m.Hc, i), sun, rain,
+  snow: rain != null && rain >= 0.1 ? snowShare(null, memberTemp(m, i)) : null });
 /* One member's day by the same rules as HARMONIE's days: per light hour an icon by the forecast rule, the day by
    dayKindOf (the cloud score, v34); min/max over the day; rain over the light hours. null when incomplete. */
 function memberDay(m, ia, n, times, lat, lon) {
@@ -1506,7 +1538,12 @@ function fmtProb(p) {
    of HARMONIE with at least 0,5 mm — deterministic only; the ensemble chance is shown alongside but decides
    nothing. An hour the radar half covers counts from where the radar stops. Otherwise dry up to 48 h, with the
    wettest hour below the threshold when there is one. */
-const RAIN_MM = 0.5;
+/* v59 (QA-7, Ima's choice of 6 December): the ensemble decides too. An hour whose own HARMONIE run stays under
+   RAIN_MM still counts when at least RAIN_CHANCE of the ensemble's runs give rain in it (kind 'chance': "Kans op
+   regen vanaf …"). It never works the other way round: a bar of RAIN_MM stays rain however low the chance, so there is
+   never "Droog" over a chart with a rain bar (the lesson of v14, when a low chance of ICON-D2 hid a wet HARMONIE hour).
+   "Droog" now means: dry in the own run and in more than half of the ensemble. */
+const RAIN_MM = 0.5, RAIN_CHANCE = 0.5;
 /* How long it stays dry, in words: "de komende 2 dagen", "de komende 30 uur", "de komende 2 uur" or "tot 19:05".
    `until` is where the radar or the model stops looking, not where rain starts: hence "de komende …". */
 function dryFor(until, now = new Date()) {
@@ -1516,19 +1553,22 @@ function dryFor(until, now = new Date()) {
   return `tot ${fmtTime(until)}`;
 }
 function nextRain(nowcast, H, ens, now = new Date()) {
+  const ok = H && H.applicable && H.interval.length;
+  // v59 (QA-14): snow when the model's hour is snow; the radar has no type, so a radar slot takes it from its hour
+  const snowIn = t => { if (!ok) return false; const ms = t.getTime(), p = H.interval.find(q => ms >= q.t.getTime() && ms < q.tEnd.getTime()); return !!p && hourIsSnow(H, p); };
   const slot = nowcast && nowcast.find(p => p.v >= 0.1 && p.t.getTime() + MIN5 > now.getTime());
-  if (slot) return { kind: 'radar', t: slot.t, now: slot.t <= now, mmh: slot.v };
+  if (slot) return { kind: 'radar', t: slot.t, now: slot.t <= now, mmh: slot.v, snow: snowIn(slot.t) };
   const radarEnd = nowcast && nowcast.length ? nowcast[nowcast.length - 1].t.getTime() + MIN5 : null;
-  if (!H || !H.applicable || !H.interval.length) return radarEnd ? { kind: 'dry', until: new Date(radarEnd), maxMm: null } : null;
+  if (!ok) return radarEnd ? { kind: 'dry', until: new Date(radarEnd), maxMm: null } : null;
   const from = radarEnd || now.getTime();
   const end = Math.min(H.instant[0].t.getTime() + HORIZON_MAX * HOUR, H.interval[H.interval.length - 1].tEnd.getTime());
   const probOf = p => { const r = ens && p.src !== 'radar' && ens.prob.find(q => q.t.getTime() === p.t.getTime()); return r ? r.v : null; };
   let maxMm = null, maxT = null;
   for (const p of H.interval) {
     if (p.tEnd.getTime() <= from || p.t.getTime() >= end) continue;
-    if (p.precipitation >= RAIN_MM) {
-      return { kind: 'model', t: new Date(Math.max(p.t.getTime(), radarEnd || 0)), mm: p.precipitation, prob: probOf(p) };
-    }
+    const prob = probOf(p), t = new Date(Math.max(p.t.getTime(), radarEnd || 0));
+    if (p.precipitation >= RAIN_MM) return { kind: 'model', t, mm: p.precipitation, prob, snow: hourIsSnow(H, p) };
+    if (prob != null && prob >= RAIN_CHANCE) return { kind: 'chance', t, mm: p.precipitation, prob, snow: hourIsSnow(H, p) };
     if (p.precipitation >= 0.1 && (maxMm == null || p.precipitation > maxMm)) { maxMm = p.precipitation; maxT = p.t; }
   }
   return { kind: 'dry', until: new Date(end), maxMm, maxT };
@@ -1549,10 +1589,23 @@ function placesFromPdok(json) {
   return out;
 }
 
-async function fetchOk(url, asText) {
-  const r = await fetch(url, { cache: 'no-store' });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return asText ? r.text() : r.json();
+/* v59 (QA-20): every request stops after FETCH_TIMEOUT. Without it one request that hangs (weak signal, a phone
+   that just woke) kept the whole load waiting: nothing on screen, no refresh, and "Opnieuw proberen" did nothing.
+   A failed answer carries its status (err.status), so a 404 of the server (a place outside the models, QA-1) can be
+   told from a broken connection. */
+const FETCH_TIMEOUT = 15e3;
+async function fetchOk(url, asText, ms = FETCH_TIMEOUT) {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+  try {
+    let r;
+    try { r = await fetch(url, ctl ? { cache: 'no-store', signal: ctl.signal } : { cache: 'no-store' }); } catch (e) {
+      if (ctl && ctl.signal.aborted) { const t = new Error('time-out'); t.timeout = true; throw t; }
+      throw e;
+    }
+    if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
+    return await (asText ? r.text() : r.json());
+  } finally { if (timer) clearTimeout(timer); }
 }
 
 /* ---- last good answer per source, with the moment it was fetched ----
@@ -1584,6 +1637,7 @@ async function loadSource(key, url, loc, now, parse) {
     storeSave(key, loc, body, now);
     return { value, at: now, stored: false };
   } catch (e) { err = e; }
+  if (err && err.status === 404) throw err; // outside the models' area: no stored copy can make that right
   const s = storeLoad(key, loc, now);
   if (!s) throw err;
   return { value: parse(s.body, s.at), at: s.at, stored: true };
@@ -1646,6 +1700,25 @@ function staleText({ since, all, parts }) {
 }
 
 let refreshTimer = null;
+/* v59 (QA-20): after a failed load the next try waits twice as long each time, from 30 s up to the normal 5 minutes:
+   when the server has a problem, every open app asking four sources every 30 s made it worse. While the app is not
+   visible it does not load at all; coming back loads at once (the visibilitychange handler below). */
+const RETRY_FIRST = 30e3, REFRESH_EVERY = 5 * 60e3;
+let failStreak = 0;
+const retryDelay = streak => Math.min(REFRESH_EVERY, RETRY_FIRST * 2 ** Math.max(0, streak - 1));
+/* v59 (QA-1): the last place with a forecast, so that outside the Netherlands (following your location across the
+   border) the app can offer it back instead of showing nothing. Only places with a real name. */
+const LAST_NL_KEY = 'regen.lastNl';
+function saveLastNl(loc) {
+  if (!loc || !loc.name || (loc.here && !loc.named)) return;
+  try { localStorage.setItem(LAST_NL_KEY, JSON.stringify({ name: loc.name, admin: loc.admin || '', lat: loc.lat, lon: loc.lon })); } catch (e) {}
+}
+function lastNl() {
+  try {
+    const p = JSON.parse(localStorage.getItem(LAST_NL_KEY) || 'null');
+    return p && typeof p.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lon) ? p : null;
+  } catch (e) { return null; }
+}
 async function load() {
   const loc = state.loc, { lat, lon } = loc;
   $('locName').textContent = loc.name;
@@ -1657,7 +1730,11 @@ async function load() {
     loadSource('ecmwf', ecmwfUrl(lat, lon), loc, now, b => parseEcmwf(testRain(JSON.parse(b), now, true), lat, lon, now)),
     loadSource('point', pointUrl(lat, lon), loc, now, b => parsePoint(JSON.parse(b), lat, lon)),
   ]);
-  if (state.loc !== loc) return; // another place was chosen while this was loading
+  // another place was chosen while this was loading. v59: compared by position, not by object: when only the name of
+  // the place came in (locate, step 'name') the load for the same spot was thrown away and the page stayed empty
+  if (!sameLoc(state.loc, loc)) return;
+  // v59 (QA-1): the server answers 404 for a place outside the area of the models (the Netherlands)
+  state.outside = fc.status === 'rejected' && fc.reason && fc.reason.status === 404;
   state.warnings = null;
   let measured = null;
   // one answer carries radar, measurements and warnings: split it so the rest of the app sees its usual sources.
@@ -1683,12 +1760,15 @@ async function load() {
   applyMeasured(state.forecast, measured, lat, lon); // v43: the hours of today that have passed, as measured
   collapseTemp(state.forecast, state.ens, state.obs); // v57: the hours ahead from the place of the measurement of now in the ensemble
   state.updated = now;
+  if (state.forecast && !state.outside && state.fetched.forecast && !state.fetched.forecast.stored) saveLastNl(state.loc);
   document.body.classList.remove('loading');
   render();
-  // on a phone the first request after waking often fails; then try again soon instead of in 5 minutes
-  const failed = Object.keys(state.errors).length || Object.values(state.fetched).some(f => f.stored);
+  // on a phone the first request after waking often fails; then try again soon instead of in 5 minutes, and later
+  // each time a little less soon. Outside the Netherlands there is nothing to try again for.
+  const failed = !state.outside && (Object.keys(state.errors).length || Object.values(state.fetched).some(f => f.stored));
+  failStreak = failed ? failStreak + 1 : 0;
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(load, failed ? 30e3 : 5 * 60e3);
+  refreshTimer = setTimeout(() => { if (!document.hidden) load(); }, failed ? retryDelay(failStreak) : REFRESH_EVERY);
 }
 
 /* ======================================================================
@@ -1754,6 +1834,7 @@ function render() {
   const minH = c.offsetHeight; c.style.minHeight = minH + 'px';
   c.textContent = '';
   try {
+    if (state.outside && !state.forecast && state.tab !== 'info') { c.appendChild(outsideState()); return; }
     if (!state.forecast && !state.nowcast && state.tab !== 'info') { // Info needs no data and holds the error codes
       if (!state.updated) { for (let i = 0; i < 2; i++) { const k = h('section', 'card'); k.appendChild(h('div', 'skeleton')); c.appendChild(k); } return; }
       c.appendChild(errorState()); return;
@@ -1779,6 +1860,25 @@ function errorState() {
   s.appendChild(btn);
   return s;
 }
+/* v59 (QA-1): a place outside the area of the models. Until v58 this said "Controleer je verbinding", the wrong
+   diagnosis, and following your location across the border also lost the place you had. Now it says what is the
+   matter and offers the last place in the Netherlands, or the list. */
+function outsideState() {
+  const s = h('section', 'error-state');
+  s.setAttribute('role', 'status');
+  s.appendChild(h('p', null, state.loc.here ? 'Je bent buiten Nederland.' : 'Deze plek ligt buiten Nederland.'));
+  s.appendChild(h('p', 'h', 'Regen rekent met de weermodellen en de radar van het KNMI, en werkt daarom alleen in Nederland.'));
+  const back = lastNl();
+  if (back && !sameLoc(back, state.loc)) {
+    const b = h('button', null, `Toon ${back.name}`); b.type = 'button';
+    b.addEventListener('click', () => setLocation({ name: back.name, admin: back.admin, lat: back.lat, lon: back.lon }));
+    s.appendChild(b);
+  }
+  const pick = h('button', back && !sameLoc(back, state.loc) ? 'secondary' : null, 'Kies een plaats in Nederland'); pick.type = 'button';
+  pick.addEventListener('click', openSheet);
+  s.appendChild(pick);
+  return s;
+}
 function staleNote(stale) {
   const n = h('div', 'warn stale');
   n.setAttribute('role', 'status');
@@ -1790,7 +1890,13 @@ function staleNote(stale) {
 /* Icon of the HARMONIE hour [r.t, r.t + 1 h): the (smoothed) cloud cover and layers at its start, the sunshine
    and rain over the hour. */
 const hourKind = (iv, r) => forecastKind({ cloud: r.cloud_cover, low: r.cloud_cover_low, mid: r.cloud_cover_mid, high: r.cloud_cover_high,
-  sun: iv ? iv.sun : null, rain: iv ? iv.precipitation : null, vis: r.visibility });
+  sun: iv ? iv.sun : null, rain: iv ? iv.precipitation : null, vis: r.visibility, snow: snowShare(iv, r.temperature_2m) });
+/* v59: is the HARMONIE hour p (an interval row) snow? For the words of the rain bar and the sentence (nextRain). */
+function hourIsSnow(H, p) {
+  const r = H.instant.find(x => x.t.getTime() === p.t.getTime());
+  const sh = snowShare(p, r ? r.temperature_2m : null);
+  return sh != null && sh >= 0.5;
+}
 /* Weather at an instant, from HARMONIE, for the sky tint and the sunrise/sunset glyphs: the icon and rain of
    the hour containing t (its cloud cover at the start of that hour, else of the nearest hour). */
 function weatherAt(t) {
@@ -1803,7 +1909,7 @@ function weatherAt(t) {
   const iv = H.interval.find(p => ms >= p.t.getTime() && ms < p.tEnd.getTime());
   const r = (iv && H.instant.find(p => p.t.getTime() === iv.t.getTime())) || best;
   const kind = hourKind(iv, r);
-  return { cloud: tintCover(kind, r.cloud_cover), rain: iv ? iv.precipitation : null, kind };
+  return { cloud: tintCover(kind, r.cloud_cover), rain: iv ? iv.precipitation : null, kind, snow: kind === 'snow' };
 }
 const cloudAt = t => { const w = weatherAt(t); return w && w.cloud != null ? w.cloud / 100 : null; };
 // the charts' sky follows the sun only (v39); weatherAt dresses the sunrise and sunset glyphs
@@ -1874,7 +1980,8 @@ function obsSky(list, lat, lon) {
    words of the old Buienradar feed) → icon kind; null when it says nothing usable. */
 function descKind(desc) {
   const s = String(desc || '').toLowerCase();
-  if (/regen|bui|sneeuw|hagel|onweer/.test(s)) return 'rain';
+  if (/sneeuw/.test(s)) return 'snow'; // v59 (QA-14); also "sneeuwbui" and "natte sneeuw"
+  if (/regen|bui|hagel|onweer/.test(s)) return 'rain';
   if (/onbewolkt|zonnig|helder/.test(s)) return 'clear';
   if (/opklaring|half bewolkt|licht bewolkt/.test(s)) return 'partly';
   if (/mist/.test(s)) return 'fog'; // v39; "nevel" (haze, 1 to 5 km) stays overcast
@@ -1950,14 +2057,18 @@ function renderRain(c) {
   const hero = h('section', 'hero');
   hero.innerHTML = '<svg class="ico-big" viewBox="0 0 24 24"><path d="M7 15.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 7.5h.5a4 4 0 0 1 0 8H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 18l-1 3M13 18l-1 3M17 18l-1 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   const ht = h('div');
-  ht.appendChild(h('div', 'l', 'Eerstvolgende neerslag'));
-  const big = h('div', 'big'); const hint = h('div', 'h'); let sub = null;
   const nr = nextRain(nc, H, state.ens, now);
+  ht.appendChild(h('div', 'l', nr && nr.kind === 'chance' ? `Kans op ${nr.snow ? 'sneeuw' : 'regen'}` : 'Eerstvolgende neerslag'));
+  const big = h('div', 'big'); const hint = h('div', 'h'); let sub = null;
   if (!nr) big.textContent = '–';
-  else if (nr.kind === 'radar') { big.textContent = nr.now ? 'Nu' : `om ${fmtTime(nr.t)}`; hint.textContent = `${fmtMm(nr.mmh)} mm/u · radar`; }
+  else if (nr.kind === 'radar') { big.textContent = nr.now ? 'Nu' : `om ${fmtTime(nr.t)}`; hint.textContent = `${fmtMm(nr.mmh)} mm/u · radar${nr.snow ? ' · sneeuw' : ''}`; }
   else if (nr.kind === 'model') {
     big.textContent = fmtDayTime(nr.t);
-    hint.textContent = `${fmtMm(nr.mm)} mm in dat uur${nr.prob != null ? ` · kans ${fmtProb(nr.prob)}` : ''}`;
+    hint.textContent = `${fmtMm(nr.mm)} mm in dat uur${nr.prob != null ? ` · kans ${fmtProb(nr.prob)}` : ''}${nr.snow ? ' · sneeuw' : ''}`;
+  } else if (nr.kind === 'chance') {
+    // v59: the own run stays under 0,5 mm in that hour, but at least half of the ensemble gives rain
+    big.textContent = fmtDayTime(nr.t);
+    hint.textContent = `kans ${fmtProb(nr.prob)} · eigen berekening ${nr.mm >= 0.05 ? `${fmtMm(nr.mm)} mm` : 'droog'}`;
   } else {
     // the message in large type, not in the hint (UX-audit B7): "Droog" and for how long
     big.textContent = 'Droog';
@@ -2112,11 +2223,13 @@ function weatherLine(now = new Date()) {
   const vis = kind === 'fog' && state.obs ? state.obs.vis : null;
   const word = kindWord(kind, night, vis);
   const nr = nextRain(state.nowcast, H, state.ens, now);
-  const fogT = kind !== 'fog' && kind !== 'rain' ? fogAhead(H, now) : null;
-  const first = nr && nr.kind === 'radar' && nr.now ? 'Het regent nu.'
-    : nr && nr.kind === 'radar' ? `${cap(word)}, om ${fmtTime(nr.t)} regen.`
-    : nr && nr.kind === 'model' ? `${cap(word)}, ${whenWords(nr.t, now)} regen.`
-    : kind === 'rain' ? `${cap(word)}.`
+  const fogT = kind !== 'fog' && !isPrecip(kind) ? fogAhead(H, now) : null;
+  const what = nr && nr.snow ? 'sneeuw' : 'regen'; // v59 (QA-14)
+  const first = nr && nr.kind === 'radar' && nr.now ? (nr.snow || kind === 'snow' ? 'Het sneeuwt nu.' : 'Het regent nu.')
+    : nr && nr.kind === 'radar' ? `${cap(word)}, om ${fmtTime(nr.t)} ${what}.`
+    : nr && nr.kind === 'model' ? `${cap(word)}, ${whenWords(nr.t, now)} ${what}.`
+    : nr && nr.kind === 'chance' ? `${cap(word)}, ${whenWords(nr.t, now)} kans op ${what}.` // v59 (QA-7)
+    : isPrecip(kind) ? `${cap(word)}.`
     : vis != null ? `${cap(word)}, zicht ${fmtVis(vis)}.`
     : fogT ? `${cap(word)} en droog, ${whenWords(fogT, now)} mist.`
     : `${cap(word)} en droog.`;
@@ -2125,12 +2238,12 @@ function weatherLine(now = new Date()) {
   const i = days.findIndex(d => sameDay(d.day, tmw));
   if (i < 0) return first;
   const d1 = days[i];
-  const fog1 = d1.kind !== 'rain' ? fogWhen(d1.day, d1.fog, now) : null;
-  const parts = [d1.kind === 'rain' ? `morgen regen, tot ${fmtNum(d1.mx, 0)}°`
+  const fog1 = !isPrecip(d1.kind) ? fogWhen(d1.day, d1.fog, now) : null;
+  const parts = [isPrecip(d1.kind) ? `morgen ${ICON_WORDS[d1.kind]}, tot ${fmtNum(d1.mx, 0)}°`
     : `${fog1 ? fog1 + ', ' : ''}morgen ${ICON_WORDS[d1.kind]} tot ${fmtNum(d1.mx, 0)}°`];
   const later = days.slice(i + 1);
-  const wet = later.find(d => (d.chance != null && d.chance >= 0.5) || d.kind === 'rain');
-  if (wet) parts.push(`${wet.day.toLocaleDateString(nl, { weekday: 'long' })} kans op regen`);
+  const wet = later.find(d => (d.chance != null && d.chance >= 0.5) || isPrecip(d.kind));
+  if (wet) parts.push(`${wet.day.toLocaleDateString(nl, { weekday: 'long' })} kans op ${wet.kind === 'snow' ? 'sneeuw' : 'regen'}`);
   else if (later.length && later.every(d => d.chance != null && d.chance < 0.2)) parts.push('daarna droog');
   return `${first} ${cap(parts.join(', '))}.`;
 }
@@ -2205,8 +2318,10 @@ function rainRow() {
   const now = new Date(), nc = state.nowcast;
   const H = state.forecast && state.forecast.models && state.forecast.models.harmonie;
   const nr = nextRain(nc, H, state.ens, now);
-  const text = !nr ? 'Regen' : nr.kind === 'radar' ? (nr.now ? 'Nu regen' : `Regen om ${fmtTime(nr.t)}`)
-    : nr.kind === 'model' ? `Regen ${sameDay(nr.t, now) ? 'om' : 'vanaf'} ${fmtWhen(nr.t)}`
+  const What = nr && nr.snow ? 'Sneeuw' : 'Regen', at = nr && nr.t ? `${sameDay(nr.t, now) ? 'om' : 'vanaf'} ${fmtWhen(nr.t)}` : '';
+  const text = !nr ? 'Regen' : nr.kind === 'radar' ? (nr.now ? `Nu ${What.toLowerCase()}` : `${What} om ${fmtTime(nr.t)}`)
+    : nr.kind === 'model' ? `${What} ${at}`
+    : nr.kind === 'chance' ? `Kans op ${What.toLowerCase()} ${at}` // v59 (QA-7)
     : `Droog ${dryFor(nr.until, now)}`;
   const wet = !!nr && nr.kind !== 'dry';
   const row = h('button', 'rain-row' + (wet ? ' wet' : ''));
@@ -2388,7 +2503,7 @@ function renderEnsDay(c, d) {
   const hrs = ensDayHours(a), blocks = hrs.filter(p => p.t < b);
   const mid = p => new Date(p.t.getTime() + HOUR / 2);
   const sky = { lat: state.loc.lat, lon: state.loc.lon,
-    weatherAt: t => { const p = blocks.find(q => t >= q.t && t < q.tEnd); return p ? { cloud: p.cover, rain: p.pMed } : null; } };
+    weatherAt: t => { const p = blocks.find(q => t >= q.t && t < q.tEnd); return p ? { cloud: p.cover, rain: p.pMed, snow: p.kind === 'snow' } : null; } };
   const icons = blocks.map(p => ({ t: mid(p), kind: p.kind, night: sunAltitude(mid(p), state.loc.lat, state.loc.lon) < SUN_RISESET, hour: p.t }));
   // v56: wind marks under the chart in place of the little trees, as on every day (Ima); the wind of the middle run
   const winds = hrs.map(p => ({ t: p.t, kmh: p.kmh, deg: p.dir }));
@@ -2556,8 +2671,8 @@ function todayRange(m) {
 
 /* ---------------- Week: per dag het weerbeeld bij daglicht en min/max ---------------- */
 // fog last: only HARMONIE has visibility, so the ECMWF members (medianKind, middleKind) never rank it, and averaging
-// overcast and rain must keep giving rain
-const KIND_RANK = ['clear', 'partly', 'thin', 'cloud', 'rain', 'fog'];
+// overcast and rain must keep giving rain. v59: snow after rain (medianKind does not average across it)
+const KIND_RANK = ['clear', 'partly', 'thin', 'cloud', 'rain', 'snow', 'fog'];
 /* Day icon from the icons of its light hours (v34; until v33 their median, see README "Versie 34"; the veil
    steps are from v37, see README "Versie 37").
    1. Rain in at least half of the hours: rain. Fewer rain hours count on as overcast.
@@ -2570,22 +2685,23 @@ const KIND_RANK = ['clear', 'partly', 'thin', 'cloud', 'rain', 'fog'];
       together (v37; until v36 more thin hours than those was enough).
    A clear day that clouds over in its last two light hours stays sunny (2 of 9 hours: 22 %). null when empty.
    v39: an hour of fog counts as overcast; the day names its fog apart (fogParts), the icon stays the sky's. */
-const DAY_COVER = { clear: 0, partly: 0.5, thin: 0.5, cloud: 1, fog: 1, rain: 1 };
+const DAY_COVER = { clear: 0, partly: 0.5, thin: 0.5, cloud: 1, fog: 1, rain: 1, snow: 1 };
 const DAY_SUNNY = 0.25, DAY_CLOUDY = 0.65, DAY_PARTLY_MIN = 2, DAY_THIN_OVER = 2;
 function dayKindOf(kinds) {
   const n = kinds.length;
   if (!n) return null;
-  const c = { clear: 0, partly: 0, thin: 0, cloud: 0, fog: 0, rain: 0 };
+  const c = { clear: 0, partly: 0, thin: 0, cloud: 0, fog: 0, rain: 0, snow: 0 };
   let sum = 0;
   for (const k of kinds) { c[k]++; sum += DAY_COVER[k]; }
-  if (c.rain * 2 >= n) return 'rain';
+  // v59: rain and snow hours together; the day is snow when more of them are snow
+  if ((c.rain + c.snow) * 2 >= n) return c.snow > c.rain ? 'snow' : 'rain';
   const score = sum / n;
   if (score < DAY_SUNNY) return 'clear';
   if (score < DAY_CLOUDY) {
     if (c.thin * 2 >= n) return 'thin';
     return c.partly + c.thin >= DAY_PARTLY_MIN ? 'partly' : score < 0.5 ? 'clear' : 'cloud';
   }
-  return c.thin >= DAY_THIN_OVER * (c.cloud + c.fog + c.rain) ? 'thin' : 'cloud';
+  return c.thin >= DAY_THIN_OVER * (c.cloud + c.fog + c.rain + c.snow) ? 'thin' : 'cloud';
 }
 /* v58: the icon of a few hours together (iconSlots, the row over a chart), by the rules of the day icon, so the same sum
    everywhere: rain in at least half of the hours is rain, else the mean cloud cover decides (dayKindOf). One thing
@@ -2595,7 +2711,7 @@ function dayKindOf(kinds) {
 function blockKind(kinds) {
   const n = kinds.length, count = k => kinds.filter(x => x === k).length;
   if (n === 1) return kinds[0];
-  if (n && count('rain') * 2 < n && count('fog') * 2 >= n) return 'fog';
+  if (n && (count('rain') + count('snow')) * 2 < n && count('fog') * 2 >= n) return 'fog';
   return dayKindOf(kinds);
 }
 /* v39: the parts of a day with fog, from HARMONIE's icons of all its 24 hours (fog at night counts too: that is when
@@ -2640,8 +2756,10 @@ function dayKind(H, a, b, lat, lon) {
    Since v34 only for the icon of one hour over the ECMWF members (ecmwfHours); days use dayKindOf and middleKind. */
 function medianKind(ranks) {
   if (!ranks.length) return null;
-  const s = ranks.slice().sort((x, y) => x - y);
-  return KIND_RANK[Math.round((s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2)];
+  const s = ranks.slice().sort((x, y) => x - y), a = s[(s.length - 1) >> 1], b = s[s.length >> 1];
+  // v59: never average across snow (overcast and snow would make rain): the wetter of the two
+  if (KIND_RANK[a] === 'snow' || KIND_RANK[b] === 'snow') return KIND_RANK[Math.max(a, b)];
+  return KIND_RANK[Math.round((a + b) / 2)];
 }
 /* The middle of the members' day icons, sorted from sunny to rain; with an even count the cloudier of the two
    middle ones, never their average (that made up an icon no member had). null when empty. */
@@ -2864,22 +2982,28 @@ function radarNow(now) {
    the station's wording ("mist") and, last, the model's hour. */
 function nowKind(now) {
   const w = weatherAt(now), o = state.obs, rn = radarNow(now);
-  const dry = k => (k === 'rain' ? 'cloud' : k); // radar dry: the sky of the hour without its rain
-  if (!o) return rn === true ? 'rain' : !w ? 'clear' : rn === false ? dry(w.kind) : w.kind;
+  const dry = k => (isPrecip(k) ? 'cloud' : k); // radar dry: the sky of the hour without its rain
+  // v59 (QA-14): wet now is snow when the station says snow, or (unless it says rain) the model's hour is snow or the
+  // measured temperature is at or below SNOW_T
+  const wet = dk => (dk === 'snow' || (dk !== 'rain' && ((w && w.kind === 'snow') || (o && o.temp != null && o.temp <= SNOW_T))) ? 'snow' : 'rain');
+  if (!o) return rn === true ? wet(null) : !w ? 'clear' : rn === false ? dry(w.kind) : w.kind;
   const dk = descKind(o.desc);
-  if (rn === true) return 'rain';
-  if (rn == null && (dk === 'rain' || (w && w.rain != null && w.rain >= 0.1))) return 'rain';
+  if (rn === true) return wet(dk);
+  if (rn == null && (isPrecip(dk) || (w && w.rain != null && w.rain >= 0.1))) return wet(dk);
   if (o.vis != null ? o.vis < FOG_VIS : dk === 'fog') return 'fog';
   if (o.sky != null) return sunWeatherKind({ cloud: o.sky, rain: null });
-  const k = dk && dk !== 'rain' ? dk : w ? dry(w.kind) : 'cloud';
+  const k = dk && !isPrecip(dk) ? dk : w ? dry(w.kind) : 'cloud';
   return k === 'fog' && o.vis != null ? 'cloud' : k; // a measured visibility of 1 km or more is no fog, whatever else says
 }
-/* How sure a day is, in one word (UX-audit C4), from the band (8 of the 10 members) around its highest
-   temperature: narrower than 2° zeker, 2 to 4° vrij zeker, 4° or more onzeker. ECMWF days from the members'
-   daily maxima; the HARMONIE days from the HARMONIE ensemble at the warmest hour of the whole day in HARMONIE.
-   Once that hour has passed (this evening) the ensemble has no band for it any more: no word, since the
-   warmest part of today is over. null without an ensemble too. */
-const SURE = [[2, 'zeker'], [4, 'vrij zeker'], [Infinity, 'onzeker']];
+/* How sure a day is (UX-audit C4), from the band (8 of the 10 members) around its highest temperature. ECMWF days
+   from the members' daily maxima; the HARMONIE days from the HARMONIE ensemble at the warmest hour of the whole day
+   in HARMONIE. Once that hour has passed (this evening) the ensemble has no band for it any more: no word, since the
+   warmest part of today is over. null without an ensemble too.
+   v59 (QA-8, Ima's choice of 6 December): only "temperatuur onzeker", from UNSURE_DEG on. Until v58 a band under 2°
+   said "zeker" and 2 to 4° "vrij zeker", after the chance of rain: "overdag droog · zeker" read as a promise about the
+   rain, and a narrow band of raw runs proves nothing (the own check puts HARMONIE 1,1 to 1,4° off on average). A wide
+   band does say that the runs disagree. */
+const UNSURE_DEG = 4;
 function certainty(d) {
   let lo = d.mxLo, hi = d.mxHi;
   if (lo == null || hi == null) {
@@ -2897,14 +3021,16 @@ function certainty(d) {
     // measurement's place is narrower at the edge of the ensemble, and that does not make the day surer
     ({ lo, hi } = b.plain || b);
   }
-  return { word: SURE.find(([lim]) => hi - lo < lim)[1], lo, hi };
+  return { unsure: hi - lo >= UNSURE_DEG, lo, hi };
 }
-/* the hint of a day tile with the certainty word after it, and its numbers in the tooltip */
-function withCertainty(hero, d) {
+/* v59: "temperatuur onzeker" in the hint of a day tile, next to the temperature: after "vandaag 6° tot 8°" on today's
+   page, in front of the rain on the other days (whose temperature is the large line just above). The band's numbers
+   stay in the tooltip, also when the word is not shown. */
+const UNSURE_WORDS = 'temperatuur onzeker';
+function withCertainty(hero, d, first = false) {
   const s = certainty(d), hint = hero.querySelector('.h');
   if (!s || !hint) return;
-  hint.textContent += ` · ${s.word}`;
-  // one decimal: rounded to whole degrees a band of 1,9° could read as 3° wide and contradict "zeker"
+  if (s.unsure) hint.textContent = first ? `${UNSURE_WORDS} · ${hint.textContent}` : `${hint.textContent} · ${UNSURE_WORDS}`;
   hint.title = `${BAND_NAME}: hoogste temperatuur ${fmtNum(s.lo, 1)}° tot ${fmtNum(s.hi, 1)}°`;
 }
 /* For the readout on a day page's tile (v35): "Vrijdag 13:00", and the sun at that moment. Shorter than the
@@ -2920,7 +3046,7 @@ function dayHero(c, d) {
     : d.rain >= 0.1 ? `overdag ${fmtMm(d.rain)} mm` : 'overdag droog';
   const fogW = fogWords(d.fog);
   heroBlock(c, '', long[0].toUpperCase() + long.slice(1), `${fmtNum(d.mn, 0)}° tot ${fmtNum(d.mx, 0)}° · ${ICON_WORDS[d.kind]}`, fogW ? `${rain} · ${fogW}` : rain);
-  withCertainty(c.lastElementChild, d);
+  withCertainty(c.lastElementChild, d, true);
   const icon = svgEl('svg', { class: 'ico-big wicon-big', viewBox: '-10 -10 20 20', 'aria-hidden': 'true' });
   icon.appendChild(weatherIcon(0, 0, d.kind, false));
   c.lastElementChild.insertBefore(icon, c.lastElementChild.firstChild);
@@ -3251,7 +3377,7 @@ function renderInfo(c) {
     `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>: de temperatuur per uur, met het weerbeeld als icoontjes erboven en de wind als rondjes eronder. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip); voor de dagen die HARMONIE niet meer dekt komt die uit het ECMWF-ensemble: de lijn en de regenstaven zijn de middelste van de 50 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de windrondjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>: de komende 48 uur (of zo ver als HARMONIE reikt) als boompjes en windrondjes. Alles begint op Overzicht; er is geen tabbalk.`,
     'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan staat de tegel na een ogenblik weer op de dag of op nu.',
     'De achtergrond van elke grafiek volgt alleen de zon: licht met een zachte gele gloed overdag, donker in de nacht, met schemer ertussen. Het weer (bewolking, mist, regen) staat in de icoontjes erboven. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
-    'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen. Het weerbeeld van nu in de tegel komt uit de metingen.',
+    'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen, of <b>sneeuw</b> als het model zegt dat minstens de helft als sneeuw valt. Waar het model dat niet zegt (de dagen van ECMWF, of een uur waarin alleen de radar regen ziet) is het sneeuw bij een temperatuur van 1 graad of minder: een vuistregel, dus "waarschijnlijk sneeuw"; natte sneeuw onderscheidt de app niet. Het weerbeeld van nu in de tegel komt uit de metingen.',
     'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als HARMONIE vooruit rekent (tot 48 uur): het icoontje van elk uur (zie "Hoe komt een uur aan zijn icoontje?") en de temperatuur van HARMONIE, bijgestuurd op de meting van nu. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
     'Het <b>weerbeeld van een dag</b> in Overzicht kijkt alleen naar de uren dat het licht is. Elk licht uur krijgt zijn eigen icoontje, met dezelfde regels als de uurstrook. Regent het in minstens de helft van die uren, dan is de dag regen. Anders telt de app op hoe bewolkt de dag was: een zonnig uur telt voor 0%, half bewolkt en dunne bewolking voor 50%, bewolkt en regen voor 100%. Is het gemiddelde lager dan 25%, dan is de dag zonnig; vanaf 65% bewolkt; daartussen half bewolkt. Half bewolkt moet wel echt zijn voorgekomen (minstens twee uur half bewolkt of dunne bewolking); anders wint de zon onder 50% en de bewolking daarboven. Hing er in minstens de helft van de lichte uren een sluier, dan is zo\'n dag daartussen dunne bewolking. Een bewolkte dag wordt alleen dunne bewolking als er minstens twee keer zoveel uren met een sluier waren als uren met een dik wolkendek of regen. Een strak blauwe dag die in de laatste twee lichte uren dichttrekt, blijft zo een zonnige dag. Een uur <b>mist</b> telt als bewolkt; de dag noemt de mist apart (in de tegel van de dag en in de zin bovenaan Overzicht) als die in de nacht, ochtend, middag of avond minstens twee uur aanhoudt, ook \'s nachts, want dan ontstaat mist meestal. Dat kan alleen voor de dagen van HARMONIE: het ECMWF-ensemble heeft geen zicht. Laagste en hoogste temperatuur gaan over de hele dag. Het getal met de druppel onder het icoontje is de kans op een natte dag: het deel van de ensembleberekeningen met minstens 0,5 mm in de lichte uren van die dag, getoond vanaf 10%; regen in de nacht telt niet mee, net als bij het icoontje. De balk loopt van laagste naar hoogste temperatuur op de schaal van alle dagen samen; de stip is de temperatuur van nu.',
     'De dagen in Overzicht gebruiken zolang het kan dezelfde modellen als de rest van de app: HARMONIE voor het weerbeeld en de temperatuur en het HARMONIE-ensemble voor de kans en de band. Dat zijn vandaag en morgen, en overmorgen zodra het ensemble die hele dag dekt (in de winter vanaf ongeveer half vijf \'s middags, in de zomer een uur later). Voor de dagen daarna komt alles uit het <b>ECMWF-ensemble</b>, dat ook achter de pluim van het KNMI zit: 50 berekeningen op een raster van 25 km, twee keer per dag nieuw. Elke berekening krijgt zijn eigen dag met dezelfde regels; de dag krijgt het middelste icoontje van de 50 en de middelste laagste en hoogste temperatuur, zoals de pluim. Het vage deel van de balk loopt van de lage minimumtemperatuur tot de hoge maximumtemperatuur van 8 van de 10 berekeningen; hoe breder, hoe onzekerder.',
@@ -3263,9 +3389,9 @@ function renderInfo(c) {
     '<b>Radar</b> voor de komende 2 uur: de radarverwachting van het KNMI, die het actuele radarbeeld van 5 minuten geleden vooruit verplaatst en laat groeien of afnemen, op een raster van 1 km.',
     '<b>Verwachting per uur</b> (neerslag, temperatuur, wind, bewolking, zicht): het KNMI-weermodel HARMONIE-AROME, dat elk uur opnieuw rekent op een raster van 2 bij 2 km, tot 60 uur vooruit. De server van de app haalt elke berekening zelf bij het KNMI op en rekent hem om naar jouw plek. In een eigen verificatie tegen KNMI-metingen bleek dit model voor regen op 1 tot 2 dagen vooruit het beste van de fijnmazige modellen.',
     '<b>Temperatuur</b>: ook HARMONIE, zodat de temperatuur, de band eromheen en de rest van de verwachting uit één model komen. Is er een meting van nu, dan volgt de lijn die meting. De app kijkt op welke plek de gemeten temperatuur tussen de dertig berekeningen van het ensemble ligt (bijvoorbeeld de op twee na koudste) en tekent voor de uren erna de temperatuur op die plek, in plaats van de ene berekening van HARMONIE zelf. Zo springt de temperatuur na nu niet terug naar een verwachting die al niet meer klopt. Berekeningen kruisen elkaar, dus de plek schuift langzaam terug naar het midden: na 18 uur is de afstand tot het midden gehalveerd. Ligt de meting buiten alle berekeningen, dan houdt de lijn dat verschil aan, en ook dat halveert in 18 uur. Zonder meting blijft het de berekening van HARMONIE zelf. In dezelfde verificatie zat HARMONIE gemiddeld 0,3 tot 0,6 graad te warm; alleen de meting van nu stuurt dat bij.',
-    '<b>Kans op regen</b> en de <b>onzekerheidsband</b>: het HARMONIE-ensemble van het KNMI. Dat rekent elk uur vijf keer met kleine verschillen in de beginsituatie; de app neemt de berekeningen van de laatste zes uur samen, dertig in totaal, en gebruikt het ensemble zolang er minstens vijftien zijn (ruim twee dagen vooruit). De kans is het aandeel berekeningen met minstens 0,1 mm in dat uur, afgerond op 5%; "< 5%" betekent: geen of één van de dertig. De band toont waar 8 van de 10 berekeningen zitten; overal in de app is de band dezelfde: grafieken, dagpagina\'s en het vage deel van de balk in de weeklijst. Volgt de temperatuurlijn de meting van nu, dan ligt de band om de plek van die meting: evenveel berekeningen erboven en eronder als anders rond het midden. Ligt de meting aan de rand van het ensemble, dan zijn er aan die kant geen berekeningen meer en houdt de band daar op; hij bevat dan minder dan 8 van de 10. Op een dagpagina staat ook een woord voor hoe zeker de dag is, uit de breedte van de band van 8 van de 10 bij de hoogste temperatuur: smaller dan 2 graden is zeker, 2 tot 4 graden vrij zeker, 4 graden of meer onzeker. De band komt van hetzelfde model als de lijn en de staven. Toch kunnen de kans en de staven elkaar soms tegenspreken: de staven zijn één berekening, de kans telt er dertig.',
-    '<b>Eerstvolgende neerslag</b> volgt eerst de radar. Daarna telt een uur als nat als het KNMI-model minstens 0,5 mm geeft; de kans van het ensemble staat erbij maar beslist niet. Anders staat er "Droog" met hoe lang (zo ver als radar en model kijken), en het natste uur eronder als dat er is. Is de radar droog, dan toont de kaart Komende 2 uur één regel in plaats van een lege grafiek.',
-    '<b>Zonder verbinding</b> toont de app de laatst opgehaalde gegevens met het tijdstip waarop ze zijn opgehaald. Radar van meer dan een half uur oud, radar die al voorbij is en metingen van meer dan een uur oud worden dan niet meer getoond.',
+    '<b>Kans op regen</b> en de <b>onzekerheidsband</b>: het HARMONIE-ensemble van het KNMI. Dat rekent elk uur vijf keer met kleine verschillen in de beginsituatie; de app neemt de berekeningen van de laatste zes uur samen, dertig in totaal, en gebruikt het ensemble zolang er minstens vijftien zijn (ruim twee dagen vooruit). De kans is het aandeel berekeningen met minstens 0,1 mm in dat uur, afgerond op 5%; "< 5%" betekent: geen of één van de dertig. De band toont waar 8 van de 10 berekeningen zitten; overal in de app is de band dezelfde: grafieken, dagpagina\'s en het vage deel van de balk in de weeklijst. Volgt de temperatuurlijn de meting van nu, dan ligt de band om de plek van die meting: evenveel berekeningen erboven en eronder als anders rond het midden. Ligt de meting aan de rand van het ensemble, dan zijn er aan die kant geen berekeningen meer en houdt de band daar op; hij bevat dan minder dan 8 van de 10. Is die band bij de hoogste temperatuur van een dag 4 graden of breder, dan staat er op de dagpagina "temperatuur onzeker": de berekeningen zijn het dan oneens. Een smalle band zegt niet dat het zeker is: de berekeningen kunnen het samen mis hebben, en kans en band zijn nog niet getoetst tegen wat er echt gebeurde. Daarom zegt de app nooit "zeker". De band komt van hetzelfde model als de lijn en de staven. Toch kunnen de kans en de staven elkaar soms tegenspreken: de staven zijn één berekening, de kans telt er dertig.',
+    '<b>Eerstvolgende neerslag</b> volgt eerst de radar. Daarna telt een uur als nat als het KNMI-model minstens 0,5 mm geeft: dan staat er "Regen vanaf". Geeft het model minder, maar geeft minstens de helft van de berekeningen van het ensemble regen in dat uur, dan staat er "Kans op regen vanaf". Een uur met een staaf van 0,5 mm blijft regen, ook bij een lage kans. Anders staat er "Droog" met hoe lang (zo ver als radar en model kijken), en het natste uur eronder als dat er is. Valt de neerslag als sneeuw, dan staat er sneeuw. Is de radar droog, dan toont de kaart Komende 2 uur één regel in plaats van een lege grafiek.',
+    '<b>Zonder verbinding</b> toont de app de laatst opgehaalde gegevens met het tijdstip waarop ze zijn opgehaald. Radar van meer dan een half uur oud, radar die al voorbij is en metingen van meer dan een uur oud worden dan niet meer getoond. Een verzoek zonder antwoord na 15 seconden telt als mislukt; daarna probeert de app het na een halve minuut opnieuw, en bij elke volgende mislukking iets later, tot eens per 5 minuten. <b>Buiten Nederland</b> heeft de app geen verwachting: de modellen en de radar van het KNMI dekken alleen Nederland en een rand eromheen. De app zegt dat dan, en biedt de laatste plaats in Nederland aan.',
     'De modellen haalt de server van de app zelf op: HARMONIE en het HARMONIE-ensemble bij het KNMI, het <b>ECMWF-ensemble</b> bij ECMWF (open data). Van ECMWF neemt de app de berekeningen van 0 en 12 uur UTC, die ongeveer acht uur later klaar zijn: 50 berekeningen op een raster van 25 km, tot een week vooruit. Zonsopkomst, schemer en zonshoogte worden in de app zelf berekend.',
     `<b>Het deel van vandaag dat voorbij is</b> (de dagpagina van vandaag, en de laagste en hoogste temperatuur, het weerbeeld en de regen van vandaag in Overzicht) komt uit metingen die de server van de app bewaart: de temperatuur, de wind en de laagste en hoogste temperatuur van één KNMI-station binnen ${OBS_MAX_KM} km (het dichtstbijzijnde, de hele dag hetzelfde), de regen per uur van de gemeten KNMI-radar op jouw plek (1 km, bijgesteld met regenmeters), en het weerbeeld zoals bij nu: overdag uit de zon van de stations binnen ${OBS_SKY_KM} km, 's nachts uit de bewolking die het dichtstbijzijnde station meet, en mist uit het gemeten zicht. Wat niet gemeten is, blijft de verwachting; de tooltip zegt per uur wat het is.`,
   ];
@@ -3291,7 +3417,7 @@ function renderInfo(c) {
     ['Wat betekent een neerslagstaaf?', [READ[0]]],
     ['Hoe lees ik de wind en de boom?', [READ[1]]],
     ['Hoe telt de app bewolking?', [READ[2]]],
-    ['Wat gebeurt er zonder verbinding?', [SRC[7]]],
+    ['Wat gebeurt er zonder verbinding, of buiten Nederland?', [SRC[7]]],
     ['Waarschuwt de app voor gevaarlijk weer?', ['<b>Waarschuwingen</b> (code geel, oranje en rood) zijn die van het KNMI voor jouw plek, ook als ze pas later ingaan. Ze staan bovenaan Overzicht, de ernstigste eerst; tik erop voor de uitleg en het advies van het KNMI.']],
   ];
   const faq = h('section', 'card info faq');
@@ -3415,8 +3541,9 @@ function skyScene(now = new Date()) {
   const nc = state.nowcast && state.nowcast.length ? state.nowcast[0].v : null;
   let rain = nc != null ? nc : iv && iv.precipitation != null ? iv.precipitation : 0;
   let kind = 'clear'; try { kind = nowKind(now); } catch (e) {}
-  if (kind === 'rain' && rain < 0.3) rain = 0.5;
-  const snowing = /sneeuw/.test(desc) || (iv && iv.snowfall > 0) || (code >= 71 && code <= 77) || code === 85 || code === 86;
+  if (isPrecip(kind) && rain < 0.3) rain = 0.5;
+  // v59: the sky snows when the tile says snow (nowKind), so sky and icon agree; the old signs stay as well
+  const snowing = kind === 'snow' || /sneeuw/.test(desc) || (iv && iv.snowfall > 0) || (code >= 71 && code <= 77) || code === 85 || code === 86;
   const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
   let sunP = 0.5;
   try {
@@ -4234,7 +4361,8 @@ function runTests() {
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
     weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
-    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind
+    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,
+    snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY
   };
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');

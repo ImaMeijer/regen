@@ -19,7 +19,8 @@ window.RegenTests = function runTests(R) {
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
     weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
-    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind
+    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,
+    snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY
   } = R;
 
   const results = [];
@@ -50,7 +51,7 @@ window.RegenTests = function runTests(R) {
     for (const m of MODELS) {
       const n = hoursValid[m.key];
       for (const v of VARS) {
-        hourly[`${v}_${m.id}`] = Array.from({ length: 96 }, (_, i) => (i < n ? (v === 'precipitation' ? 0 : v.startsWith('cloud') ? 40 : v === 'wind_direction_10m' ? 200 : v === 'visibility' ? 20000 : 10) : null));
+        hourly[`${v}_${m.id}`] = Array.from({ length: 96 }, (_, i) => (i < n ? (v === 'precipitation' || v === 'snowfall' ? 0 : v.startsWith('cloud') ? 40 : v === 'wind_direction_10m' ? 200 : v === 'visibility' ? 20000 : 10) : null));
       }
     }
     mut(hourly);
@@ -730,7 +731,7 @@ window.RegenTests = function runTests(R) {
       eq(f4.models.harmonie.instant[1].temperature_2m, 10, why + ': HARMONIE blijft'); ok(!en || !en.bands.temperature_2m[0].plain, why + ': de band blijft');
     }
   });
-  test('v57: de uurstrook en Per uur tonen de bijgestuurde temperatuur; het zekerheidswoord blijft van de band van 8 van de 10', () => {
+  test('v57: de uurstrook en Per uur tonen de bijgestuurde temperatuur; het woord "onzeker" blijft van de band van 8 van de 10', () => {
     const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast, z: state.horizon };
     try {
       state.forecast = withDays(mkJson({ harmonie: 96 }), NOW, 52.37, 4.9); state.ecmwf = null; state.nowcast = null; state.horizon = null;
@@ -1160,10 +1161,10 @@ window.RegenTests = function runTests(R) {
     const r = nextRain(mkNc(ncFrom, 24), H, mkEns({ 22: 0.5 }), NOW);
     eq(r.kind, 'model'); eq(r.t.getHours(), 22); eq(r.t.getMinutes(), 15);
   });
-  test('eerstvolgende neerslag: onder 0,5 mm is droog, met het natste uur erbij', () => {
+  test('eerstvolgende neerslag: onder 0,5 mm en een kans onder de helft is droog, met het natste uur erbij', () => {
     const H = mkH(p => { p[24] = 0.3; p[25] = 0.1; }); // 23–24 en 00–01 te weinig
-    const r = nextRain(mkNc(ncFrom, 24), H, mkEns({ 23: 0.9 }), NOW);
-    eq(r.kind, 'dry', 'hoge kans maakt het niet nat'); near(r.maxMm, 0.3, 1e-9); eq(r.maxT.getHours(), 23);
+    const r = nextRain(mkNc(ncFrom, 24), H, mkEns({ 23: 0.4 }), NOW);
+    eq(r.kind, 'dry', 'kans 40% maakt het niet nat (v59: vanaf 50% wel, zie QA-7)'); near(r.maxMm, 0.3, 1e-9); eq(r.maxT.getHours(), 23);
     eq((r.until - H.instant[0].t) / HOUR, 48, 'droog t/m 48 uur vooruit');
     eq(nextRain(null, mkH(() => {}), null, NOW).maxMm, null, 'helemaal droog: geen natste uur');
   });
@@ -1477,26 +1478,31 @@ window.RegenTests = function runTests(R) {
       try { localStorage.removeItem('regen.proef'); } catch (e) {} render();
     }
   });
-  test('v26: één band (8 van de 10) overal, met één naam; een woord voor hoe zeker een dag is', () => {
+  test('v26/v59: één band (8 van de 10) overal, met één naam; alleen "temperatuur onzeker" bij een brede band', () => {
     eq(ENS_BAND.join(), '0.1,0.9', 'band 10–90%');
     const saved = { e: state.ens, f: state.forecast };
     try {
       state.ens = { bands: { temperature_2m: [] }, prob: [] };
       eq(BAND_NAME, '8 van de 10 berekeningen', 'de naam van de band');
-      eq(certainty({ day: new Date(2026, 10, 9), mxLo: 8, mxHi: 9.5 }).word, 'zeker');
-      eq(certainty({ day: new Date(2026, 10, 9), mxLo: 7, mxHi: 10 }).word, 'vrij zeker');
-      eq(certainty({ day: new Date(2026, 10, 9), mxLo: 5, mxHi: 11 }).word, 'onzeker');
+      eq(certainty({ day: new Date(2026, 10, 9), mxLo: 8, mxHi: 9.5 }).unsure, false, 'smalle band: geen woord (was "zeker")');
+      eq(certainty({ day: new Date(2026, 10, 9), mxLo: 7, mxHi: 10.9 }).unsure, false, '3,9°: geen woord (was "vrij zeker")');
+      eq(certainty({ day: new Date(2026, 10, 9), mxLo: 5, mxHi: 9 }).unsure, true, 'vanaf 4°: onzeker');
       // an ECMWF day: the members' daily maxima give the band
       const e = parseEcmwf(mkEnsJson(3, 10, ECMWF_VARS, (v, m, i) => v === 'temperature_2m' ? 5 + m + (i % 24 === 14 ? 5 : 0)
         : v === 'wind_speed_10m' ? 10 : v === 'wind_direction_10m' ? 200 : v === 'shortwave_radiation' ? null : 0), 52.37, 4.9, new Date(2026, 10, 2, 0));
       const d = e.days[1];
       ok(d.mxLo <= d.mx && d.mx <= d.mxHi && d.mnLo <= d.mn, 'band om de mediaan');
-      eq(certainty(d).word, d.mxHi - d.mxLo < 2 ? 'zeker' : d.mxHi - d.mxLo < 4 ? 'vrij zeker' : 'onzeker');
-      // the day tile carries the word, its numbers in the tooltip
-      const host = h('div'); dayHero(host, { ...d, chance: 0.05 });
-      const hint = host.querySelector('.hero .h');
-      ok(/ · (zeker|vrij zeker|onzeker)$/.test(hint.textContent), 'woord in de dagtegel: ' + hint.textContent);
+      eq(certainty(d).unsure, d.mxHi - d.mxLo >= 4);
+      // the day tile: "temperatuur onzeker" in front of the rain for a wide band, nothing for a narrow one; the numbers
+      // in the tooltip either way. Never "zeker" behind the chance of rain (v59, QA-8).
+      const wide = { ...d, chance: 0.4, mxLo: 4, mxHi: 9 }, narrow = { ...d, chance: 0.05, mxLo: 8, mxHi: 9 };
+      let host = h('div'); dayHero(host, wide);
+      let hint = host.querySelector('.hero .h');
+      eq(hint.textContent, 'temperatuur onzeker · kans op regen overdag 40%', 'brede band');
       ok(hint.title.startsWith('8 van de 10 berekeningen: hoogste temperatuur'), 'getallen in de tooltip');
+      host = h('div'); dayHero(host, narrow); hint = host.querySelector('.hero .h');
+      eq(hint.textContent, 'overdag droog', 'smalle band: alleen de regen');
+      ok(!/zeker/.test(hint.textContent) && hint.title.startsWith('8 van de 10'), 'geen woord, wel de getallen');
       state.ens = null; eq(certainty({ day: new Date(2026, 10, 9) }), null, 'zonder ensemble geen woord');
     } finally { state.ens = saved.e; state.forecast = saved.f; }
   });
@@ -1596,6 +1602,117 @@ window.RegenTests = function runTests(R) {
       state.warnings = []; warnBlock(e, now); eq(e.children.length, 0, 'geen waarschuwing, geen kaart');
       state.warnings = null; warnBlock(e, now); eq(e.children.length, 0);
     } finally { state.warnings = saved; }
+  });
+
+  // ---- v59: iteratie 1 van het QA-rapport ----
+  test('v59 (QA-26): nooit "-0", ook niet in de weeklijst', () => {
+    eq(fmtNum(-0.3, 0), '0'); eq(fmtNum(-0.04, 1), '0,0'); eq(fmtNum(-0.6, 0), '-1'); eq(fmtNum(0.4, 0), '0'); eq(fmtNum(-2.4, 1), '-2,4'); eq(fmtNum(null), '–');
+  });
+  test('v59 (QA-7): "kans op regen" als de helft van het ensemble regen geeft en de eigen berekening niet', () => {
+    eq(RAIN_CHANCE, 0.5);
+    const H = mkH(p => { p[24] = 0.3; }); // 23–24 maar 0,3 mm in de eigen berekening
+    let r = nextRain(mkNc(ncFrom, 24), H, mkEns({ 23: 0.6 }), NOW);
+    eq(r.kind, 'chance', 'staaf onder 0,5 mm, kans 60%'); eq(r.t.getHours(), 23); eq(r.prob, 0.6); near(r.mm, 0.3, 1e-9);
+    r = nextRain(mkNc(ncFrom, 24), H, mkEns({ 23: 0.45 }), NOW);
+    eq(r.kind, 'dry', 'onder de helft blijft droog');
+    r = nextRain(mkNc(ncFrom, 24), mkH(p => { p[24] = 1.2; }), mkEns({ 22: 0.7, 23: 0.1 }), NOW);
+    eq(r.kind, 'chance', 'het eerste uur telt: kans om 22 uur voor de staaf om 23 uur'); eq(r.t.getHours(), 22); eq(r.t.getMinutes(), 15, 'vanaf het einde van de radar');
+    r = nextRain(mkNc(ncFrom, 24), mkH(p => { p[24] = 1.2; }), mkEns({ 23: 0.05 }), NOW);
+    eq(r.kind, 'model', 'een staaf van 0,5 mm blijft regen, hoe laag de kans ook is (les van v14)');
+    // de woorden: regenregel en tegel op Regen
+    const saved = { f: state.forecast, e: state.ens, n: state.nowcast, o: state.obs, c: state.ecmwf };
+    try {
+      state.forecast = withDays(mkJson({ harmonie: 96 }, hh => { hh['precipitation_knmi_harmonie_arome_netherlands'][24] = 0.3; }), NOW, 52.37, 4.9);
+      state.ens = { prob: [{ t: new Date(2026, 9, 31, 23), tEnd: new Date(2026, 10, 1, 0), v: 0.6 }], bands: {}, dayChance: [] };
+      state.nowcast = mkNc(ncFrom, 24); state.obs = null; state.ecmwf = null;
+      const row = rainRow();
+      ok(/^Kans op regen (om|vanaf) /.test(row.querySelector('.rt').textContent), row.querySelector('.rt').textContent);
+      ok(row.classList.contains('wet'), 'blauw, net als regen');
+      const page = h('div'); renderRain(page);
+      eq(page.querySelector('.hero .l').textContent, 'Kans op regen');
+      eq(page.querySelector('.hero .h').textContent, 'kans 60% · eigen berekening 0,3 mm');
+    } finally { Object.assign(state, { forecast: saved.f, ens: saved.e, nowcast: saved.n, obs: saved.o, ecmwf: saved.c }); }
+  });
+  test('v59 (QA-14): sneeuw is een eigen weerbeeld', () => {
+    eq(forecastKind({ cloud: 100, rain: 0.5, snow: 0.8 }), 'snow'); eq(forecastKind({ cloud: 100, rain: 0.5, snow: 0.3 }), 'rain');
+    eq(forecastKind({ cloud: 100, rain: 0.05, snow: 1 }), 'cloud', 'onder 0,1 mm geen neerslag');
+    near(snowShare({ precipitation: 1, snowfall: 0.7 }, 5), 1, 1e-9, '0,7 cm sneeuw is 1 mm water');
+    near(snowShare({ precipitation: 2, snowfall: 0.7 }, -3), 0.5, 1e-9, 'het model gaat voor de temperatuur');
+    eq(snowShare({ precipitation: 0.6, model: 0, snowfall: 0 }, 0.5), 1, 'radaruur zonder modelregen: de temperatuur, ≤ 1° is sneeuw');
+    eq(snowShare(null, 1.5), 0); eq(snowShare(null, null), null);
+    eq(descKind('Lichte sneeuwbui'), 'snow'); eq(descKind('Natte sneeuw'), 'snow'); eq(descKind('Lichte regen'), 'rain'); eq(descKind('Hagel'), 'rain');
+    eq(dayKindOf(['snow', 'snow', 'rain', 'cloud']), 'snow'); eq(dayKindOf(['snow', 'rain', 'rain', 'cloud']), 'rain'); eq(dayKindOf(['snow', 'cloud', 'cloud', 'cloud']), 'cloud');
+    eq(blockKind(['snow', 'snow', 'fog']), 'snow');
+    const ri = KIND_RANK.indexOf('rain'), si = KIND_RANK.indexOf('snow'), ci = KIND_RANK.indexOf('cloud');
+    eq(si, ri + 1, 'sneeuw na regen'); eq(KIND_RANK.indexOf('fog'), KIND_RANK.length - 1, 'mist blijft achteraan');
+    eq(medianKind([ci, si]), 'snow', 'bewolkt en sneeuw wordt geen regen'); eq(medianKind([ci, ri]), 'rain');
+    eq(ICON_WORDS.snow, 'sneeuw'); eq(SUN_WORDS.snow, 'sneeuw'); eq(sunWeatherKind({ cloud: 90, rain: 0.4, snow: true }), 'snow');
+    const g = weatherIcon(0, 0, 'snow', false);
+    ok(g.querySelector('.flakes line') && g.querySelector('.cloud') && !g.querySelector('.drops'), 'wolk met vlokjes, geen druppels');
+    eq(g.querySelector('title').textContent, 'sneeuw');
+    // een HARMONIE-uur met sneeuw: icoon, regenregel en zin
+    const saved = { f: state.forecast, e: state.ens, n: state.nowcast, o: state.obs, c: state.ecmwf };
+    try {
+      state.forecast = withDays(mkJson({ harmonie: 96 }, hh => {
+        hh['precipitation_knmi_harmonie_arome_netherlands'][24] = 1.0; hh['snowfall_knmi_harmonie_arome_netherlands'][24] = 0.7;
+      }), NOW, 52.37, 4.9);
+      state.ens = null; state.nowcast = mkNc(ncFrom, 24); state.obs = null; state.ecmwf = null;
+      const H = state.forecast.models.harmonie, p = H.interval.find(q => q.t.getHours() === 23);
+      ok(hourIsSnow(H, p), 'het uur 23–24 is sneeuw');
+      eq(hourKind(p, H.instant.find(r => r.t.getTime() === p.t.getTime())), 'snow');
+      ok(/^Sneeuw (om|vanaf) /.test(rainRow().querySelector('.rt').textContent), rainRow().querySelector('.rt').textContent);
+      ok(/ sneeuw\./.test(weatherLine(new Date(NOW))), weatherLine(new Date(NOW)));
+      // nu: de radar is nat; het station beslist, anders de gemeten temperatuur
+      state.nowcast = mkNc(new Date(2026, 9, 31, 20, 15), 24, { 0: 1 });
+      state.obs = { temp: 3, feel: 1, time: new Date(2026, 9, 31, 20, 10), station: 'Test', dist: 3, desc: 'Lichte sneeuw', sky: null };
+      eq(nowKind(new Date(NOW)), 'snow', 'station zegt sneeuw');
+      state.obs = { ...state.obs, desc: 'Lichte regen', temp: 0.5 }; eq(nowKind(new Date(NOW)), 'rain', 'station zegt regen: regen, ook bij 0,5°');
+      state.obs = { ...state.obs, desc: 'Zwaar bewolkt', temp: 0.5 }; eq(nowKind(new Date(NOW)), 'snow', 'zonder woord: 0,5° gemeten is sneeuw');
+      state.obs = { ...state.obs, desc: 'Zwaar bewolkt', temp: 4 }; eq(nowKind(new Date(NOW)), 'rain');
+    } finally { Object.assign(state, { forecast: saved.f, ens: saved.e, nowcast: saved.n, obs: saved.o, ecmwf: saved.c }); }
+    // ECMWF: een lid sneeuwt bij 1° of minder
+    const e = parseEcmwf(mkEnsJson(3, 10, ECMWF_VARS, (v, m, i) => v === 'temperature_2m' ? -2 : v === 'precipitation' ? 0.5
+      : v === 'wind_speed_10m' ? 10 : v === 'wind_direction_10m' ? 200 : v === 'shortwave_radiation' ? null : 100), 52.37, 4.9, new Date(2026, 10, 2, 0));
+    eq(e.days[1].kind, 'snow', 'een koude natte ECMWF-dag is sneeuw'); eq(e.hours[30].kind, 'snow');
+  });
+  test('v59 (QA-8): alleen "temperatuur onzeker", op de dag van vandaag achter de temperatuur', () => {
+    eq(UNSURE_DEG, 4);
+    const saved = { e: state.ens, f: state.forecast, o: state.obs, n: state.nowcast, c: state.ecmwf };
+    try {
+      // the warmest hour of today still to come (23:00), with a wide band there
+      state.forecast = withDays(mkJson({ harmonie: 96 }, hh => { hh['temperature_2m_knmi_harmonie_arome_netherlands'][23] = 14; }), NOW, 52.37, 4.9);
+      state.obs = null; state.nowcast = null; state.ecmwf = null;
+      state.ens = ensOct31((v, m) => (v === 'temperature_2m' ? 4 + m / 2 : 0)); // 15 berekeningen van 4 tot 11°: breed
+      const d0 = weekDays()[0];
+      const page = h('div'); renderOverview(page, d0, new Date(NOW));
+      const hint = page.querySelector('.hero .h');
+      ok(/vandaag .+ · temperatuur onzeker$/.test(hint.textContent), hint.textContent);
+    } finally { Object.assign(state, { ens: saved.e, forecast: saved.f, obs: saved.o, nowcast: saved.n, ecmwf: saved.c }); }
+  });
+  test('v59 (QA-1): buiten Nederland een eigen melding, met de laatste plaats in Nederland', () => {
+    const saved = { loc: state.loc, out: state.outside, keep: localStorage.getItem(LAST_NL_KEY) };
+    try {
+      localStorage.removeItem(LAST_NL_KEY);
+      saveLastNl({ name: 'Mijn locatie', here: true, named: false, lat: 48.85, lon: 2.35 });
+      eq(lastNl(), null, 'een plek zonder naam wordt niet bewaard');
+      saveLastNl({ name: 'Utrecht', admin: 'Utrecht', lat: 52.09, lon: 5.12 });
+      eq(lastNl().name, 'Utrecht');
+      state.loc = { name: 'Mijn locatie', admin: '', lat: 48.85, lon: 2.35, here: true, named: false };
+      let s = outsideState();
+      ok(/buiten Nederland/.test(s.textContent) && !/verbinding/.test(s.textContent), s.textContent);
+      const btns = [...s.querySelectorAll('button')].map(b => b.textContent);
+      eq(btns.join(' | '), 'Toon Utrecht | Kies een plaats in Nederland');
+      state.loc = { name: 'Utrecht', admin: 'Utrecht', lat: 52.09, lon: 5.12 };
+      s = outsideState(); eq(s.querySelectorAll('button').length, 1, 'de plaats zelf wordt niet nog eens aangeboden');
+    } finally {
+      state.loc = saved.loc; state.outside = saved.out;
+      if (saved.keep == null) localStorage.removeItem(LAST_NL_KEY); else localStorage.setItem(LAST_NL_KEY, saved.keep);
+    }
+  });
+  test('v59 (QA-20): time-out op elk verzoek en steeds langer wachten na een fout', () => {
+    eq(FETCH_TIMEOUT, 15000);
+    eq(retryDelay(1), 30000); eq(retryDelay(2), 60000); eq(retryDelay(3), 120000); eq(retryDelay(4), 240000); eq(retryDelay(5), 300000); eq(retryDelay(9), 300000);
+    ok(/AbortController/.test(fetchOk.toString()) && /status/.test(fetchOk.toString()), 'fetchOk breekt af en geeft de status mee');
   });
 
   nav.stack = []; // tests that open a page and do not come back leave it behind; the app is back on a tab
