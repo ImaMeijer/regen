@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import functools
+import http.client
 import json
 import logging
 import math
@@ -47,6 +48,30 @@ def _get(url: str, headers: dict | None = None, timeout: float = 120) -> tuple[b
     req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(), dict(r.headers)
+
+
+GET_WAIT = (5, 20, 60)   # seconds before the 2nd, 3rd and 4th try of one request
+
+
+def get_patiently(url: str, headers: dict | None = None, timeout: float = 120, get=_get, sleep=time.sleep) -> tuple[bytes, dict]:
+    """One request with a few more tries when the connection breaks or the server has a passing error (5xx). On 6 December
+    2026 ECMWF closed the connection a few times in the middle of a run ("Remote end closed connection without
+    response"): one dropped request out of ±470 cost the whole run of 25 minutes, four times, and then the run was given
+    up. A 4xx (a file that is not there) is not tried again."""
+    for k in range(len(GET_WAIT) + 1):
+        try:
+            return get(url, headers, timeout)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or k == len(GET_WAIT):
+                raise
+            why = f'HTTP {e.code}'
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+            if k == len(GET_WAIT):
+                raise
+            why = str(e) or type(e).__name__
+        log.warning('ecmwf: %s mislukt (%s); opnieuw over %d s', url.rsplit('/', 1)[-1], why, GET_WAIT[k])
+        sleep(GET_WAIT[k])
+    raise AssertionError('unreachable')
 
 
 def exists(url: str) -> bool:
@@ -132,7 +157,7 @@ def decode(data: bytes):
         eccodes.codes_release(h)
 
 
-def process_run(run: dt.datetime, store: RunStore, getter=_get, steps=STEPS) -> dict:
+def process_run(run: dt.datetime, store: RunStore, getter=get_patiently, steps=STEPS) -> dict:
     """Fetch and keep one run: array (member, param, step, y, x) float32, as delivered (accumulations still summed)."""
     crop, arr, members = None, None, None
     t0 = time.monotonic()

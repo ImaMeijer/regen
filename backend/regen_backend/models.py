@@ -178,30 +178,53 @@ class ModelWorker:
         return queued
 
     # ---- ECMWF: every half hour a look whether a newer run is complete ----
-    def ecmwf_once(self, now: dt.datetime | None = None) -> dict | None:
-        run = ecmwf.latest_run(now or dt.datetime.now(UTC))
+    # QA-35 (6 December 2026): the 4 attempts of a run all fell within a few minutes, and after them the run was never
+    # tried again; the run of 00 UTC that day was lost to a few dropped connections, and days 3 to 7 stayed on the run
+    # of the day before. Now a new round of MAX_TRIES starts ECMWF_ROUND_AFTER after the last attempt, at most
+    # ECMWF_ROUNDS rounds per run (a crash still counts, so a restart loop stays bounded).
+    ECMWF_ROUND_AFTER = 2 * 3600
+    ECMWF_ROUNDS = 3
+
+    def ecmwf_once(self, now: dt.datetime | None = None, process=None) -> dict | None:
+        now = now or dt.datetime.now(UTC)
+        run = ecmwf.latest_run(now)
         store = self.stores['ecmwf']
         if run is None or store.has(run.strftime('%Y%m%d%H')):
             return None
         key = 'ecmwf-' + run.strftime('%Y%m%d%H')
+        stamp = key + '@'   # Unix time of the last attempt
+        t = self.tries()
+        done = t.get(key, 0)
+        if done >= MAX_TRIES * self.ECMWF_ROUNDS:
+            log.warning('ecmwf: run %s overgeslagen na %d mislukte pogingen', run.isoformat(), done)
+            return None
+        limit = (done // MAX_TRIES + 1) * MAX_TRIES   # the end of the round we are in
+        if done and done % MAX_TRIES == 0:            # a round is over: the next one after a pause
+            if now.timestamp() - t.get(stamp, 0) < self.ECMWF_ROUND_AFTER:
+                return None
+            log.info('ecmwf: run %s, nieuwe ronde na %d mislukte pogingen', run.isoformat(), done)
+            limit = done + MAX_TRIES
+        process = process or ecmwf.process_run
         delay = self.wait
-        for attempt in range(1, self.retries + 1):
+        while True:
             done = self.tries().get(key, 0)
-            if done >= MAX_TRIES:
-                log.warning('ecmwf: run %s overgeslagen na %d mislukte pogingen', run.isoformat(), MAX_TRIES)
+            if done >= limit:
+                log.warning('ecmwf: run %s mislukt na %d pogingen; opnieuw over %d uur', run.isoformat(), done,
+                            self.ECMWF_ROUND_AFTER // 3600)
                 return None
             self._set_tries(key, done + 1)
+            self._set_tries(stamp, int(dt.datetime.now(UTC).timestamp()))
             try:
-                meta = ecmwf.process_run(run, store)
+                meta = process(run, store)
                 self._set_tries(key, None)
+                self._set_tries(stamp, None)
                 log.info('ecmwf: run %s verwerkt in %d s, %d MB, %d leden', meta['run'], meta['seconds'], meta['megabytes'], len(meta['members']))
                 return meta
             except Exception as e:  # noqa: BLE001
-                log.warning('ecmwf: run %s mislukt (poging %d van %d): %s', run.isoformat(), attempt, self.retries, e)
-                if attempt < self.retries:
+                log.warning('ecmwf: run %s mislukt (poging %d): %s', run.isoformat(), done + 1, e)
+                if done + 1 < limit:
                     time.sleep(delay)
                     delay *= 2
-        return None
 
     def ecmwf_loop(self, every: float = 1800) -> None:
         while True:
