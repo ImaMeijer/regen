@@ -18,7 +18,8 @@ window.RegenTests = function runTests(R) {
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
-    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR
+    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
+    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange
   } = R;
 
   const results = [];
@@ -653,6 +654,96 @@ window.RegenTests = function runTests(R) {
         ok(xs.every((x, i) => !i || x - xs[i - 1] >= WIND_MARK_GAP - 0.5), what + ': ruimte tussen de rondjes: ' + xs.map(x => x.toFixed(0)).join(' '));
         ok(![...page.querySelectorAll('.chart svg text')].some(e => /^[NOZW]{1,3}$/.test(e.textContent)), what + ': geen windrichtingletters in de grafiek');
       }
+    } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; state.horizon = saved.z; }
+  });
+  // v57: the temperature follows the measurement of now through the ensemble
+  const ensOct31 = (fill, members = 15, vars = ['precipitation', 'temperature_2m']) => {
+    const j = mkEnsJson(4, members, vars, fill);
+    j.hourly.time = j.hourly.time.map((_, i) => { const d = new Date(2026, 9, 31, 0); d.setHours(i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:00`; });
+    return parseEnsemble(j, NOW, 52.37, 4.9);
+  };
+  test('v57: de plek van een meting tussen de berekeningen: 0 de laagste, 1 de hoogste, erbuiten met het verschil', () => {
+    const s = [1, 2, 3, 4, 5, 6, 7];
+    near(placeIn(s, 6).p, 5 / 6, 1e-9, 'de tweede van boven van zeven'); eq(placeIn(s, 6).out, 0);
+    near(placeIn(s, 2.5).p, 1.5 / 6, 1e-9, 'tussen twee berekeningen in');
+    for (const v of [1, 2.5, 4, 6.9, 7]) near(quantile(s, placeIn(s, v).p), v, 1e-9, 'de plek geeft de meting terug');
+    const under = placeIn(s, 0.2), over = placeIn(s, 7.5);
+    eq(under.p, 0); near(under.out, -0.8, 1e-9, 'onder alle berekeningen'); eq(over.p, 1); near(over.out, 0.5, 1e-9, 'boven alle');
+    near(placeIn([5, 5, 5, 6, 7], 5).p, 0.25, 1e-9, 'gelijke waarden: het midden ervan'); eq(placeIn([4], 4).p, 0.5); eq(placeIn([], 4), null);
+    // between the hours every member goes straight from its one hour to the next; a member without both is left out
+    const at = (hh, mm = 0) => new Date(2026, 9, 31, hh, mm);
+    const e = { tempRuns: { t: [at(20), at(21)], v: [[8, 10], [9, 9], [null, 7]] } };
+    eq(ensTempsAt(e, at(20, 30)).join(' '), '9 9', 'halverwege het uur'); eq(ensTempsAt(e, at(21)).join(' '), '7 9 10'); eq(ensTempsAt(e, at(20)).join(' '), '8 9');
+    eq(ensTempsAt(e, at(19)).join(' '), '8 9', 'voor het eerste uur: het eerste'); eq(ensTempsAt(null, at(20)).length, 0);
+  });
+  test('v57: de zeven lijnen van Ima: de tweede van boven gekozen, de band houdt op bij de bovenste en reikt eronder even ver als rond het midden', () => {
+    const s = [1, 2, 3, 4, 5, 6, 7], t0 = new Date(NOW);
+    const mid = collapsedAt({ ...placeIn(s, 4), t0 }, s, t0);
+    near(mid.v, 4, 1e-9); near(mid.lo, quantile(s, ENS_BAND[0]), 1e-9); near(mid.hi, quantile(s, ENS_BAND[1]), 1e-9, 'in het midden: de gewone band van 8 van de 10');
+    const top = collapsedAt({ ...placeIn(s, 6), t0 }, s, t0);
+    near(top.v, 6, 1e-9, 'de lijn is de gekozen plek'); eq(top.hi, 7, 'boven de lijn is er nog één: de band houdt daar op');
+    near(top.v - top.lo, mid.v - mid.lo, 1e-9, 'eronder even ver als anders rond het midden'); near(top.lo, 3.6, 1e-9);
+    // the place goes back to the middle: half the distance after COLLAPSE_HALF, and so does a measurement outside all
+    const later = collapsedAt({ ...placeIn(s, 6), t0 }, s, new Date(t0.getTime() + COLLAPSE_HALF));
+    near(later.p, 0.5 + (5 / 6 - 0.5) / 2, 1e-9, 'na de halfwaardetijd half zo ver van het midden'); near(later.v, 5, 1e-9);
+    const out = { ...placeIn(s, 0), t0 }; // a degree under the lowest
+    const o0 = collapsedAt(out, s, t0), o1 = collapsedAt(out, s, new Date(t0.getTime() + COLLAPSE_HALF));
+    eq(o0.v, 0, 'buiten alle berekeningen: de lijn begint toch op de meting'); eq(o0.lo, 0, 'en de band heeft niets onder de lijn');
+    near(o0.hi, quantile(s, BAND_REACH) - 1, 1e-9); near(o1.v, quantile(s, 0.25) - 0.5, 1e-9, 'het verschil halveert mee');
+    near(collapsedAt(out, s, new Date(t0.getTime() - HOUR)).v, 0, 1e-9, 'voor de meting: de plek zelf');
+  });
+  test('v57: de temperatuur na nu volgt de meting: geen sprong terug naar HARMONIE, de band om de gekozen plek, de dagen tellen mee', () => {
+    const fc = () => withDays(mkJson({ harmonie: 96 }), NOW, 52.37, 4.9); // HARMONIE: 10 degrees, every hour
+    const spread = (v, m) => (v === 'temperature_2m' ? 8 + m / 5 : 0);       // 15 runs from 8,0 to 10,8, the middle 9,4
+    const obs = temp => ({ temp, time: new Date(2026, 9, 31, 20, 10), station: 'Test', dist: 3 });
+    const f = fc(), e = ensOct31(spread), T = f.models.harmonie;
+    eq(f.days[0].mn, 10, 'vooraf: vandaag 10 tot 10');
+    const c = collapseTemp(f, e, obs(8.2));
+    near(c.p, 1 / 14, 1e-9, 'gemeten 8,2: de op één na koudste van de vijftien'); eq(c.out, 0); eq(c.n, 15); eq(e.collapse, c);
+    near(T.instant[0].temperature_2m, 8.2, 1e-9, 'het uur van nu ligt op de meting'); eq(T.instant[0].model_temperature, 10, 'wat HARMONIE zelf gaf blijft bewaard');
+    ok(T.instant[1].temperature_2m > 8.2 && T.instant[1].temperature_2m < 8.3, 'het volgende uur vlak erbij, niet terug naar 10: ' + T.instant[1].temperature_2m);
+    ok(T.instant.slice(0, 48).every((r, i, a) => !i || r.temperature_2m >= a[i - 1].temperature_2m), 'daarna langzaam terug naar het midden');
+    near(T.instant[36].temperature_2m, 9.4 - 1.2 * Math.pow(0.5, (36 * HOUR - 10 * 60e3) / COLLAPSE_HALF), 0.006, 'na 36 uur nog een kwart van de afstand tot het midden');
+    eq(T.instant[1].apparent_temperature, T.instant[1].temperature_2m, 'voelt als schuift evenveel mee (was ook 10)');
+    const b = e.bands.temperature_2m;
+    near(b[0].line, 8.2, 1e-9); eq(b[0].lo, 8, 'onder de lijn is er nog één berekening: de band houdt op bij de koudste');
+    near(b[0].hi, 8 + (1 / 14 + BAND_REACH) * 2.8, 1e-9, 'erboven even ver als anders rond het midden');
+    near(b[0].plain.lo, 8.28, 1e-9); near(b[0].plain.hi, 10.52, 1e-9, 'de gewone band van 8 van de 10 blijft bewaard');
+    ok(b.every(r => r.lo <= r.line + 1e-9 && r.line <= r.hi + 1e-9), 'de lijn ligt overal in zijn band');
+    ok(b[b.length - 1].hi - b[b.length - 1].lo > b[0].hi - b[0].lo + 0.5, 'verder weg komt de band terug naar zijn volle breedte');
+    near(f.days[0].mn, 8.2, 1e-9, 'vandaag: het laagste is nu de avond op de meting'); eq(f.days[0].mx, 10);
+    ok(f.days[1].mx < 9.4 && f.days[1].mn > 8.2, 'morgen telt met de bijgestuurde uren: ' + f.days[1].mn + ' tot ' + f.days[1].mx);
+    // a measurement under all runs: the line starts at the measurement, with nothing of the band under it
+    const f2 = fc(), e2 = ensOct31(spread), c2 = collapseTemp(f2, e2, obs(7));
+    eq(c2.p, 0); near(c2.out, -1, 1e-9); near(f2.models.harmonie.instant[0].temperature_2m, 7, 1e-9, 'buiten het ensemble: de lijn begint op de meting');
+    near(e2.bands.temperature_2m[0].lo, 7, 1e-9, 'de band heeft niets onder de lijn');
+    // the ensemble stops before HARMONIE: after its last hour the line keeps its distance to HARMONIE's own run
+    const f3 = fc(), e3 = ensOct31((v, m, i) => (i >= 60 ? null : spread(v, m))), T3 = f3.models.harmonie;
+    collapseTemp(f3, e3, obs(8.2));
+    const b3 = e3.bands.temperature_2m, last = T3.instant.findIndex(r => r.t.getTime() === b3[b3.length - 1].t.getTime());
+    ok(last > 0 && last < T3.instant.length - 1, 'het ensemble stopt eerder dan HARMONIE: ' + last);
+    eq(T3.instant[last + 1].temperature_2m, T3.instant[last].temperature_2m, 'na het laatste uur van het ensemble zonder sprong verder');
+    // nothing to choose with: HARMONIE's own run and the plain band stay
+    const few = ensOct31((v, m, i) => (i >= 21 && m >= 4 ? null : spread(v, m))); // from 21:00 only 4 runs: 4 at the moment of the reading
+    for (const [o, en, why] of [[null, ensOct31(spread), 'zonder meting'], [obs(null), ensOct31(spread), 'meting zonder temperatuur'], [obs(8.2), null, 'zonder ensemble'], [obs(8.2), few, 'minder dan 5 berekeningen op het moment van de meting']]) {
+      const f4 = fc(); eq(collapseTemp(f4, en, o), null, why);
+      eq(f4.models.harmonie.instant[1].temperature_2m, 10, why + ': HARMONIE blijft'); ok(!en || !en.bands.temperature_2m[0].plain, why + ': de band blijft');
+    }
+  });
+  test('v57: de uurstrook en Per uur tonen de bijgestuurde temperatuur; het zekerheidswoord blijft van de band van 8 van de 10', () => {
+    const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast, z: state.horizon };
+    try {
+      state.forecast = withDays(mkJson({ harmonie: 96 }), NOW, 52.37, 4.9); state.ecmwf = null; state.nowcast = null; state.horizon = null;
+      state.ens = ensOct31((v, m) => (v === 'temperature_2m' ? 8 + m / 5 : 0));
+      state.obs = { temp: 8.2, feel: 7, time: new Date(2026, 9, 31, 20, 10), station: 'Test', dist: 3, desc: 'Zwaar bewolkt', sky: null };
+      const temps = () => [...hourStrip(new Date(NOW)).querySelectorAll('.hour:not(.sun) .ht')].slice(0, 4).map(x => x.textContent).join(' ');
+      eq(temps(), '8° 10° 10° 10°', 'zonder bijsturen: gemeten 8, het uur erna terug naar 10');
+      collapseTemp(state.forecast, state.ens, state.obs);
+      eq(temps(), '8° 8° 8° 8°', 'bijgestuurd: de uren na nu sluiten aan op de meting');
+      const page = h('div'); renderOverview(page, null, new Date(NOW));
+      ok(page.querySelector('.chart svg path.band'), 'Per uur: de band om de lijn');
+      const s = certainty(weekDays()[1]);
+      near(s.lo, 8.28, 1e-9); near(s.hi, 10.52, 1e-9, 'het woord voor de dag kijkt naar de gewone band, niet naar de afgeknotte');
     } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.nowcast = saved.n; state.horizon = saved.z; }
   });
   test('v56: windrondje in de kleur van zijn windkracht (wit naar rood); beaufortAt geeft de plek op de schaal; om de hoeveel uur een rondje past', () => {

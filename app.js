@@ -1309,7 +1309,11 @@ function parseEnsemble(json, now = new Date(), lat = null, lon = null) {
   }
   bands.precipitation = pr;
   const horizon = prob.length ? prob[prob.length - 1].tEnd : null;
-  return { startHour, hours: prob.length, horizon, prob, bands, members: P.length, dayChance: lat != null ? ensDayChance(json, now, lat, lon) : [] };
+  // v57: the temperature of every member per hour, for the place of the measurement of now among them (collapseTemp);
+  // from the hour before this one, so a reading of a few minutes before the hour still lies between two hours
+  const j0 = Math.max(0, i0 - 1);
+  const tempRuns = { t: times.slice(j0), v: membersOf('temperature_2m').map(a => a.slice(j0)) };
+  return { startHour, hours: prob.length, horizon, prob, bands, tempRuns, members: P.length, dayChance: lat != null ? ensDayChance(json, now, lat, lon) : [] };
 }
 
 /* ---- days from an ensemble (Week) ---- */
@@ -1650,6 +1654,7 @@ async function load() {
   const H = state.forecast && state.forecast.models.harmonie;
   if (H) H.interval = blendRain(H.interval, state.nowcast); // every view (bars, icons, trees, totals) sees the radar hours
   applyMeasured(state.forecast, measured, lat, lon); // v43: the hours of today that have passed, as measured
+  collapseTemp(state.forecast, state.ens, state.obs); // v57: the hours ahead from the place of the measurement of now in the ensemble
   state.updated = now;
   document.body.classList.remove('loading');
   render();
@@ -2617,17 +2622,21 @@ function buildDays(fc, lat, lon, maxDays = 7) {
     const a = new Date(fc.startHour); a.setDate(a.getDate() + k); a.setHours(0, 0, 0, 0);
     const b = new Date(a); b.setDate(b.getDate() + 1);
     const n = Math.round((b - a) / HOUR), inDay = p => p.t >= a && p.t < b;
-    const rows = M.instant.filter(inDay);
-    const temps = rows.map(p => p.temperature_2m).filter(v => v != null);
-    // v43: a measured hour also brings the lowest and highest temperature of its 10-minute readings
-    const ext = rows.flatMap(p => [p.tmin, p.tmax]).filter(v => v != null);
+    const range = dayRange(M.instant.filter(inDay));
     const rain = H.interval.filter(inDay);
     const kind = dayKind(H, a, b, lat, lon);
-    if (kind == null || temps.length < n || rain.length < n) break;
+    if (kind == null || range.n < n || rain.length < n) break;
     const lightRain = rain.filter(p => isLightHour(p.t, lat, lon)).reduce((s, p) => s + p.precipitation, 0);
-    out.push({ day: a, kind, mn: Math.min(...temps, ...ext), mx: Math.max(...temps, ...ext), rain: lightRain, fog: fogParts(H, a) });
+    out.push({ day: a, kind, mn: range.mn, mx: range.mx, rain: lightRain, fog: fogParts(H, a) });
   }
   return out;
+}
+/* Lowest and highest temperature over the hourly rows of a day, and how many hours have one. v43: a measured hour
+   also brings the lowest and highest temperature of its 10-minute readings. */
+function dayRange(rows) {
+  const temps = rows.map(p => p.temperature_2m).filter(v => v != null);
+  const ext = rows.flatMap(p => [p.tmin, p.tmax]).filter(v => v != null);
+  return { n: temps.length, mn: Math.min(...temps, ...ext), mx: Math.max(...temps, ...ext) };
 }
 /* The forecast from this hour on, plus the days parsed from midnight so that today counts whole. */
 function withDays(json, now, lat, lon) {
@@ -2699,6 +2708,100 @@ function applyMeasured(f, meas, lat, lon) {
   if (today && f.days && f.days.length && sameDay(f.days[0].day, today.day)) f.days[0] = today;
   return f;
 }
+/* ---- v57: the temperature follows the measurement of now through the ensemble (Ima, 6 December 2026) ----
+   The tile of now is measured, the hours after it were HARMONIE's own run: measured 8°, the next hour 11°, then 10, 10,
+   9, 8 through the evening. Ima: "de wave function laten collapsen": see which run of the ensemble gave the measured
+   temperature at this moment, make that the line, and take the band around it by counting lines: as many above and
+   below as the band of 8 of the 10 has around the middle, and where the lines run out the band stops at the outermost.
+
+   The lines of an ensemble cross, so "the second from the top" is another run every hour. What is kept is therefore
+   the PLACE of the measurement among the members (0 the lowest, 1 the highest, 0,5 the middle), not one run:
+   - the line at an hour is the temperature at that place among the members of that hour;
+   - the band reaches BAND_REACH (0,4: half of the 8 of the 10) to either side of the place, cut at 0 and 1; at the
+     top of the ensemble the band has nothing above the line, as Ima described;
+   - a measurement outside all members (4 of 33 stations in the check) takes the outermost place and keeps its
+     distance to it, so the line still starts at the measurement;
+   - the place and that distance go back to the middle with a half-life of COLLAPSE_HALF: a run that is the second
+     warmest now is on average back near the middle a day later (the rank of the members between now and +1, +6,
+     +12, +18, +24 hours correlated 0,97, 0,76, 0,65, 0,50, 0,41 on 6 December 2026: half after 18 hours).
+   Checked on 33 KNMI stations on 6 December 2026 (backend/tools/toets_ensemblekeuze.py; README, Versie 57): choosing
+   at an hour that had passed and scoring the 1 to 5 hours after, the place gave 0,14 to 0,33 degree mean error, one
+   run followed 0,20 to 0,56, the middle of the ensemble 0,53 to 0,65.
+   Without a measurement, or with fewer than 5 members at its moment, nothing changes: HARMONIE's own run and the
+   band of 8 of the 10. */
+const COLLAPSE_HALF = 18 * HOUR;
+const BAND_REACH = (ENS_BAND[1] - ENS_BAND[0]) / 2;
+/* Where v lies among sorted values: p from 0 (the lowest) to 1 (the highest), straight between two of them and in the
+   middle of equal ones, so quantile(sorted, p) gives v back; out = how far v lies outside all of them (below: < 0). */
+function placeIn(sorted, v) {
+  const n = sorted.length;
+  if (!n || v == null) return null;
+  if (v < sorted[0]) return { p: 0, out: v - sorted[0] };
+  if (v > sorted[n - 1]) return { p: 1, out: v - sorted[n - 1] };
+  if (n === 1) return { p: 0.5, out: 0 };
+  let a = 0, b = n - 1;
+  while (sorted[a] < v) a++; // the first that is not below v
+  while (sorted[b] > v) b--; // the last that is not above v
+  return { p: (a <= b ? (a + b) / 2 : b + (v - sorted[b]) / (sorted[a] - sorted[b])) / (n - 1), out: 0 };
+}
+/* The temperatures of the members at t, sorted: each member straight between its two hours, only those that have both.
+   Before the first hour the first, after the last the last. */
+function ensTempsAt(ens, t) {
+  const R = ens && ens.tempRuns, ms = t.getTime();
+  if (!R || !R.t.length) return [];
+  let i = 0;
+  while (i + 1 < R.t.length && R.t[i + 1].getTime() <= ms) i++;
+  const f = i + 1 < R.t.length ? clamp((ms - R.t[i].getTime()) / (R.t[i + 1].getTime() - R.t[i].getTime()), 0, 1) : 0;
+  const out = [];
+  for (const s of R.v) {
+    const a = s[i], b = f ? s[i + 1] : a;
+    if (a != null && b != null) out.push(a + (b - a) * f);
+  }
+  return out.sort((x, y) => x - y);
+}
+/* The line and its band at t for the choice c = { p, out, t0 }, among the sorted members of that hour. */
+function collapsedAt(c, sorted, t) {
+  const w = Math.pow(0.5, Math.max(0, t - c.t0) / COLLAPSE_HALF);
+  const p = 0.5 + (c.p - 0.5) * w, d = c.out * w;
+  return { p, v: quantile(sorted, p) + d, lo: quantile(sorted, Math.max(0, p - BAND_REACH)) + d, hi: quantile(sorted, Math.min(1, p + BAND_REACH)) + d };
+}
+/* Puts the choice into the data every view reads, after applyMeasured: the temperature (and by the same amount the
+   feels-like) of HARMONIE's hours from this one on, the temperature band of the ensemble (a row keeps the plain band
+   of 8 of the 10 in r.plain and gets r.line and r.place), and the lowest and highest of the days. An hour keeps what
+   HARMONIE itself gave in r.model_temperature. Past the ensemble's last hour the line keeps its distance to HARMONIE's
+   own run. Returns the choice { p, out, t0, temp, n } (also ens.collapse), null when there is nothing to choose with. */
+function collapseTemp(f, ens, obs) {
+  const T = f && f.models && f.models[PRIMARY.key], rows = ens && ens.bands && ens.bands.temperature_2m;
+  if (!T || !T.applicable || !rows || !rows.length || !obs || obs.temp == null || !(obs.time instanceof Date) || isNaN(obs.time)) return null;
+  const at0 = ensTempsAt(ens, obs.time);
+  if (at0.length < 5) return null;
+  const c = { ...placeIn(at0, obs.temp), t0: obs.time, temp: obs.temp, n: at0.length };
+  const lineAt = new Map();
+  ens.bands.temperature_2m = rows.map(r => {
+    const x = collapsedAt(c, ensTempsAt(ens, r.t), r.t);
+    lineAt.set(r.t.getTime(), x.v);
+    return { ...r, lo: x.lo, hi: x.hi, line: x.v, place: x.p, plain: { lo: r.lo, hi: r.hi } };
+  });
+  ens.collapse = c;
+  const r2 = v => Math.round(v * 100) / 100;
+  let d = null;
+  for (const r of T.instant) {
+    if (r.temperature_2m == null) continue;
+    const v = lineAt.get(r.t.getTime());
+    if (v != null) d = v - r.temperature_2m;
+    if (d == null) continue; // an hour before the ensemble's first (a stored forecast): HARMONIE's own
+    r.model_temperature = r.temperature_2m;
+    r.temperature_2m = r2(r.temperature_2m + d);
+    if (r.apparent_temperature != null) r.apparent_temperature = r2(r.apparent_temperature + d);
+  }
+  const past = f.past && f.past[T.key], whole = past ? [...past.instant, ...T.instant] : T.instant;
+  for (const day of f.days || []) {
+    const end = new Date(day.day); end.setDate(end.getDate() + 1);
+    const range = dayRange(whole.filter(p => p.t >= day.day && p.t < end));
+    if (range.n) { day.mn = range.mn; day.mx = range.mx; }
+  }
+  return c;
+}
 
 /* ---------------- Overzicht: temperatuur per uur met weericoontjes ---------------- */
 function hourIcons(H) {
@@ -2752,7 +2855,9 @@ function certainty(d) {
     }
     const b = top && e.bands.temperature_2m.find(q => Math.abs(q.t.getTime() - top.t.getTime()) < HOUR / 2);
     if (!b || b.lo == null || b.hi == null) return null;
-    ({ lo, hi } = b);
+    // v57: the word is about how far the runs lie apart, so the plain band of 8 of the 10: the band around the
+    // measurement's place is narrower at the edge of the ensemble, and that does not make the day surer
+    ({ lo, hi } = b.plain || b);
   }
   return { word: SURE.find(([lim]) => hi - lo < lim)[1], lo, hi };
 }
@@ -3109,7 +3214,7 @@ function renderInfo(c) {
     'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan staat de tegel na een ogenblik weer op de dag of op nu.',
     'De achtergrond van elke grafiek volgt alleen de zon: licht met een zachte gele gloed overdag, donker in de nacht, met schemer ertussen. Het weer (bewolking, mist, regen) staat in de icoontjes erboven. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
     'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen. Het weerbeeld van nu in de tegel komt uit de metingen.',
-    'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als HARMONIE vooruit rekent (tot 48 uur): het icoontje met dezelfde regels als de uurrij op Per uur en de temperatuur van HARMONIE. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
+    'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als HARMONIE vooruit rekent (tot 48 uur): het icoontje met dezelfde regels als de uurrij op Per uur en de temperatuur van HARMONIE, bijgestuurd op de meting van nu. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
     'Het <b>weerbeeld van een dag</b> in Overzicht kijkt alleen naar de uren dat het licht is. Elk licht uur krijgt zijn eigen icoontje, met dezelfde regels als de uurrij op Per uur. Regent het in minstens de helft van die uren, dan is de dag regen. Anders telt de app op hoe bewolkt de dag was: een zonnig uur telt voor 0%, half bewolkt en dunne bewolking voor 50%, bewolkt en regen voor 100%. Is het gemiddelde lager dan 25%, dan is de dag zonnig; vanaf 65% bewolkt; daartussen half bewolkt. Half bewolkt moet wel echt zijn voorgekomen (minstens twee uur half bewolkt of dunne bewolking); anders wint de zon onder 50% en de bewolking daarboven. Hing er in minstens de helft van de lichte uren een sluier, dan is zo\'n dag daartussen dunne bewolking. Een bewolkte dag wordt alleen dunne bewolking als er minstens twee keer zoveel uren met een sluier waren als uren met een dik wolkendek of regen. Een strak blauwe dag die in de laatste twee lichte uren dichttrekt, blijft zo een zonnige dag. Een uur <b>mist</b> telt als bewolkt; de dag noemt de mist apart (in de tegel van de dag en in de zin bovenaan Overzicht) als die in de nacht, ochtend, middag of avond minstens twee uur aanhoudt, ook \'s nachts, want dan ontstaat mist meestal. Dat kan alleen voor de dagen van HARMONIE: het ECMWF-ensemble heeft geen zicht. Laagste en hoogste temperatuur gaan over de hele dag. Het getal met de druppel onder het icoontje is de kans op een natte dag: het deel van de ensembleberekeningen met minstens 0,5 mm in de lichte uren van die dag, getoond vanaf 10%; regen in de nacht telt niet mee, net als bij het icoontje. De balk loopt van laagste naar hoogste temperatuur op de schaal van alle dagen samen; de stip is de temperatuur van nu.',
     'De dagen in Overzicht gebruiken zolang het kan dezelfde modellen als de rest van de app: HARMONIE voor het weerbeeld en de temperatuur en het HARMONIE-ensemble voor de kans en de band. Dat zijn vandaag en morgen, en overmorgen zodra het ensemble die hele dag dekt (in de winter vanaf ongeveer half vijf \'s middags, in de zomer een uur later). Voor de dagen daarna komt alles uit het <b>ECMWF-ensemble</b>, dat ook achter de pluim van het KNMI zit: 50 berekeningen op een raster van 25 km, twee keer per dag nieuw. Elke berekening krijgt zijn eigen dag met dezelfde regels; de dag krijgt het middelste icoontje van de 50 en de middelste laagste en hoogste temperatuur, zoals de pluim. Het vage deel van de balk loopt van de lage minimumtemperatuur tot de hoge maximumtemperatuur van 8 van de 10 berekeningen; hoe breder, hoe onzekerder.',
   ];
@@ -3118,8 +3223,8 @@ function renderInfo(c) {
     'Het <b>weerbeeld van nu</b> in de tegel komt ook uit metingen: overdag uit hoeveel zon de KNMI-stations binnen 40 km de afgelopen 10 minuten kregen, vergeleken met een heldere hemel, waarbij dichterbij zwaarder telt. Eén wolkje boven één station maakt het dan nog niet bewolkt. Bij lage zon en \'s nachts telt de omschrijving van het dichtstbijzijnde station, en zonder meting het model. Over <b>mist</b> beslist het gemeten zicht van het dichtstbijzijnde station binnen 30 km dat zicht meet: onder 1 km is het mist, onder 200 m dichte mist, en de zin bovenaan noemt het zicht. Meet geen station in de buurt het zicht, dan telt de omschrijving ("mist") en anders het model. Over <b>regen</b> beslist de radar van dit moment, net als de regenbalk ("Nu regen"): houdt de bui op, dan verdwijnt de regen uit het icoontje binnen het uur. Alleen zonder radar telt de omschrijving van het station of het lopende uur.',
     '<b>Radar</b> voor de komende 2 uur: de radarverwachting van het KNMI, die het actuele radarbeeld van 5 minuten geleden vooruit verplaatst en laat groeien of afnemen, op een raster van 1 km.',
     '<b>Verwachting per uur</b> (neerslag, temperatuur, wind, bewolking, zicht): het KNMI-weermodel HARMONIE-AROME, dat elk uur opnieuw rekent op een raster van 2 bij 2 km, tot 60 uur vooruit. De server van de app haalt elke berekening zelf bij het KNMI op en rekent hem om naar jouw plek. In een eigen verificatie tegen KNMI-metingen bleek dit model voor regen op 1 tot 2 dagen vooruit het beste van de fijnmazige modellen.',
-    '<b>Temperatuur</b>: ook HARMONIE, zodat de temperatuur, de band eromheen en de rest van de verwachting uit één model komen. In dezelfde verificatie zat HARMONIE gemiddeld 0,3 tot 0,6 graad te warm; daar corrigeert de app niet voor.',
-    '<b>Kans op regen</b> en de <b>onzekerheidsband</b>: het HARMONIE-ensemble van het KNMI. Dat rekent elk uur vijf keer met kleine verschillen in de beginsituatie; de app neemt de berekeningen van de laatste zes uur samen, dertig in totaal, en gebruikt het ensemble zolang er minstens vijftien zijn (ruim twee dagen vooruit). De kans is het aandeel berekeningen met minstens 0,1 mm in dat uur, afgerond op 5%; "< 5%" betekent: geen of één van de dertig. De band toont waar 8 van de 10 berekeningen zitten; overal in de app is de band dezelfde: grafieken, dagpagina\'s en het vage deel van de balk in de weeklijst. Op een dagpagina staat ook een woord voor hoe zeker de dag is, uit de breedte van die band bij de hoogste temperatuur: smaller dan 2 graden is zeker, 2 tot 4 graden vrij zeker, 4 graden of meer onzeker. De band komt van hetzelfde model als de lijn en de staven. Toch kunnen de kans en de staven elkaar soms tegenspreken: de staven zijn één berekening, de kans telt er dertig.',
+    '<b>Temperatuur</b>: ook HARMONIE, zodat de temperatuur, de band eromheen en de rest van de verwachting uit één model komen. Is er een meting van nu, dan volgt de lijn die meting. De app kijkt op welke plek de gemeten temperatuur tussen de dertig berekeningen van het ensemble ligt (bijvoorbeeld de op twee na koudste) en tekent voor de uren erna de temperatuur op die plek, in plaats van de ene berekening van HARMONIE zelf. Zo springt de temperatuur na nu niet terug naar een verwachting die al niet meer klopt. Berekeningen kruisen elkaar, dus de plek schuift langzaam terug naar het midden: na 18 uur is de afstand tot het midden gehalveerd. Ligt de meting buiten alle berekeningen, dan houdt de lijn dat verschil aan, en ook dat halveert in 18 uur. Zonder meting blijft het de berekening van HARMONIE zelf. In dezelfde verificatie zat HARMONIE gemiddeld 0,3 tot 0,6 graad te warm; alleen de meting van nu stuurt dat bij.',
+    '<b>Kans op regen</b> en de <b>onzekerheidsband</b>: het HARMONIE-ensemble van het KNMI. Dat rekent elk uur vijf keer met kleine verschillen in de beginsituatie; de app neemt de berekeningen van de laatste zes uur samen, dertig in totaal, en gebruikt het ensemble zolang er minstens vijftien zijn (ruim twee dagen vooruit). De kans is het aandeel berekeningen met minstens 0,1 mm in dat uur, afgerond op 5%; "< 5%" betekent: geen of één van de dertig. De band toont waar 8 van de 10 berekeningen zitten; overal in de app is de band dezelfde: grafieken, dagpagina\'s en het vage deel van de balk in de weeklijst. Volgt de temperatuurlijn de meting van nu, dan ligt de band om de plek van die meting: evenveel berekeningen erboven en eronder als anders rond het midden. Ligt de meting aan de rand van het ensemble, dan zijn er aan die kant geen berekeningen meer en houdt de band daar op; hij bevat dan minder dan 8 van de 10. Op een dagpagina staat ook een woord voor hoe zeker de dag is, uit de breedte van de band van 8 van de 10 bij de hoogste temperatuur: smaller dan 2 graden is zeker, 2 tot 4 graden vrij zeker, 4 graden of meer onzeker. De band komt van hetzelfde model als de lijn en de staven. Toch kunnen de kans en de staven elkaar soms tegenspreken: de staven zijn één berekening, de kans telt er dertig.',
     '<b>Eerstvolgende neerslag</b> volgt eerst de radar. Daarna telt een uur als nat als het KNMI-model minstens 0,5 mm geeft; de kans van het ensemble staat erbij maar beslist niet. Anders staat er "Droog" met hoe lang (zo ver als radar en model kijken), en het natste uur eronder als dat er is. Is de radar droog, dan toont de kaart Komende 2 uur één regel in plaats van een lege grafiek.',
     '<b>Zonder verbinding</b> toont de app de laatst opgehaalde gegevens met het tijdstip waarop ze zijn opgehaald. Radar van meer dan een half uur oud, radar die al voorbij is en metingen van meer dan een uur oud worden dan niet meer getoond.',
     'De modellen haalt de server van de app zelf op: HARMONIE en het HARMONIE-ensemble bij het KNMI, het <b>ECMWF-ensemble</b> bij ECMWF (open data). Van ECMWF neemt de app de berekeningen van 0 en 12 uur UTC, die ongeveer acht uur later klaar zijn: 50 berekeningen op een raster van 25 km, tot een week vooruit. Zonsopkomst, schemer en zonshoogte worden in de app zelf berekend.',
@@ -4068,7 +4173,7 @@ $('content').addEventListener('wheel', e => {
    6. Self-tests (open with ?test=1)
    ====================================================================== */
 const api = { deriveCloudTotal, beaufort, compass, cloudWord, niceScale, parseForecast, parseEnsemble, parseObs, haversineKm, monotonePath, quantile, tickStepHours, drawChart, tempColor, weatherIcon, hourIcons, treeView, setTree, makeTree, windTree, catmullRomPath, setWindField, makeWindField, BEAUFORT, spanFor, maxHorizonHours, sunAltitude, solarEvents, skyColor, sunPhase, sunGlyph, sunWeatherKind, weatherAt, MODELS, state,
-  fmtProb, nextRain, freshOnly, storeSave, storeLoad, tempModel, todayRange, blendRain };
+  fmtProb, nextRain, freshOnly, storeSave, storeLoad, tempModel, todayRange, blendRain, placeIn, ensTempsAt, collapsedAt, collapseTemp };
 window.Regen = api;
 
 /* The self-tests live in tests.js and are loaded only with ?test=1, so normal visitors do not download them.
@@ -4089,7 +4194,8 @@ function runTests() {
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
-    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR
+    weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
+    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange
   };
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
