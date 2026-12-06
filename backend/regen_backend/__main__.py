@@ -1,11 +1,15 @@
 """python -m regen_backend serve [--host 127.0.0.1] [--port 8080]   start the API (and live ingest with KNMI_NOTIFY_KEY)
 python -m regen_backend fetch                                     fetch the newest file of each source once, and fill in
                                                                   the history of the last day (metingen.sqlite, radar-uur/)
-python -m regen_backend modellen                                  the model worker: HARMONIE and its ensemble (fase 2)"""
+python -m regen_backend modellen                                  the model worker: HARMONIE and its ensemble (fase 2)
+python -m regen_backend hartslag                                  one heartbeat to HARTSLAG_URL (timer regen-hartslag)
+python -m regen_backend reservekopie                              the nightly copy of the databases (timer regen-reservekopie)"""
 from __future__ import annotations
 
 import argparse
 import logging
+import os
+import sys
 import threading
 
 from .api import create_app
@@ -25,6 +29,8 @@ def main() -> None:
     fe = sub.add_parser('fetch')
     mo = sub.add_parser('modellen', help='de modelverwerking (fase 2): HARMONIE en het HARMONIE-ensemble van het KNMI')
     mo.add_argument('--niet-inhalen', action='store_true', help='bij het starten niets ophalen, alleen nieuwe runs')
+    sub.add_parser('hartslag', help='één hartslag naar HARTSLAG_URL: /health en de vrije schijfruimte')
+    sub.add_parser('reservekopie', help='een kopie van metingen.sqlite en modelruns.sqlite in reservekopie/')
     for p in (sv, fe):  # locally a few hours spare the key: a whole day is about 470 requests of the 1.000 an hour
         p.add_argument('--aanvullen-uren', type=int, default=PAST_HOURS + 1, metavar='N',
                        help='zoveel uur terug de metingen aanvullen die ontbreken (standaard %(default)s, 0 = niet)')
@@ -36,6 +42,21 @@ def main() -> None:
         from .models import ModelWorker
         ModelWorker(s).run_forever(catch_up=not args.niet_inhalen)
         return
+    if args.cmd == 'hartslag':
+        from .beheer import heartbeat
+        url = os.environ.get('HARTSLAG_URL', '')
+        result = heartbeat(s.data_dir, url)
+        logging.info('hartslag: %s%s', result, '' if url else ' (geen HARTSLAG_URL: niets verstuurd)')
+        return
+    if args.cmd == 'reservekopie':
+        from .beheer import backup
+        try:
+            for path in backup(s.data_dir):
+                logging.info('reservekopie: %s (%.1f MB)', path, os.path.getsize(path) / 1e6)
+        except Exception:  # noqa: BLE001 - a failed copy must show as a failed timer run
+            logging.exception('reservekopie mislukt')
+            sys.exit(1)
+        return
     history = History(s.data_dir)
     ingest = Ingest(s, store, history=history)
     if args.cmd == 'fetch':
@@ -46,12 +67,21 @@ def main() -> None:
         return
 
     def startup():
+        # QA-15: only what is on disk before the API answers (seconds). Fetching from the KNMI waits up to 60 s per
+        # request; until 6 December it came first, so a slow KNMI kept the API down (Cloudflare: 502) after every start.
         ingest.load_from_disk()
-        if not args.no_fetch:
-            ingest.fetch_latest()
-        ingest.start_listening()
-        if not args.no_fetch:  # in the background: the API already answers with what there is
-            threading.Thread(target=ingest.backfill, kwargs={'hours': args.aanvullen_uren}, name='aanvullen', daemon=True).start()
+
+        def rest():
+            if not args.no_fetch:
+                ingest.fetch_latest()
+            ingest.start_listening()
+            if not args.no_fetch:
+                ingest.backfill(hours=args.aanvullen_uren)
+
+        threading.Thread(target=rest, name='opstarten', daemon=True).start()
+        if s.notify_key:  # QA-17: without live updates (locally) there is nothing to watch
+            from .beheer import start_watchdog
+            start_watchdog(store)
 
     import uvicorn
     # no access log: a request line holds the user's position, and the server does not keep positions

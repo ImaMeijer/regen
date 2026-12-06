@@ -119,6 +119,17 @@ def test_process_run_and_hourly_series(tmp):
     assert h['shortwave_radiation_member01'][1] == 0
     assert ec.ensemble_json(store, 45.0, 1.0) is None
     assert ec.ensemble_json(RunStore(str(tmp / 'leeg'), dt.timedelta(hours=1)), 52.37, 4.9) is None
+    # QA-16: the bytes are made once per cell and run, and the API sends them as they are
+    b1 = ec.ensemble_body(store, 52.37, 4.90)
+    assert ec.ensemble_body(store, 52.36, 4.91) is b1, 'the same cell: the same bytes, not made again'
+    from starlette.testclient import TestClient
+    from regen_backend.api import create_app
+    from regen_backend.store import Store
+    r = TestClient(create_app(Store(), model_stores={'ecmwf': store})).get('/v1/ecmwf?lat=52.37&lon=4.90')
+    assert r.status_code == 200 and r.headers['content-type'].startswith('application/json')
+    assert r.headers['cache-control'] == 'public, max-age=300' and r.headers['access-control-allow-origin'] == '*'
+    assert r.json() == d
+    assert TestClient(create_app(Store(), model_stores={'ecmwf': store})).get('/v1/ecmwf?lat=45&lon=1').status_code == 404
 
 
 def test_radiation_keeps_the_share_of_a_clear_sky():

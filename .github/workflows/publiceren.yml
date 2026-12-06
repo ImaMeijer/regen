@@ -42,7 +42,7 @@ jobs:
 
   publiceren:
     name: Publiceren
-    needs: zelftests
+    needs: [zelftests, backend]   # QA-18: ook de backendtests moeten slagen voor de site live gaat
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

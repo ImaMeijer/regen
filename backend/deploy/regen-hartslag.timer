@@ -1,0 +1,10 @@
+[Unit]
+Description=Regen-hartslag elke 5 minuten
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

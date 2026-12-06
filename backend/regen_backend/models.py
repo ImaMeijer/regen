@@ -17,7 +17,6 @@ import logging
 import os
 import queue
 import re
-import ssl
 import threading
 import time
 import uuid
@@ -239,26 +238,10 @@ class ModelWorker:
         return cid
 
     def listen(self) -> None:
-        import paho.mqtt.client as mqtt
-        from paho.mqtt.packettypes import PacketTypes
-        from paho.mqtt.properties import Properties
-
-        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self._client_id(), protocol=mqtt.MQTTv5, transport='websockets')
-        c.tls_set(tls_version=ssl.PROTOCOL_TLS_CLIENT)
-        c.username_pw_set('token', self.s.notify_key)
-
-        def on_connect(client, userdata, flags, reason_code, props=None):
-            log.info('MQTT verbonden (%s), sessie aanwezig: %s', reason_code, getattr(flags, 'session_present', '?'))
-            for topic in BY_TOPIC:
-                client.subscribe(topic, qos=1)
-
-        c.on_connect = on_connect
-        c.on_message = lambda client, userdata, msg: self.on_message(msg.topic, msg.payload)
-        props = Properties(PacketTypes.CONNECT)
-        props.SessionExpiryInterval = 24 * 3600
-        c.reconnect_delay_set(min_delay=5, max_delay=300)
-        c.connect('mqtt.dataplatform.knmi.nl', 443, keepalive=60, clean_start=False, properties=props)
-        c.loop_forever(retry_first_connection=True)
+        # QA-17: connect() raised when the broker was unreachable at the start; the process then stopped, and after 5
+        # starts in half an hour systemd gave up, ECMWF included. listen_forever keeps trying instead.
+        from .beheer import listen_forever
+        listen_forever(self._client_id(), self.s.notify_key, list(BY_TOPIC), self.on_message)
 
     def run_forever(self, catch_up: bool = True) -> None:
         threading.Thread(target=self.work, name='modellen-werk', daemon=True).start()

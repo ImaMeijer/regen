@@ -1,0 +1,23 @@
+[Unit]
+Description=Regen-reservekopie: metingen.sqlite en modelruns.sqlite naar /var/lib/regen/reservekopie (de nieuwste 3 nachten)
+
+[Service]
+Type=oneshot
+User=regen
+Group=regen
+WorkingDirectory=/opt/regen
+EnvironmentFile=/etc/regen/regen.env
+Environment=REGEN_DATA_DIR=/var/lib/regen
+ExecStart=/opt/regen/venv/bin/python -m regen_backend reservekopie
+TimeoutStartSec=1h
+Nice=15
+IOSchedulingClass=idle
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/regen
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=300M

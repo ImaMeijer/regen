@@ -1,0 +1,10 @@
+[Unit]
+Description=Regen-reservekopie elke nacht om 03:40 (niet op een heel uur: dan komen de modelruns binnen)
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -28,7 +28,7 @@ LABEL = 'storing'
 TITEL = 'Storing: api.regenapp.nl'
 NL = zoneinfo.ZoneInfo('Europe/Amsterdam')
 SERVER_HINT = ('Cloudflare bereikt de server niet. Kijk op de server of de backend en de tunnel draaien: '
-               '`ssh -i ~/.ssh/regen_server root@62.83.153.216 systemctl status regen-backend cloudflared`.')
+               '(log in zoals in de notities) `systemctl status regen-backend cloudflared`.')
 
 
 def nu_nl() -> str:
@@ -55,7 +55,7 @@ def controleer(url: str) -> tuple[bool, str, str]:
     except (urllib.error.URLError, OSError) as e:
         return (False, 'api.regenapp.nl is niet bereikbaar',
                 f'`{e}`\n\nDNS of Cloudflare zelf geeft geen antwoord. Kijk bij Cloudflare (regenapp.nl) en op de server: '
-                '`ssh -i ~/.ssh/regen_server root@62.83.153.216 systemctl status regen-backend cloudflared`.')
+                '(log in zoals in de notities) `systemctl status regen-backend cloudflared`.')
     try:
         data = json.loads(body)
     except ValueError:
@@ -74,7 +74,7 @@ def controleer(url: str) -> tuple[bool, str, str]:
         uitleg = '\n'.join(regels) or '- geen bron gemeld'
         return (False, f'HTTP {code}, een of meer bronnen zijn te oud',
                 f'{uitleg}\n\nDe server draait, maar krijgt geen verse gegevens. Kijk in het logboek: '
-                '`ssh -i ~/.ssh/regen_server root@62.83.153.216 journalctl -u regen-backend -n 50` voor radar, metingen '
+                '`journalctl -u regen-backend -n 50` voor radar, metingen '
                 'en waarschuwingen, `journalctl -u regen-modellen -n 50` voor de modellen (harmonie, harmonie_eps, ecmwf).\n\n'
                 f'```json\n{json.dumps(data, indent=2, ensure_ascii=False)}\n```')
     tekst = body[:800].decode('utf-8', 'replace').strip()

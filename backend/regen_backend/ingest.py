@@ -13,13 +13,13 @@ import logging
 import os
 import queue
 import shutil
-import ssl
 import tempfile
 import threading
 import uuid
 from dataclasses import dataclass
 from typing import Callable
 
+from .beheer import listen_forever
 from .config import Settings
 from .history import PAST_HOURS, History, floor_hour, name_at, time_in_name
 from .knmi import OpenDataClient
@@ -244,7 +244,10 @@ class Ingest:
     def _worker(self) -> None:
         while True:
             src, name = self.jobs.get()
-            self.fetch(src, name)
+            try:  # v59-iteratie (QA-17): one unexpected error used to end this thread, and with it all live updates
+                self.fetch(src, name)
+            except Exception:  # noqa: BLE001
+                log.exception('%s: %s', src.kind, name)
 
     def on_message(self, topic: str, payload: bytes) -> None:
         src = BY_TOPIC.get(topic)
@@ -277,26 +280,8 @@ class Ingest:
         return cid
 
     def _mqtt_loop(self) -> None:
-        import paho.mqtt.client as mqtt
-        from paho.mqtt.properties import Properties
-        from paho.mqtt.packettypes import PacketTypes
-
-        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self._client_id(), protocol=mqtt.MQTTv5, transport='websockets')
-        c.tls_set(tls_version=ssl.PROTOCOL_TLS_CLIENT)
-        c.username_pw_set('token', self.s.notify_key)  # the username is not used by the KNMI
-
-        def on_connect(client, userdata, flags, reason_code, props=None):
-            log.info('MQTT verbonden (%s), sessie aanwezig: %s', reason_code, getattr(flags, 'session_present', '?'))
-            for topic in BY_TOPIC:
-                client.subscribe(topic, qos=1)
-
-        c.on_connect = on_connect
-        c.on_message = lambda client, userdata, msg: self.on_message(msg.topic, msg.payload)
-        props = Properties(PacketTypes.CONNECT)
-        props.SessionExpiryInterval = 24 * 3600  # missed messages are kept for 24 h
-        c.reconnect_delay_set(min_delay=5, max_delay=300)
-        c.connect('mqtt.dataplatform.knmi.nl', 443, keepalive=60, clean_start=False, properties=props)
-        c.loop_forever(retry_first_connection=True)
+        # QA-17: a first connection that fails is retried, and the client starts again after anything unexpected
+        listen_forever(self._client_id(), self.s.notify_key, list(BY_TOPIC), self.on_message)
 
 
 def filename_from_event(payload: bytes) -> str | None:

@@ -4,3 +4,6 @@ data/
 __pycache__/
 *.egg-info/
 .pytest_cache/
+
+# het adres van de server (deploy.sh); de repo is openbaar
+deploy/server.local

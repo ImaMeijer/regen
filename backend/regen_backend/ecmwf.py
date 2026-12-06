@@ -256,9 +256,10 @@ def _crop(meta: dict) -> Crop:
     return Crop(c['j0'], c['j1'], c['i0'], c['i1'], c['lat0'], c['lon0'], c['dlat'], c['dlon'])
 
 
-def ensemble_json(store: RunStore, lat: float, lon: float) -> dict | None:
-    """Open-Meteo-shaped ensemble at the nearest grid point: per field _member01 .. _member50, hourly. The answer of a
-    grid cell is computed once per run (the box has 352 cells)."""
+def ensemble_body(store: RunStore, lat: float, lon: float) -> bytes | None:
+    """The answer for the grid cell of (lat, lon) as JSON bytes, made once per cell and run. QA-16 (6 December 2026):
+    until then a cell's dict was kept for 64 cells and turned into JSON again on every request (±260 kB, 72.000
+    numbers); now the bytes are kept, for every cell of the box (352), ±90 MB at most, and the API sends them as is."""
     idx = store.index()
     if not idx:
         return None
@@ -266,10 +267,20 @@ def ensemble_json(store: RunStore, lat: float, lon: float) -> dict | None:
     rc = _crop(m).cell(lat, lon)
     if rc is None:
         return None
-    return _cell_json(store, m['name'], json.dumps(m, sort_keys=True), rc[0], rc[1])
+    return _cell_bytes(store, m['name'], json.dumps(m, sort_keys=True), rc[0], rc[1])
 
 
-@functools.lru_cache(maxsize=64)
+def ensemble_json(store: RunStore, lat: float, lon: float) -> dict | None:
+    """Open-Meteo-shaped ensemble at the nearest grid point: per field _member01 .. _member50, hourly."""
+    body = ensemble_body(store, lat, lon)
+    return None if body is None else json.loads(body)
+
+
+@functools.lru_cache(maxsize=400)
+def _cell_bytes(store: RunStore, name: str, meta_json: str, j: int, i: int) -> bytes:
+    return json.dumps(_cell_json(store, name, meta_json, j, i), separators=(',', ':')).encode()
+
+
 def _cell_json(store: RunStore, name: str, meta_json: str, j: int, i: int) -> dict:
     m = json.loads(meta_json)
     crop = _crop(m)

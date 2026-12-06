@@ -15,10 +15,11 @@ import math
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from . import ecmwf, harmonie
+from .beheer import version
 from .history import HOUR, HOURLY_FIELDS, History, past_hours
 from .store import Store, utcnow
 
@@ -141,7 +142,11 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
             return JSONResponse({'error': 'lat en lon nodig, in graden'}, status_code=400, headers=CORS)
         if 'ecmwf' not in model_stores:
             return JSONResponse({'error': 'geen modellen op deze server'}, status_code=503, headers=CORS)
-        return model_response(ecmwf.ensemble_json(model_stores['ecmwf'], lat, lon), 'ecmwf', ecmwf.ATTRIBUTION)
+        body = ecmwf.ensemble_body(model_stores['ecmwf'], lat, lon)
+        if body is None:
+            return model_response(None, 'ecmwf')
+        # QA-16: the bytes made once per cell and run (the attribution is in them), not a dict turned into JSON each time
+        return Response(body, media_type='application/json', headers={**CORS, 'Cache-Control': 'public, max-age=300'})
 
     def ensemble(req: Request):
         lat, lon = coords(req)
@@ -185,7 +190,7 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
             ok = ok and fresh
             report[kind] = {'file': None, 'data_time': m['run'], 'age_minutes': round(age * 60, 1) if age is not None else None,
                             'fresh': fresh, 'last_error': None}
-        body = {'ok': ok, 'now': iso(now), 'sources': report}
+        body = {'ok': ok, 'now': iso(now), 'version': version(), 'sources': report}  # version: the deployed commit
         if history:  # how complete the past hours are; for reading along, not part of ok
             body['history'] = history.coverage(now)
         if models is not None:

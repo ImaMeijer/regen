@@ -126,7 +126,7 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
     40 km, dichtstbij eerst), elk met per veld uit `fields` (`temp`, `tmin`, `tmax`, `wind_ms`, `gust_ms`, `wind_dir`,
     `visibility_m`, `sun_wm2`, `cloud_okta`) een lijst gelijk aan `hours`. De app kiest daaruit met dezelfde regels als
     voor nu. Onverpakt ±20 kB; Cloudflare comprimeert het.
-- `GET /health` → per bron de leeftijd en de laatste fout; `503` als een bron te oud is (radar 20 min, metingen 40 min,
+- `GET /health` → de versie (`version`, de commit), per bron de leeftijd en de laatste fout; `503` als een bron te oud is (radar 20 min, metingen 40 min,
   waarschuwingen 26 uur, gemeten radar 20 min, en sinds app-versie 53 de nieuwste run van `harmonie` en
   `harmonie_eps` 6 uur, van `ecmwf` 30 uur). Onder `history` hoeveel van de 26 uren een radarsom hebben, hoeveel
   10-minutenbestanden er zijn (van de 156) en hoe groot de database is; dat telt niet mee voor `ok`. Bedoeld voor de
@@ -162,23 +162,47 @@ binnen via een MQTT-melding en vraagt de server bij het starten alleen één kee
 ## De server (live sinds 1 december 2026)
 
 - **Adres:** `https://api.regenapp.nl` (`/v1/point`, `/health`).
-- **Machine:** Netcup VPS 500 G12.5 (2 vCore x86, 4 GB, 64 GB, EU), Ubuntu 24.04, IPv4 62.83.153.216, tijdzone Amsterdam.
-- **Inloggen:** alleen met de SSH-sleutel `~/.ssh/regen_server` op de laptop: `ssh -i ~/.ssh/regen_server root@62.83.153.216`.
+- **Machine:** Netcup VPS 500 G12.5 (2 vCore x86, 4 GB, 64 GB, EU), Ubuntu 24.04, tijdzone Amsterdam.
+- **Inloggen:** alleen met de SSH-sleutel `~/.ssh/regen_server` op de laptop. Het adres staat niet in deze (openbare)
+  repo: het staat in de notities van Ima en in `backend/deploy/server.local` (niet in git), dat `deploy.sh` leest.
+  Sinds 6 december 2026 (QA-rapport, iteratie 1); het oude adres staat nog in de git-historie, dus een nieuw adres bij
+  Netcup en SSH alleen via Cloudflare Access of een VPN zijn de volgende stap (samen met Ima, want een fout sluit je buiten).
 - **Firewall:** binnen alleen SSH (ufw). De backend luistert alleen op `127.0.0.1:8080`. De buitenwereld komt via **Cloudflare Tunnel** (`cloudflared`, tunnel `regen-api`, configuratie in `/etc/cloudflared/config.yml`), dus er staan geen webpoorten open en HTTPS regelt Cloudflare. DNS: `api.regenapp.nl` is een CNAME naar de tunnel, in de Cloudflare-zone van regenapp.nl.
 - **Service:** `regen-backend` (systemd, `deploy/regen-backend.service`), draait als gebruiker `regen` en mag alleen in `/var/lib/regen` schrijven. Daarnaast `regen-modellen` (`deploy/regen-modellen.service`, fase 2): de modelverwerking, met lagere prioriteit (Nice 10, schijf "idle") en geheugen tot 1,6 GB (zacht) en 2,5 GB (hard); `deploy.sh` zet en herstart ze allebei. Let op: een herstart onderbreekt een ECMWF-run die bezig is (±25 minuten), die begint dan opnieuw. De sleutels staan in `/etc/regen/regen.env` (alleen root en `regen`); vervangen kan met `regen-sleutels` op de server.
 - **Beveiligingsupdates** gaan automatisch (unattended-upgrades).
+- **Hartslag** (`deploy/regen-hartslag.timer`, elke 5 minuten): `python -m regen_backend hartslag` kijkt naar de eigen
+  `/health` en de vrije schijfruimte (minstens 10 % en 3 GB) en meldt dat aan een bewakingsdienst buiten de server:
+  `HARTSLAG_URL` in `/etc/regen/regen.env` (een ping-adres, bijvoorbeeld van healthchecks.io; bij een probleem gaat
+  het naar `HARTSLAG_URL/fail`). Blijft de hartslag weg, dan waarschuwt die dienst ook: dan ligt de hele server stil.
+  Zonder `HARTSLAG_URL` doet de timer niets.
+- **Reservekopie** (`deploy/regen-reservekopie.timer`, elke nacht om 03:40): `python -m regen_backend reservekopie`
+  kopieert `metingen.sqlite` en `modelruns.sqlite` met de back-up-functie van SQLite (veilig terwijl de diensten
+  schrijven), controleert de kopie en zet hem gecomprimeerd in `/var/lib/regen/reservekopie/JJJJMMDD/`; de nieuwste
+  3 nachten blijven. Terugzetten: dienst stoppen, `gunzip -c …/metingen.sqlite.gz > /var/lib/regen/metingen.sqlite`
+  (als gebruiker `regen`), dienst starten; de tests oefenen dat (`beheer.restore`). Nog te doen: de kopie ook buiten
+  Netcup bewaren (Ima kiest de plek).
+- **Wachthond:** de API stopt zichzelf als radar én metingen allebei ouder zijn dan 45 minuten terwijl hij al zo lang
+  draait; systemd start hem opnieuw, en bij het starten haalt hij het nieuwste op en verbindt hij opnieuw met de
+  meldingen. De verbinding met de meldingen (MQTT) probeert het zelf opnieuw, ook de eerste keer (`beheer.listen_forever`).
+- **Starten:** de API antwoordt zodra wat op schijf staat geladen is (seconden); ophalen bij het KNMI, de meldingen en
+  het aanvullen gaan daarna op de achtergrond. Tot 6 december kwam het ophalen eerst, met tot 60 s per verzoek.
+- **Versie:** `deploy.sh` zet de commit in `/opt/regen/app/VERSIE`; `/health` toont die als `version`.
 
 Opnieuw opbouwen of bijwerken:
 
 | Wat | Hoe |
 |---|---|
-| Kale server inrichten | `ssh … root@IP 'bash -s' < backend/deploy/server-inrichten.sh` |
-| Nieuwe versie van de backend erop zetten | `bash backend/deploy/deploy.sh` (vanaf de laptop, Git Bash) |
-| Sleutels vervangen | `ssh -t … root@IP regen-sleutels` |
-| Logboek bekijken | `ssh … root@IP journalctl -u regen-backend -n 50` (de modellen: `-u regen-modellen`) |
+| Kale server inrichten | `ssh … 'bash -s' < backend/deploy/server-inrichten.sh` |
+| Nieuwe versie van de backend erop zetten | `bash backend/deploy/deploy.sh` (vanaf de laptop, Git Bash). Alleen gecommitte code, eerst de tests, daarna moet `/health` binnen 90 s antwoorden; anders zet het script de vorige versie terug. |
+| Sleutels vervangen | `ssh -t … regen-sleutels` (herstart beide diensten; andere regels in `regen.env` blijven staan) |
+| Hartslag aanzetten | `HARTSLAG_URL=https://hc-ping.com/…` toevoegen aan `/etc/regen/regen.env` |
+| Logboek bekijken | `ssh … journalctl -u regen-backend -n 50` (de modellen: `-u regen-modellen`; hartslag en kopie: `-u regen-hartslag`, `-u regen-reservekopie`) |
 | Cloudflare Tunnel opnieuw koppelen | `cloudflared tunnel login` op de server, link openen, dan `tunnel create`, `tunnel route dns` en `/etc/cloudflared/config.yml` zoals hierboven |
 
 ## Bewaking
+
+De hartslag hierboven is de eerste lijn, zodra `HARTSLAG_URL` er staat. Op 6 december bleek dat GitHub de geplande
+runs van de Action hieronder maar 1 tot 4 keer per dag startte in plaats van 48 keer: de Action is de tweede lijn.
 
 De GitHub Action `Bewaking backend` (`.github/workflows/bewaking.yml`, script `.github/scripts/bewaking.py`) kijkt
 elk half uur (om :07 en :37) naar `/health`. Gaat dat twee keer op rij mis, met vijf minuten ertussen, dan opent

@@ -11,6 +11,8 @@ if [ "$api" = "$notify" ]; then echo "De twee sleutels zijn gelijk; dat klopt ni
 umask 027
 tmp=$(mktemp /etc/regen/.regen.env.XXXXXX)
 printf 'KNMI_API_KEY=%s\nKNMI_NOTIFY_KEY=%s\n' "$api" "$notify" > "$tmp"
+# andere instellingen (zoals HARTSLAG_URL) blijven staan
+if [ -f /etc/regen/regen.env ]; then grep -v -E '^(KNMI_API_KEY|KNMI_NOTIFY_KEY)=' /etc/regen/regen.env >> "$tmp" || true; fi
 chown root:regen "$tmp"; chmod 640 "$tmp"; mv "$tmp" /etc/regen/regen.env
-systemctl restart regen-backend
-echo "Opgeslagen (${#api} en ${#notify} tekens); de backend is opnieuw gestart."
+systemctl restart regen-backend regen-modellen  # allebei lezen de sleutels (QA-37)
+echo "Opgeslagen (${#api} en ${#notify} tekens); de backend en de modelverwerking zijn opnieuw gestart."
