@@ -387,8 +387,8 @@ function sunGlyph(px, py, event, kind, title) {
 
 /* small weather icon for the overview row: sun or moon, with cloud / rain as the hour demands */
 const CLOUD_PATH = 'M-5 3.5a3 3 0 0 1-.4-5.97A4 4 0 0 1 2.3 -1.8h.3a2.7 2.7 0 0 1 0 5.3H-5z';
-function weatherIcon(px, py, kind, night) {
-  const g = svgEl('g', { class: `wicon ${kind}${night ? ' night' : ''}`, transform: `translate(${px},${py})` });
+function weatherIcon(px, py, kind, night, scale = 1) {
+  const g = svgEl('g', { class: `wicon ${kind}${night ? ' night' : ''}`, transform: `translate(${px},${py})${scale !== 1 ? ` scale(${scale})` : ''}` });
   const body = kind === 'clear' || kind === 'partly';
   if (body) {
     const off = kind === 'partly' ? -2.5 : 0;
@@ -555,6 +555,32 @@ function windMark(px, py, kmh, deg, t, scale = 1) {
 /* every how many hours a wind mark stands in a window of spanHours: the smallest of 1, 2, 3, 4, 6 or 12 that gives at
    most WIND_MARKS of them and keeps them WIND_MARK_GAP apart */
 const windMarkStep = (spanHours, pxPerHour) => [1, 2, 3, 4, 6, 12].find(s => spanHours / s <= WIND_MARKS - 1 + 1e-9 && s * pxPerHour >= WIND_MARK_GAP) || 24;
+/* v58 (Ima: "de dichtheid van pictogrammen op het scherm" was larger on Per uur than on a day page, 15 against 12:
+   as many as fitted 18 px apart, so every 3 hours over Per uur and every 2 over a day): the weather icons over a chart
+   go with the wind marks under it (Ima: "gelijk gezet met de windvaantjes"). One right above each mark (windMarkStep),
+   so 9 on a day page (00:00 to 24:00) and 8 or 9 on Per uur, and a little larger (ICON_BIG; Ima: "ietsjes groter").
+   Each is the weather of the hours around its mark together (Ima: "als gemiddelde van die 6 uur"): half the step
+   before it and half after, cut off at the window's ends, so every hour of the window counts in exactly one icon. On
+   a day page the hour before, the hour of the mark and the one after (00:00 has two hours, 24:00 the last one); on
+   Per uur the three hours before and the three from the mark on (now has its first three). The icon by blockKind; the
+   sun or the moon of the hour nearest to the mark.
+   icons: [{ hour, kind, night }], one per hour. Returns [{ t: where it stands (ms), ic }], ic.hours the hours it
+   stands for. */
+const ICON_BIG = 1.3;
+function iconSlots(icons, t0, t1, pw) {
+  const spanH = (t1 - t0) / HOUR, every = windMarkStep(spanH, pw / spanH), h0 = Math.ceil(t0 / HOUR) * HOUR, half = (every * HOUR) / 2;
+  const out = [];
+  for (let T = h0; T <= t1; T += every * HOUR) {
+    const a = Math.max(t0, T - half), b = Math.min(t1, T + half);
+    let block = icons.filter(c => c.hour.getTime() >= a && c.hour.getTime() < b);
+    // pinched in to a mark every hour, the last mark has no hour of the window left: it takes the hour that starts there
+    if (!block.length) block = icons.filter(c => c.hour.getTime() === T);
+    if (!block.length) continue;
+    const near = block.reduce((p, c) => (Math.abs(c.hour.getTime() - T) < Math.abs(p.hour.getTime() - T) ? c : p));
+    out.push({ t: T, ic: { ...near, kind: blockKind(block.map(c => c.kind)), hours: block.map(c => c.hour) } });
+  }
+  return out;
+}
 /* A little scene of the tree in its wind (and rain), `box` px wide and centred on px: the tree of the Wind page, small.
    w: { kmh, deg, rain }. */
 function treeScene(px, y, box, w) {
@@ -796,7 +822,10 @@ function drawChart(host, spec) {
     svg.appendChild(svgEl('text', { x: m.left - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'tick' }, spec.fmtTick ? spec.fmtTick(v) : fmtNum(v, sc.step < 1 ? 1 : 0)));
   }
   svg.appendChild(grid);
-  svg.appendChild(svgEl('text', { x: m.left - 6, y: m.top - 9, 'text-anchor': 'end', class: 'unit' }, spec.unit || ''));
+  // v58: the first weather icon stands over the first wind mark, on the plot's left edge, where the unit was: there
+  // the unit moves up to the line of the day names
+  const unitY = spec.icons && hasDays && !compact ? dayLabelY : m.top - 9;
+  svg.appendChild(svgEl('text', { x: m.left - 6, y: unitY, 'text-anchor': 'end', class: 'unit' }, spec.unit || ''));
 
   // x ticks
   const labelAt = [];
@@ -858,16 +887,14 @@ function drawChart(host, spec) {
     svg.appendChild(sunGlyph(px, glyphY, ev.kind, kind, `${ev.kind === 'sunrise' ? 'Zon op' : 'Zon onder'} ${fmtTime(ev.t)} · ${SUN_WORDS[kind]}`));
   }
 
-  // hourly weather icons (overview): one per hour where there is room, else every 2nd/3rd hour
+  // weather icons (overview): one over each wind mark, for the hours around it (v58, iconSlots)
   const pxPerHour = pw / ((t1 - t0) / HOUR);
-  const iconStep = Math.max(1, Math.ceil(18 / pxPerHour));
   if (spec.icons && !compact) {
-    spec.icons.forEach((ic, i) => {
-      if (i % iconStep) return;
-      const px = x(ic.t.getTime());
-      if (px < m.left - 2 || px > W - m.right + 2) return;
-      svg.appendChild(weatherIcon(px, glyphY, ic.kind, ic.night));
-    });
+    for (const { t, ic } of iconSlots(spec.icons, t0, t1, pw)) {
+      const px = x(t);
+      if (px < m.left - 2 || px > W - m.right + 2) continue;
+      svg.appendChild(weatherIcon(px, glyphY, ic.kind, ic.night, ICON_BIG));
+    }
   }
 
   // "now" marker: the dashed line; while scrubbing it follows the finger and snaps back afterwards
@@ -2560,6 +2587,17 @@ function dayKindOf(kinds) {
   }
   return c.thin >= DAY_THIN_OVER * (c.cloud + c.fog + c.rain) ? 'thin' : 'cloud';
 }
+/* v58: the icon of a few hours together (iconSlots, the row over a chart), by the rules of the day icon, so the same sum
+   everywhere: rain in at least half of the hours is rain, else the mean cloud cover decides (dayKindOf). One thing
+   apart: fog in at least half of the hours is fog. The day icon leaves fog to the day's words ("mist in de nacht");
+   an icon over a few hours has no words, and a night of fog would read as plain overcast. A single hour is its own
+   icon (the day rules want two hours of half cloud before they say so). null when empty. */
+function blockKind(kinds) {
+  const n = kinds.length, count = k => kinds.filter(x => x === k).length;
+  if (n === 1) return kinds[0];
+  if (n && count('rain') * 2 < n && count('fog') * 2 >= n) return 'fog';
+  return dayKindOf(kinds);
+}
 /* v39: the parts of a day with fog, from HARMONIE's icons of all its 24 hours (fog at night counts too: that is when
    it forms). A part (nacht 0–6, ochtend 6–12, middag 12–18, avond 18–24) counts with FOG_PART_MIN fog hours in it, so
    one stray hour names nothing. [] without fog, null when HARMONIE misses an hour. */
@@ -2955,7 +2993,7 @@ function renderOverview(c, day = null, now = new Date()) {
     if (temp) return rain ? `gemeten · ${r.obs.station}` : `gemeten · ${r.obs.station}, regen verwacht`;
     return rain ? 'regen gemeten, temperatuur verwacht' : PAST_NOTE;
   };
-  // icons are thinned by index, so they start at the window's first hour
+  // one per hour; the chart puts the hours around each wind mark together (iconSlots)
   const icons = hourIcons(H).filter(ic => !day || inSpan(ic.hour));
   const pts = T.instant.map(r => ({ t: r.t, tEnd: new Date(r.t.getTime() + HOUR), v: r.temperature_2m, row: r }));
   const iconFor = p => icons.find(i => i.hour.getTime() === p.t.getTime());
@@ -3210,13 +3248,14 @@ function renderInfo(c) {
     c.lastChild.querySelector('p').className = 'err';
   }
   const SEE = [
-    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>, dat temperatuur en weerbeeld per uur naast elkaar zet, met de wind eronder als rondjes. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip); voor de dagen die HARMONIE niet meer dekt komt die uit het ECMWF-ensemble: de lijn en de regenstaven zijn de middelste van de 50 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de windrondjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>: de komende 48 uur (of zo ver als HARMONIE reikt) als boompjes en windrondjes. Alles begint op Overzicht; er is geen tabbalk.`,
+    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>: de temperatuur per uur, met het weerbeeld als icoontjes erboven en de wind als rondjes eronder. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip); voor de dagen die HARMONIE niet meer dekt komt die uit het ECMWF-ensemble: de lijn en de regenstaven zijn de middelste van de 50 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de windrondjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>: de komende 48 uur (of zo ver als HARMONIE reikt) als boompjes en windrondjes. Alles begint op Overzicht; er is geen tabbalk.`,
     'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan staat de tegel na een ogenblik weer op de dag of op nu.',
     'De achtergrond van elke grafiek volgt alleen de zon: licht met een zachte gele gloed overdag, donker in de nacht, met schemer ertussen. Het weer (bewolking, mist, regen) staat in de icoontjes erboven. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
     'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen. Het weerbeeld van nu in de tegel komt uit de metingen.',
-    'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als HARMONIE vooruit rekent (tot 48 uur): het icoontje met dezelfde regels als de uurrij op Per uur en de temperatuur van HARMONIE, bijgestuurd op de meting van nu. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
-    'Het <b>weerbeeld van een dag</b> in Overzicht kijkt alleen naar de uren dat het licht is. Elk licht uur krijgt zijn eigen icoontje, met dezelfde regels als de uurrij op Per uur. Regent het in minstens de helft van die uren, dan is de dag regen. Anders telt de app op hoe bewolkt de dag was: een zonnig uur telt voor 0%, half bewolkt en dunne bewolking voor 50%, bewolkt en regen voor 100%. Is het gemiddelde lager dan 25%, dan is de dag zonnig; vanaf 65% bewolkt; daartussen half bewolkt. Half bewolkt moet wel echt zijn voorgekomen (minstens twee uur half bewolkt of dunne bewolking); anders wint de zon onder 50% en de bewolking daarboven. Hing er in minstens de helft van de lichte uren een sluier, dan is zo\'n dag daartussen dunne bewolking. Een bewolkte dag wordt alleen dunne bewolking als er minstens twee keer zoveel uren met een sluier waren als uren met een dik wolkendek of regen. Een strak blauwe dag die in de laatste twee lichte uren dichttrekt, blijft zo een zonnige dag. Een uur <b>mist</b> telt als bewolkt; de dag noemt de mist apart (in de tegel van de dag en in de zin bovenaan Overzicht) als die in de nacht, ochtend, middag of avond minstens twee uur aanhoudt, ook \'s nachts, want dan ontstaat mist meestal. Dat kan alleen voor de dagen van HARMONIE: het ECMWF-ensemble heeft geen zicht. Laagste en hoogste temperatuur gaan over de hele dag. Het getal met de druppel onder het icoontje is de kans op een natte dag: het deel van de ensembleberekeningen met minstens 0,5 mm in de lichte uren van die dag, getoond vanaf 10%; regen in de nacht telt niet mee, net als bij het icoontje. De balk loopt van laagste naar hoogste temperatuur op de schaal van alle dagen samen; de stip is de temperatuur van nu.',
+    'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als HARMONIE vooruit rekent (tot 48 uur): het icoontje van elk uur (zie "Hoe komt een uur aan zijn icoontje?") en de temperatuur van HARMONIE, bijgestuurd op de meting van nu. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
+    'Het <b>weerbeeld van een dag</b> in Overzicht kijkt alleen naar de uren dat het licht is. Elk licht uur krijgt zijn eigen icoontje, met dezelfde regels als de uurstrook. Regent het in minstens de helft van die uren, dan is de dag regen. Anders telt de app op hoe bewolkt de dag was: een zonnig uur telt voor 0%, half bewolkt en dunne bewolking voor 50%, bewolkt en regen voor 100%. Is het gemiddelde lager dan 25%, dan is de dag zonnig; vanaf 65% bewolkt; daartussen half bewolkt. Half bewolkt moet wel echt zijn voorgekomen (minstens twee uur half bewolkt of dunne bewolking); anders wint de zon onder 50% en de bewolking daarboven. Hing er in minstens de helft van de lichte uren een sluier, dan is zo\'n dag daartussen dunne bewolking. Een bewolkte dag wordt alleen dunne bewolking als er minstens twee keer zoveel uren met een sluier waren als uren met een dik wolkendek of regen. Een strak blauwe dag die in de laatste twee lichte uren dichttrekt, blijft zo een zonnige dag. Een uur <b>mist</b> telt als bewolkt; de dag noemt de mist apart (in de tegel van de dag en in de zin bovenaan Overzicht) als die in de nacht, ochtend, middag of avond minstens twee uur aanhoudt, ook \'s nachts, want dan ontstaat mist meestal. Dat kan alleen voor de dagen van HARMONIE: het ECMWF-ensemble heeft geen zicht. Laagste en hoogste temperatuur gaan over de hele dag. Het getal met de druppel onder het icoontje is de kans op een natte dag: het deel van de ensembleberekeningen met minstens 0,5 mm in de lichte uren van die dag, getoond vanaf 10%; regen in de nacht telt niet mee, net als bij het icoontje. De balk loopt van laagste naar hoogste temperatuur op de schaal van alle dagen samen; de stip is de temperatuur van nu.',
     'De dagen in Overzicht gebruiken zolang het kan dezelfde modellen als de rest van de app: HARMONIE voor het weerbeeld en de temperatuur en het HARMONIE-ensemble voor de kans en de band. Dat zijn vandaag en morgen, en overmorgen zodra het ensemble die hele dag dekt (in de winter vanaf ongeveer half vijf \'s middags, in de zomer een uur later). Voor de dagen daarna komt alles uit het <b>ECMWF-ensemble</b>, dat ook achter de pluim van het KNMI zit: 50 berekeningen op een raster van 25 km, twee keer per dag nieuw. Elke berekening krijgt zijn eigen dag met dezelfde regels; de dag krijgt het middelste icoontje van de 50 en de middelste laagste en hoogste temperatuur, zoals de pluim. Het vage deel van de balk loopt van de lage minimumtemperatuur tot de hoge maximumtemperatuur van 8 van de 10 berekeningen; hoe breder, hoe onzekerder.',
+    'De <b>icoontjes boven de grafiek</b> van Per uur en van elke dag staan recht boven de windrondjes, op elke pagina dus evenveel. Elk icoontje vat de uren rond zijn rondje samen: op de pagina van een dag het uur ervoor, het uur van het rondje en het uur erna, op Per uur de drie uur ervoor en de drie uur vanaf het rondje. Het eerste en het laatste icoontje hebben alleen de uren die binnen de grafiek vallen. Regent het in minstens de helft van die uren, dan is het icoontje regen; is het in minstens de helft mistig, dan mist. Anders telt de gemiddelde bewolking van die uren, met de regels van het weerbeeld van een dag. Zon of maan is die van het uur bij het rondje. Een enkel uur regen tussen droge uren geeft dus geen regenicoontje; de regenstaven eronder tonen het wel. Het weerbeeld van één uur lees je af door met je vinger over de grafiek te gaan: de tegel bovenaan toont dan dat uur.',
   ];
   const SRC = [
     `<b>Nu-waarden</b> (temperatuur, wind) zijn echte metingen van het dichtstbijzijnde KNMI-weerstation binnen ${OBS_MAX_KM} km, elke 10 minuten bijgewerkt, rechtstreeks van het KNMI via de server van de app. De tegel noemt het station en de afstand. Is er binnen ${OBS_MAX_KM} km geen station, dan zegt de tegel "verwacht" en komt de waarde uit het model. Stations op zee tellen niet mee.`,
@@ -3232,7 +3271,7 @@ function renderInfo(c) {
   ];
   const READ = [
     'Een <b>neerslagstaaf</b> is de som over dat uur; de radarstaven zijn de intensiteit op dat moment, in millimeter per uur. De uren die de radar dekt (ongeveer de eerste twee) komen ook in de uurgrafiek uit de radar, zodat beide grafieken hetzelfde zeggen; voor die uren staat er geen kans. Van het lopende uur telt alleen wat nog komt. Lichte regen is 0,1 tot 1 mm per uur, matige regen 1 tot 4, zware regen meer dan 4.',
-    '<b>Windpijlen</b>: een rondje geeft de windkracht in Beaufort, en zijn pijltje wijst waarheen de wind waait (bij windstil is er geen pijltje); in de tekst staat waar de wind vandaan komt, zoals gebruikelijk. De rondjes staan onder de temperatuurgrafiek van Per uur en van elke dag, en op Wind. Er staan er negen op een rij: om de 3 uur op de pagina van een dag, om de 6 uur over 48 uur, en vaker als je inzoomt. Een rondje is iets groter naarmate de wind harder is. De kleur van een rondje volgt de windkracht: wit bij windstil, via geel (6 Bft) en oranje (8 Bft) naar rood bij 12 Bft, de kleuren van het schaaltje op Wind. Op <b>Wind</b> staan boven de rondjes boompjes in de wind (en de regen) van hun uur, tegen de lucht van dat uur: nacht, schemer of dag. Ga er met je vinger of de muis overheen, of met de pijltjestoetsen, en de grote boom eronder laat dat uur zien, met wat die windkracht doet volgens de KNMI-tabel van Beaufort. Op het schaaltje onder de boom is de stip de wind en de ring de windstoten; de regel eronder geeft de windstoten en tussen welke snelheden 8 van de 10 berekeningen uitkomen.',
+    '<b>Windpijlen</b>: een rondje geeft de windkracht in Beaufort, en zijn pijltje wijst waarheen de wind waait (bij windstil is er geen pijltje); in de tekst staat waar de wind vandaan komt, zoals gebruikelijk. De rondjes staan onder de temperatuurgrafiek van Per uur en van elke dag, met boven elk rondje het weericoontje van de uren eromheen, en op Wind. Er staan er negen op een rij: om de 3 uur op de pagina van een dag, om de 6 uur over 48 uur, en vaker als je inzoomt. Een rondje is iets groter naarmate de wind harder is. De kleur van een rondje volgt de windkracht: wit bij windstil, via geel (6 Bft) en oranje (8 Bft) naar rood bij 12 Bft, de kleuren van het schaaltje op Wind. Op <b>Wind</b> staan boven de rondjes boompjes in de wind (en de regen) van hun uur, tegen de lucht van dat uur: nacht, schemer of dag. Ga er met je vinger of de muis overheen, of met de pijltjestoetsen, en de grote boom eronder laat dat uur zien, met wat die windkracht doet volgens de KNMI-tabel van Beaufort. Op het schaaltje onder de boom is de stip de wind en de ring de windstoten; de regel eronder geeft de windstoten en tussen welke snelheden 8 van de 10 berekeningen uitkomen.',
     '<b>Bewolking</b> is het deel van de hemel dat bedekt is. Het model geeft per uur een momentopname van één vakje van 2 km, die bij losse wolken tussen 0 en 100% springt; de app middelt daarom elk uur met het uur ervoor en erna.',
   ];
   // UX-audit B8: the same text, behind short questions that each open on a tap (native <details>, so it works
@@ -3240,7 +3279,7 @@ function renderInfo(c) {
   const QUESTIONS = [
     ['Wat zie ik op Overzicht en de pagina’s eronder?', [SEE[0]]],
     ['Wat staat er in de uurstrook?', [SEE[4]]],
-    ['Hoe komt een uur aan zijn icoontje?', [SEE[3]]],
+    ['Hoe komt een uur aan zijn icoontje?', [SEE[3], SEE[7]]],
     ['Hoe komt een dag aan zijn icoontje en kans op regen?', [SEE[5]]],
     ['Welke modellen zitten achter de zeven dagen?', [SEE[6]]],
     ['Hoe beslist de app of en wanneer het gaat regenen?', [SRC[6]]],
@@ -4195,7 +4234,7 @@ function runTests() {
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
     weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
-    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange
+    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind
   };
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');

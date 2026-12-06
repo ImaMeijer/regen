@@ -817,3 +817,17 @@ Op verzoek van Ima (6 december). De tegel van nu is gemeten, de uren erna waren 
 - **Getoetst** op 6 december 2026 op 33 KNMI-stations met `backend/tools/toets_ensemblekeuze.py`: kiezen op een uur dat al voorbij was en de 1 tot 5 uur erna vergelijken met de meting. Gemiddelde fout: het midden van het ensemble 0,53 tot 0,65 graad, één berekening volgen 0,20 tot 0,56, de plek volgen 0,14 tot 0,33. De meting lag bij 29 tot 31 van de 33 stations tussen de berekeningen. Het was één rustige, bewolkte ochtend: een eerste indruk, te herhalen op een dag met een front of een heldere nacht.
 - Info is bijgewerkt (Temperatuur, de band, de uurstrook).
 - Cache v57. Zelftests: 110.
+
+## Versie 58: de weericoontjes boven de grafiek bij de windrondjes
+
+Op verzoek van Ima (6 december). Boven de grafiek van Per uur stonden meer icoontjes dan op de pagina van een dag (15 of 16 tegen 12): de app zette er zoveel neer als er 18 px uit elkaar pasten, dus om de 3 uur op Per uur en om de 2 uur op een dag. Ima: "gelijk gezet met de windvaantjes", "als gemiddelde van die 6 uur" en "ietsjes groter". Ter vergelijking lag er een tweede variant naast, met vijftien icoontjes op elke pagina; die is niet gekozen.
+
+- **Eén icoontje recht boven elk windrondje** (`iconSlots`): negen op de pagina van een dag (00:00 tot 24:00), acht of negen op Per uur, naar gelang HARMONIE nog 44 of 48 uur vooruit reikt. Ingezoomd volgen ze de rondjes.
+- **Elk icoontje vat de uren rond zijn rondje samen**: de halve stap ervoor en de halve stap erna, afgeknipt bij de randen van de grafiek, zodat elk uur in precies één icoontje meetelt. Op de pagina van een dag het uur ervoor, het uur van het rondje en het uur erna (00:00 heeft twee uur, 24:00 het laatste uur); op Per uur de drie uur ervoor en de drie uur vanaf het rondje (nu heeft de eerste drie uur). In de eerste proef was het icoontje alleen het uur dat bij het rondje begint: op Per uur één uur van de zes.
+- **De regels van het dagicoontje** (`blockKind`, op `dayKindOf`): regen in minstens de helft van de uren is regen, anders telt de gemiddelde bewolking. Eén regel erbij: mist in minstens de helft van de uren is mist; het dagicoontje laat mist aan de woorden van de dag, een icoontje boven de grafiek heeft geen woorden. Eén uur is zijn eigen icoontje. Zon of maan is die van het uur bij het rondje.
+- **Een enkel uur regen** tussen droge uren geeft geen regenicoontje; de regenstaven tonen het. Een bui van 11 tot 18 uur geeft op de pagina van die dag regen bij 12:00 en 15:00 en bewolkt bij 18:00 (één regenuur van de drie).
+- **Iets groter**: 1,3 keer (`ICON_BIG`), alleen in deze rij.
+- **De eenheid (°C)** staat op de regel van de dagnamen: het eerste icoontje staat boven het eerste rondje, op de linkerrand van de grafiek, waar de eenheid stond.
+- De tegel bovenaan toont bij het slepen het icoontje van het ene uur onder de vinger, en de tabel dat van elk uur: daar is niets aan veranderd.
+- Info is bijgewerkt (de icoontjes boven de grafiek, bij "Hoe komt een uur aan zijn icoontje?"; Windpijlen; de uurstrook).
+- Cache v58. Zelftests: 111.

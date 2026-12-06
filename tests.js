@@ -19,7 +19,7 @@ window.RegenTests = function runTests(R) {
     sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
     weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
-    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange
+    placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind
   } = R;
 
   const results = [];
@@ -763,6 +763,44 @@ window.RegenTests = function runTests(R) {
     eq(windMarkStep(48, 5.7), 6, '48 uur op een telefoon: om de 6 uur, negen rondjes'); eq(windMarkStep(24, 11.4), 3, 'een dag: om de 3 uur');
     eq(windMarkStep(24, 20), 3, 'ook met ruimte niet meer dan negen'); eq(windMarkStep(12, 29), 2); eq(windMarkStep(8, 40), 1); eq(windMarkStep(48, 3), 12, 'te smal voor om de 6 uur'); eq(windMarkStep(48, 1), 24);
   });
+  test('v58: de weericoontjes boven de grafiek bij elk windrondje, iets groter, elk de uren rond zijn rondje samen', () => {
+    const t0 = new Date(2026, 11, 6).getTime();
+    const hrs = n => Array.from({ length: n }, (_, i) => ({ hour: new Date(t0 + i * HOUR), t: new Date(t0 + (i + 0.5) * HOUR), kind: 'cloud' }));
+    const at = s => s.map(q => Math.round(((q.t - t0) / HOUR) * 100) / 100);
+    const hh = s => s.map(q => q.ic.hours.map(x => (x.getTime() - t0) / HOUR).join('+')).join(' ');
+    const day = t0 + 24 * HOUR, uur = t0 + 44 * HOUR, PW = 336; // een telefoon: 336 px grafiek
+    // bij elk windrondje een, er recht boven (het hele uur): op elke pagina evenveel als de windrondjes
+    const w = iconSlots(hrs(24), t0, day, PW);
+    eq(at(w).join(), '0,3,6,9,12,15,18,21,24', 'dagpagina: negen, als de windrondjes');
+    eq(hh(w), '0+1 2+3+4 5+6+7 8+9+10 11+12+13 14+15+16 17+18+19 20+21+22 23', 'het uur ervoor, het uur zelf en het uur erna; elk uur van de dag telt in precies een icoontje');
+    const u = iconSlots(hrs(45), t0, uur, PW);
+    eq(at(u).join(), '0,6,12,18,24,30,36,42', 'Per uur met 44 uur: acht, als de windrondjes');
+    eq(hh(u).split(' ').slice(0, 2).join(' '), '0+1+2 3+4+5+6+7+8', 'nu: de eerste drie uur; daarna drie uur ervoor en drie erna'); eq(hh(u).split(' ').pop(), '39+40+41+42+43', 'het laatste tot het eind van het venster');
+    eq(iconSlots(hrs(49), t0, t0 + 48 * HOUR, PW).length, 9, 'Per uur met 48 uur: negen');
+    eq(hh(iconSlots(hrs(60).slice(5), t0 + 10 * HOUR, t0 + 34 * HOUR, PW)).split(' ')[0], '10+11', 'uren voor het venster tellen niet mee');
+    eq(hh(iconSlots(hrs(12), t0, t0 + 8 * HOUR, PW)), '0 1 2 3 4 5 6 7 8', 'ingezoomd op 8 uur: een rondje en een icoontje per uur, elk zijn eigen uur, ook het laatste');
+    // het icoontje van die uren samen: de regels van het dagicoontje, en mist bij minstens de helft
+    const mix = hrs(24); [2, 3].forEach(i => { mix[i].kind = 'rain'; }); [5, 6].forEach(i => { mix[i].kind = 'fog'; }); [8, 9].forEach(i => { mix[i].kind = 'clear'; }); mix[15].kind = 'rain'; mix[23].kind = 'partly';
+    mix[9].night = true; mix[8].night = false;
+    const mk = iconSlots(mix, t0, day, PW);
+    eq(mk.map(q => q.ic.kind).join(), 'cloud,rain,fog,clear,cloud,cloud,cloud,cloud,partly', 'regen of mist in twee van de drie uur; een enkel uur regen (15:00) valt weg; 24:00 is het laatste uur');
+    eq(mk[3].ic.night, true, 'zon of maan van het uur bij het rondje');
+    eq(blockKind(['rain', 'cloud', 'cloud', 'cloud', 'cloud', 'rain']), 'cloud', 'twee van de zes uur regen: bewolkt'); eq(blockKind(['rain', 'rain', 'rain', 'cloud', 'clear', 'clear']), 'rain', 'de helft: regen');
+    eq(blockKind(['fog', 'fog', 'cloud']), 'fog'); eq(blockKind(['fog', 'cloud', 'cloud']), 'cloud', 'een uur mist van de drie: bewolkt'); eq(blockKind(['rain', 'rain', 'fog', 'fog']), 'rain', 'regen gaat voor mist');
+    eq(blockKind(['clear', 'clear', 'cloud']), 'clear'); eq(blockKind(['partly', 'thin', 'clear']), 'partly'); eq(blockKind(['partly']), 'partly', 'een enkel uur is zijn eigen icoontje'); eq(blockKind([]), null);
+    eq(ICON_BIG, 1.3); ok(weatherIcon(10, 20, 'cloud', false, ICON_BIG).getAttribute('transform').endsWith('scale(1.3)'), 'iets groter'); eq(weatherIcon(10, 20, 'cloud', false).getAttribute('transform'), 'translate(10,20)', 'elders als voorheen');
+    // in de grafiek: de icoontjes op de plek van de windrondjes, en de eenheid op de regel van de dagnamen
+    const host = h('div'); host.style.width = '380px'; document.body.appendChild(host);
+    try {
+      const a = new Date(t0), b = new Date(day), icons = hrs(24);
+      drawChart(host, { tMin: a, tMax: b, noZoom: true, ticks: 'days', unit: '°C', icons, winds: Array.from({ length: 25 }, (_, i) => ({ t: new Date(t0 + i * HOUR), kmh: 10, deg: 90 })),
+        series: [{ kind: 'line', name: 'T', color: 'red', points: icons.map((c, i) => ({ t: c.hour, v: i })) }], fmt: v => String(v), tipTime: p => String(p.t) });
+      const xs = sel => [...host.querySelectorAll(sel)].map(g => Math.round(parseFloat(g.getAttribute('transform').match(/translate\(([-\d.]+)/)[1])));
+      eq(xs('svg > g.wicon').length, 9); eq(xs('svg > g.wicon').join(), xs('g.wmark').join(), 'elk icoontje recht boven zijn windrondje');
+      ok([...host.querySelectorAll('svg > g.wicon')].every(g => g.getAttribute('transform').endsWith('scale(1.3)')), 'iets groter');
+      eq(host.querySelector('text.unit').getAttribute('y'), host.querySelector('text.day-label').getAttribute('y'), 'de eenheid op de regel van de dagnamen');
+    } finally { host.remove(); }
+  });
   test('v56: Wind zonder grafiek: vijf boompjes in de lucht van hun uur, negen windrondjes, de tijdschaal van Per uur, en vegen stuurt de grote boom', () => {
     const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, n: state.nowcast, z: state.horizon };
     try {
@@ -1373,6 +1411,7 @@ window.RegenTests = function runTests(R) {
       const qs = host.querySelectorAll('.faq details');
       eq(qs.length, 16, 'zestien vragen (v41: waarschuwingen, v43: wat voorbij is)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
       for (const d of qs) ok(d.querySelector('summary').textContent.trim().endsWith('?'), 'een vraag: ' + d.querySelector('summary').textContent);
+      ok([...qs].find(d => d.querySelector('summary').textContent.includes('Hoe komt een uur aan zijn icoontje')).textContent.includes('icoontjes boven de grafiek'), 'v58: de icoontjes boven de grafiek, bij de vraag over het uur');
       for (const words of ['HARMONIE-AROME', 'HARMONIE-ensemble', 'Zonder verbinding', 'neerslagstaaf', 'Windpijlen', 'Zoomen', 'weerbeeld van een dag', 'ECMWF-ensemble'])
         ok(host.textContent.includes(words), 'tekst behouden: ' + words);
       eq(host.querySelectorAll('table.src tbody tr').length, 7, 'zeven bronnen (v53: verwachting en temperatuur uit één model)');
