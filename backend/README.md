@@ -187,6 +187,18 @@ binnen via een MQTT-melding en vraagt de server bij het starten alleen één kee
 - **Starten:** de API antwoordt zodra wat op schijf staat geladen is (seconden); ophalen bij het KNMI, de meldingen en
   het aanvullen gaan daarna op de achtergrond. Tot 6 december kwam het ophalen eerst, met tot 60 s per verzoek.
 - **Versie:** `deploy.sh` zet de commit in `/opt/regen/app/VERSIE`; `/health` toont die als `version`.
+- **Redelijk gebruik van het KNMI** (de regels op developer.dataplatform.knmi.nl/fair-use, gelezen op 7 december 2026):
+  - Na een 429 (te veel verzoeken), een 5xx of een verbroken verbinding wacht het aanvullen eerst 60 s, dan 120 en
+    240 s, en stopt het na vier zulke fouten op rij (`BACKFILL_WAIT`, `BACKFILL_GIVE_UP` in `ingest.py`). Tot dan ging
+    het meteen door met het volgende bestand: na een paar herstarts kort na elkaar konden dat honderden verzoeken zijn
+    die allemaal 429 kregen. De meldingen lopen intussen gewoon door; de rest komt bij de volgende start.
+  - Kondigt het KNMI met de kopregel `X-KNMI-Deprecation` aan dat een dataset of API-versie verdwijnt, dan komt dat
+    in het logboek en per dataset in `knmi-afschaffing.json` in de datamap; `/health` toont het onder
+    `knmi_deprecation` (telt niet mee voor `ok`). Beide diensten schrijven het.
+  - De herkenning bij elk verzoek (`User-Agent`) noemt de repo, en `REGEN_CONTACT` uit `/etc/regen/regen.env` als
+    die er staat (bijvoorbeeld `support@regenapp.nl`, zodra dat adres werkt).
+  - Al in orde: nieuwe bestanden via de meldingen in plaats van steeds opnieuw vragen, geen bestand twee keer, ±50
+    verzoeken per uur bij een grens van 1.000, de sleutels alleen op de server, één vaste client-id per dienst.
 
 Opnieuw opbouwen of bijwerken:
 

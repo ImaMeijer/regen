@@ -237,3 +237,85 @@ def test_ecmwf_run_gets_a_new_round_after_two_hours(tmp_path, monkeypatch):
     w._set_tries('ecmwf-2026120600', 12)
     n = len(attempts)
     assert w.ecmwf_once(later + dt.timedelta(hours=9), process=failing) is None and len(attempts) == n
+
+
+def test_knmi_error_codes_and_what_counts_as_throttling():
+    import urllib.error
+    from regen_backend.knmi import KnmiError, is_throttle
+    assert is_throttle(KnmiError('429 bij …', 429)) and is_throttle(KnmiError('503 bij …', 503))
+    assert not is_throttle(KnmiError('404 bij …', 404)) and not is_throttle(KnmiError('geen sleutel'))
+    assert is_throttle(urllib.error.URLError('weg')) and is_throttle(TimeoutError()) and not is_throttle(ValueError())
+
+
+def test_user_agent_says_how_to_reach_us(monkeypatch):
+    from regen_backend import knmi
+    monkeypatch.delenv('REGEN_CONTACT', raising=False)
+    assert knmi.user_agent() == 'regen-backend/0.2 (+https://github.com/ImaMeijer/regen)'
+    monkeypatch.setenv('REGEN_CONTACT', 'support@regenapp.nl')
+    assert knmi.user_agent() == 'regen-backend/0.2 (+https://github.com/ImaMeijer/regen; support@regenapp.nl)'
+
+
+def test_deprecation_header_is_kept_per_dataset_and_shown_by_health(tmp_path, monkeypatch):
+    from starlette.testclient import TestClient
+    from regen_backend import knmi
+    from regen_backend.api import create_app
+    path = tmp_path / knmi.DEPRECATION_FILE
+    c = knmi.OpenDataClient('sleutel', deprecation_file=str(path))
+
+    class Resp:
+        def __init__(self, headers):
+            self.headers = headers
+
+        def read(self):
+            return b'{}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    answers = [Resp({'X-KNMI-Deprecation': 'version 1.0 retires on 2027-06-01'}), Resp({})]
+    monkeypatch.setattr(knmi.urllib.request, 'urlopen', lambda req, timeout=60: answers.pop(0))
+    c._get(f'{knmi.API}/datasets/harmonie_arome_cy43_p1/versions/1.0/files?maxKeys=1')
+    c._get(f'{knmi.API}/datasets/radar_forecast/versions/2.0/files?maxKeys=1')
+    seen = knmi.read_deprecations(str(path))
+    assert list(seen) == ['harmonie_arome_cy43_p1/1.0'] and seen['harmonie_arome_cy43_p1/1.0']['value'].startswith('version 1.0')
+    body = TestClient(create_app(Store(), data_dir=str(tmp_path))).get('/health').json()
+    assert body['knmi_deprecation'] == seen
+    assert 'knmi_deprecation' not in TestClient(create_app(Store(), data_dir=str(tmp_path / 'leeg'))).get('/health').json()
+
+
+def test_backfill_waits_after_429_and_stops_after_four(tmp_path):
+    """Fair use of the KNMI: wait after a 429 or 5xx, longer each time, never keep asking a server that says 429."""
+    from regen_backend import ingest as ing_mod
+    from regen_backend.history import History
+    from regen_backend.knmi import KnmiError
+    s = Settings(api_key='', notify_key='', mqtt_client_id='x', data_dir=str(tmp_path))
+    store = Store()
+    obs = next(src for src in ing_mod.SOURCES if src.kind == 'observations')
+    now = dt.datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+    store.put('observations', object(), now - dt.timedelta(minutes=10), 'KMDS__OPER_P___10M_OBS_L2_202612071150.nc')
+
+    class Throttled:
+        downloads = 0
+
+        def after(self, dataset, version, start_after, max_keys=500):
+            t = now - dt.timedelta(hours=3)
+            names = []
+            while t < now:
+                names.append(f"KMDS__OPER_P___10M_OBS_L2_{t.strftime('%Y%m%d%H%M')}.nc")
+                t += dt.timedelta(minutes=10)
+            return names
+
+        def download(self, *a):
+            Throttled.downloads += 1
+            raise KnmiError('429 bij …: Too Many Requests', 429)
+
+    i = ing_mod.Ingest(s, store, client=Throttled(), history=History(s.data_dir))
+    i.SOURCES = [obs]
+    waits = []
+    i._sleep = waits.append
+    assert i.backfill(now=now, hours=3) == 0
+    assert waits == [60, 120, 240], 'growing waits, then it stops'
+    assert Throttled.downloads == 4, 'never more than four requests that get a 429'

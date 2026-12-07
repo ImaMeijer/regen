@@ -15,6 +15,7 @@ import queue
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Callable
@@ -22,7 +23,7 @@ from typing import Callable
 from .beheer import listen_forever
 from .config import Settings
 from .history import PAST_HOURS, History, floor_hour, name_at, time_in_name
-from .knmi import OpenDataClient
+from .knmi import DEPRECATION_FILE, OpenDataClient, is_throttle
 from .observations import read_observations
 from .radar import read_nowcast, read_rtcor
 from .store import Store, utcnow
@@ -47,6 +48,11 @@ class Source:
 # and the full one a few minutes later under the same name. Such a file is refused (Ingest.incomplete_reason) and
 # fetched again after a while.
 RETRY_INCOMPLETE = (300, 3)   # seconds to wait, and how many times
+# Fair use of the KNMI (7 December 2026): after a 429 (too many requests), a 5xx or a lost connection wait before asking
+# again, longer after every next one, and never keep asking a server that says 429. The backfill used to go straight
+# on to the next file. Now it waits BACKFILL_WAIT, doubling up to BACKFILL_WAIT_MAX, and stops after BACKFILL_GIVE_UP
+# such errors in a row; the live notifications go on, and the next start fills in the rest.
+BACKFILL_WAIT, BACKFILL_WAIT_MAX, BACKFILL_GIVE_UP = 60, 600, 4
 
 
 def _temp_stations(obs) -> int:
@@ -74,7 +80,9 @@ class Ingest:
     def __init__(self, settings: Settings, store: Store, client: OpenDataClient | None = None,
                  history: History | None = None):
         self.s, self.store, self.history = settings, store, history
-        self.client = client or (OpenDataClient(settings.api_key) if settings.api_key else None)
+        self.client = client or (OpenDataClient(settings.api_key, deprecation_file=os.path.join(settings.data_dir, DEPRECATION_FILE))
+                                 if settings.api_key else None)
+        self._sleep = time.sleep
         self.jobs: queue.Queue[tuple[Source, str]] = queue.Queue()
         self.incomplete: dict[str, int] = {}   # file name -> times it came in incomplete
 
@@ -193,8 +201,26 @@ class Ingest:
         if not self.history or not self.client or hours <= 0:
             return 0
         now = now or utcnow()
-        done = 0
+        done, errors, wait = 0, 0, BACKFILL_WAIT
+
+        def throttled(e: Exception) -> bool:
+            """True when the backfill has to stop; waits first when it may go on."""
+            nonlocal errors, wait
+            if not is_throttle(e):
+                return False
+            errors += 1
+            if errors >= BACKFILL_GIVE_UP:
+                log.warning('aanvullen gestopt na %d fouten op rij (%s); de rest volgt bij de volgende start', errors, e)
+                return True
+            log.info('aanvullen wacht %d s na: %s', wait, e)
+            self._sleep(wait)
+            wait = min(wait * 2, BACKFILL_WAIT_MAX)
+            return False
+
+        stop = False
         for src in SOURCES:
+            if stop:
+                break
             cur = self.store.get(src.kind)
             if not src.step or not cur:
                 continue  # without a file name to build the others from (the start-up fetch failed; the log says why)
@@ -211,11 +237,12 @@ class Ingest:
             tmp = tempfile.mkdtemp(prefix='aanvullen-', dir=self.s.data_dir)
             try:
                 after = name_at(cur.filename, min(wanted) - src.step)
-                while wanted:
+                while wanted and not stop:
                     try:
                         names = [n for n in self.client.after(src.dataset, src.version, after) if n.endswith(src.suffix)]
                     except Exception as e:  # noqa: BLE001
                         log.warning('%s: lijst voor aanvullen mislukt: %s', src.kind, e)
+                        stop = throttled(e)
                         break
                     for name in names:
                         t = time_in_name(name)
@@ -228,11 +255,15 @@ class Ingest:
                             path = self.client.download(src.dataset, src.version, name, tmp)
                         except Exception as e:  # noqa: BLE001
                             log.warning('%s: aanvullen van %s mislukt: %s', src.kind, name, e)
+                            if throttled(e):
+                                stop = True
+                                break
                             continue
+                        errors, wait = 0, BACKFILL_WAIT
                         self.load(src, path, quiet=True)
                         os.remove(path)
                         done += 1
-                    if not names or (time_in_name(names[-1]) or last) >= last:
+                    if stop or not names or (time_in_name(names[-1]) or last) >= last:
                         break
                     after = names[-1]
             finally:

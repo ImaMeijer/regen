@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import math
+import os
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -20,6 +21,7 @@ from starlette.routing import Route
 
 from . import ecmwf, harmonie
 from .beheer import version
+from .knmi import DEPRECATION_FILE, read_deprecations
 from .history import HOUR, HOURLY_FIELDS, History, past_hours
 from .store import Store, utcnow
 
@@ -114,7 +116,8 @@ def model_status(model_stores: dict, now: dt.datetime) -> dict:
     return out
 
 
-def create_app(store: Store, on_startup=None, history: History | None = None, model_stores: dict | None = None) -> Starlette:
+def create_app(store: Store, on_startup=None, history: History | None = None, model_stores: dict | None = None,
+               data_dir: str | None = None) -> Starlette:
     model_stores = model_stores or {}
 
     def coords(req: Request):
@@ -195,6 +198,10 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
             body['history'] = history.coverage(now)
         if models is not None:
             body['models'] = models
+        # what the KNMI said will go away (the X-KNMI-Deprecation header, knmi.py); a notice, not part of ok
+        gone = read_deprecations(os.path.join(data_dir, DEPRECATION_FILE)) if data_dir else {}
+        if gone:
+            body['knmi_deprecation'] = gone
         return JSONResponse(body, status_code=200 if ok else 503,
                             headers={**CORS, 'Cache-Control': 'no-store'})
 

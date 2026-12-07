@@ -27,7 +27,7 @@ from . import ecmwf
 from .config import Settings
 from .harmonie import RunStore, process_deterministic, process_ensemble
 from .ingest import filename_from_event
-from .knmi import OpenDataClient
+from .knmi import DEPRECATION_FILE, OpenDataClient
 from .verification import RunArchive
 
 log = logging.getLogger('regen.modellen')
@@ -72,7 +72,8 @@ def stores(data_dir: str) -> dict[str, RunStore]:
 class ModelWorker:
     def __init__(self, settings: Settings, client: OpenDataClient | None = None, retries: int = 4, wait: float = 30):
         self.s = settings
-        self.client = client or OpenDataClient(settings.api_key, timeout=300)
+        self.client = client or OpenDataClient(settings.api_key, timeout=300,
+                                               deprecation_file=os.path.join(settings.data_dir, DEPRECATION_FILE))
         self.stores = stores(settings.data_dir)
         self.archive = RunArchive(settings.data_dir)
         self.jobs: queue.Queue[tuple[ModelSource, str]] = queue.Queue()
