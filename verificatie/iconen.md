@@ -735,6 +735,28 @@ Laatste dag met complete KNMI-uurgegevens (4 en 5 december nog leeg). Gerekend a
 - **Gevoeligheid:** geen uur met alleen hoge bewolking (laag steeds 100 %), dus de sluierregel deed niet mee. Vier THIN_SUN-uren bij HARMONIE (11, 12, 14 en 15 u, k_model 0,09, 0,18, 0,08 en 0,23, alle vier bewolkt): 4 van 4 voor elk paar uit {0,60–0,75} × {0,85–0,95}. ECMWF 7 van 7 bij elke ondergrens en bij elke VEIL_HIGH en VEIL_SUN.
 - **Wat opviel:** geen sluierdag: een grijze motregendag met 8 achtsten, geen zon en hooguit een zesde van de straling van een heldere hemel. Beide modellen hadden hem dicht, donker en licht nat, en het dagicoon bleef terecht bewolkt (1,0 mm; regen in drie van de acht uren bij HARMONIE en bij 19 van de 51 leden). Nieuw en oud geven op alle uren en dagen hetzelfde.
 
+## 2026-12-04 (gecheckt op 2026-12-07)
+
+Laatste dag met complete KNMI-uurgegevens (5 en 6 december nog leeg). Gerekend met de formules uit app.js, met de stand van nu (versie 59: grenzen ongewijzigd, THIN_SUN 0,70/0,90, VEIL_HIGH 40, VEIL_SUN 0,60, FOG_VIS 1000 m; de sneeuwregel van versie 59 deed niet mee, geen neerslag). ECMWF 51 leden. Lichte uren: 9 t/m 16 u lokaal (acht uren).
+
+| Uur (lokaal) | N | SQ | RH (mm) | k_sat | k_knmi | Bewolking HARMONIE (glad) | k_model | Icoon HARMONIE | Icoon ECMWF | Waargenomen | ✓/✗ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 9 u | 8 | 0 | 0 | 0,82 | 0,14 | 63 (laag 63; ongladgemaakt 35) | – (zon < 6°) | half bewolkt | bewolkt | bewolkt | ✗ / ✓ |
+| 10 u | 8 | 0 | 0 | 0,23 | 0,18 | 49 (laag 49; ongladgemaakt 80) | 0,55 | half bewolkt | bewolkt | bewolkt | ✗ / ✓ |
+| 11 u | 8 | 0 | 0 | 0,15 | 0,16 | 46 (laag 46; ongladgemaakt 2) | 0,97 | half bewolkt | bewolkt | bewolkt | ✗ / ✓ |
+| 12 u | 8 | 0 | spoor | 0,23 | 0,23 | 75 (laag 75) | 0,89 | dunne bewolking (oud: half bewolkt) | bewolkt | bewolkt | ✗ / ✓ |
+| 13 u | 8 | 0 | 0 | 0,25 | 0,27 | 100 (laag 100) | 0,49 | bewolkt | bewolkt | bewolkt | ✓ / ✓ |
+| 14 u | 8 | 0 | 0 | 0,09 | 0,20 | 100 (laag 100) | 0,83 | dunne bewolking | bewolkt | bewolkt | ✗ / ✓ |
+| 15 u | 8 | 0 | 0 | 0,31 | 0,17 | 100 (laag 100) | 0,36 | bewolkt | bewolkt | bewolkt | ✓ / ✓ |
+| 16 u | 8 | 0 | 0 | 1,51 | 1,82 | 100 (laag 100) | – (zon < 6°) | bewolkt | bewolkt | bewolkt | ✓ / ✓ |
+
+- Midden- en hoge bewolking in HARMONIE de hele dag 0 %: alles in de tabel is lage bewolking. Direct-fractie satelliet 0,00–0,01 van 10 t/m 15 u (0,15 en 0,13 om 9 en 16 u bij een zon onder 6°). Geen minuut zon op Schiphol, geen neerslag van betekenis (een spoor om 12 u), geen in HARMONIE en bij geen enkel lid van het ensemble. Zicht: Schiphol 6–35 km, HARMONIE 8 km en meer; de mistregel deed niet mee. ECMWF (mediaan van de leden): 100 % de hele dag, laag 100 %, midden en hoog ≤ 11 %; mediaan-k 0,32–0,54.
+- **Dagicoon:** waargenomen bewolkt (acht uren bewolkt, score 1,0). HARMONIE bewolkt ✓, nieuw en oud (nieuw drie bewolkt, drie half bewolkt, twee dunne bewolking, score 0,69; oud drie bewolkt, vier half bewolkt, één dunne bewolking, score 0,72). ECMWF bewolkt ✓, nieuw en oud (alle 51 leden bewolkt).
+- **Overeenstemming per uur:** HARMONIE nieuw 3 van 8, oud 3 van 8. ECMWF nieuw 8 van 8, oud 8 van 8. Geen regen- of mist-uren in de modellen. Eén uur waarin nieuw en oud verschillen (12 u, k_model 0,89: nieuw dunne bewolking, oud half bewolkt, werkelijk bewolkt; voor allebei fout).
+- **Bewolkingsklasse (30/70) los van de zon:** HARMONIE 3 van 8 uren verkeerd (9, 10 en 11 u: 63, 49 en 46 % bij 8 achtsten), ECMWF 0 van 8.
+- **Gevoeligheid:** geen uur met alleen hoge bewolking (hoog steeds 0 %), dus de sluierregel deed niet mee. Vier THIN_SUN-uren bij HARMONIE (12 t/m 15 u, k_model 0,89, 0,49, 0,83 en 0,36, alle vier bewolkt): 2 van 4 voor elk paar uit {0,60–0,75} × {0,85–0,95}; 12 u en 14 u zijn bij elk paar fout (half bewolkt of dunne bewolking). ECMWF 8 van 8 bij elke ondergrens en bij elke VEIL_HIGH en VEIL_SUN.
+- **Wat opviel:** geen sluierdag: een dichte, donkere stratusdag (8 achtsten, geen zon, k_knmi 0,14–0,27). Het ensemble had hem helemaal goed; HARMONIE niet. Dat liet het lage dek 's ochtends steeds openbreken en weer dichtgaan (ongladgemaakt 35, 80, 2 en 99 % van 9 t/m 12 u) en gaf daarbij 0,89–0,97 van de zon, en om 14 u nog eens 0,83 onder 99 % laag. Dat is het springen van de straling onder een dik dek uit 11 nov en 2 dec, nu in drie uren op één dag. Geen grens van de icoonregel lost dat op; het dagicoon bleef door de drie dichte middaguren wel goed. Nieuw en oud verschillen op één uur, en dat is voor beide fout.
+
 ## Lopende stand
 
 - Gecheckte dagen: 16 (3 t/m 18 nov) · lichte uren: 144 · uren waarin de THIN_SUN-regel bij HARMONIE meedeed (bewolking ≥ 70 %, zon > 6°): 41.
@@ -755,16 +777,17 @@ Laatste dag met complete KNMI-uurgegevens (4 en 5 december nog leeg). Gerekend a
 
 ### Sinds versie 37 (dagen vanaf 19 november 2026)
 
-Dagen waarop de regels van versie 37 niet zijn afgesteld; nieuw = de app zoals hij nu is (versie 37, sinds versie 39 met de mistregel), oud = versie 36. Bijgewerkt op 6 december 2026.
+Dagen waarop de regels van versie 37 niet zijn afgesteld; nieuw = de app zoals hij nu is (versie 37, sinds versie 39 met de mistregel), oud = versie 36. Bijgewerkt op 7 december 2026.
 
-- Dagen: 15 (19 nov t/m 3 dec) · lichte uren: 134 · sluierdagen: 4 (25, 26 en 28 nov en 1 dec; 28 nov een dikke sluier die de maat voor de helft bewolkt noemt, 1 dec een halve sluierdag: vijf van de negen uren dunne bewolking, dagklasse bewolkt).
+- Dagen: 16 (19 nov t/m 4 dec) · lichte uren: 142 · sluierdagen: 4 (25, 26 en 28 nov en 1 dec; 28 nov een dikke sluier die de maat voor de helft bewolkt noemt, 1 dec een halve sluierdag: vijf van de negen uren dunne bewolking, dagklasse bewolkt).
 
 | | Uren goed, nieuw | Uren goed, oud | Dagen goed, nieuw | Dagen goed, oud |
 |---|---|---|---|---|
-| HARMONIE | 58/110 | 50/110 | 9/15 | 8/15 |
-| ECMWF | 63/108 | 50/108 | 8/15 | 6/15 |
+| HARMONIE | 61/118 | 53/118 | 10/16 | 9/16 |
+| ECMWF | 71/116 | 58/116 | 9/16 | 7/16 |
 
-- Regenuren van het model niet geteld (HARMONIE 6 op 19 nov, 3 op 21 nov, 1 op 26 nov, 7 op 29 nov en 3 op 3 dec; ECMWF 9 op 19 nov, 2 op 20 nov, 6 op 21 nov, 8 op 29 nov en 1 op 3 dec), en net zo de mist-uren van HARMONIE (4 op 30 nov), voor nieuw en oud. De regendagen in de dagscore (19 en 29 nov beide modellen, 21 nov ECMWF, telkens regen tegen waargenomen bewolkt, bij 3,7, 5,4 en 1,6 mm overdag) tellen als fout; telt men ze als goed, dan HARMONIE 11/15 nieuw en 10/15 oud, ECMWF 11/15 nieuw en 9/15 oud.
+- Regenuren van het model niet geteld (HARMONIE 6 op 19 nov, 3 op 21 nov, 1 op 26 nov, 7 op 29 nov en 3 op 3 dec; ECMWF 9 op 19 nov, 2 op 20 nov, 6 op 21 nov, 8 op 29 nov en 1 op 3 dec), en net zo de mist-uren van HARMONIE (4 op 30 nov), voor nieuw en oud. De regendagen in de dagscore (19 en 29 nov beide modellen, 21 nov ECMWF, telkens regen tegen waargenomen bewolkt, bij 3,7, 5,4 en 1,6 mm overdag) tellen als fout; telt men ze als goed, dan HARMONIE 12/16 nieuw en 11/16 oud, ECMWF 12/16 nieuw en 10/16 oud.
+- 4 dec (dichte stratusdag, geen sluier): HARMONIE 3/8 nieuw en oud, ECMWF 8/8 nieuw en oud, dagicoon bewolkt ✓ voor beide modellen, nieuw en oud. Eén HARMONIE-uur waarin nieuw en oud verschillen (12 u, k_model 0,89: dunne bewolking tegen half bewolkt, werkelijk bewolkt, voor beide fout): bij HARMONIE nu vijftien uren waarin nieuw en oud verschillen, waarvan tien nieuw goed, twee oud goed en drie voor beide fout; bij ECMWF ongewijzigd 27. De sluierregel deed niet mee (sluierregel bij HARMONIE blijft zeventien uren, twaalf goed). Vier THIN_SUN-uren erbij (k_model 0,49 en 0,36 bewolkt en goed; 0,89 en 0,83 bij werkelijk bewolkt, fout voor elk paar): sinds 19 november 34 THIN_SUN-uren, ondergrens 0,60 20 goed, 0,65–0,75 18; de bovengrens maakt niets uit. HARMONIE verloor de uren op een spookopening in het lage dek (9 t/m 11 u, bewolkingsklasse fout) en op sprongen in de straling onder het dek (12 en 14 u).
 - 2 dec (dicht en donker, geen sluier): HARMONIE 8/9 nieuw en oud, ECMWF 9/9 nieuw en oud, dagicoon bewolkt ✓ voor beide modellen · 3 dec (motregendag, geen sluier): HARMONIE 5/5 nieuw en oud, ECMWF 7/7 nieuw en oud, dagicoon bewolkt ✓ voor beide modellen. Op geen van beide dagen een uur of dagicoon waarin nieuw en oud verschillen, en geen uur waarop de sluierregel meedeed: de tellingen van de verschillen hieronder (HARMONIE veertien uren, tien nieuw goed; ECMWF 27, zeventien nieuw goed en vier oud goed; sluierregel bij HARMONIE zeventien uren, twaalf goed) blijven zoals ze op 4 december stonden. Elf THIN_SUN-uren erbij (2 dec zeven met k_model 0,05–0,48 bewolkt en goed, plus 11 u met 0,83 bij werkelijk bewolkt, fout voor elk paar; 3 dec vier met 0,08–0,23, bewolkt en goed): sinds 19 november 30 THIN_SUN-uren, ondergrens 0,60 18 goed, 0,65–0,75 16; de bovengrens maakt niets uit.
 - 1 dec (halve sluierdag: 8 achtsten, van 11 t/m 15 u zon erdoorheen): HARMONIE 5/9 nieuw en 4/9 oud, ECMWF 3/9 nieuw en 5/9 oud, dagicoon bewolkt ✓ voor beide modellen, nieuw en oud. De sluierregel maakte één HARMONIE-uur goed (11 u); de ondergrens 0,70 kostte twee ECMWF-uren (12 en 15 u, mediaan-k 0,60 en 0,61 onder een dek van middelbare bewolking). Drie THIN_SUN-uren erbij (k_model 0,25 en 0,50 bewolkt, goed; 0,22 bij werkelijk dunne bewolking, fout, voor elk paar gelijk): sinds 19 november 19 THIN_SUN-uren, ondergrens 0,60 8 goed, 0,65–0,75 6.
 - Bijgewerkt met 1 dec: bij HARMONIE veertien uren waarin nieuw en oud verschillen, waarvan tien nieuw goed (1 dec 11 u erbij, door de sluierregel), en bij ECMWF 27, waarvan 17 nieuw goed en vier oud goed (1 dec 12 en 15 u erbij, na 30 nov 12 u: alle drie de ondergrens 0,60 tegen 0,70, bij een mediaan-k van 0,60–0,69). Sluierregel bij HARMONIE: zeventien uren, waarvan twaalf goed. Bij het ensemble is de oude ondergrens nu drie uren in twee dagen beter; over alle dertien dagen staat nieuw daar nog dertien uren voor (47 tegen 34), dankzij de sluierregel. Om in de tussenstand na de vijftiende dag te wegen: de ondergrens voor de leden van het ensemble apart bekijken (0,60 of 0,65), los van HARMONIE.
