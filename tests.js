@@ -1418,6 +1418,11 @@ window.RegenTests = function runTests(R) {
       eq(host.querySelectorAll('table.src tbody tr').length, 7, 'zeven bronnen (v53: verwachting en temperatuur uit één model)');
       ok(!/Open-Meteo|ICON-D2|Buienradar/.test(host.textContent), 'v53: geen Open-Meteo, ICON-D2 of Buienradar meer');
       ok(host.querySelector('p.foot').textContent.includes('bron ECMWF (CC BY 4.0)'), 'bronvermelding van ECMWF'); eq(host.querySelectorAll('table.bft tr').length, BEAUFORT.length);
+      // v60: "Bron: KNMI" with a link to each of the six datasets the server uses (fair use of the KNMI)
+      const sets = [...host.querySelectorAll('p.foot a')].map(a => a.getAttribute('href')).filter(u => u.includes('/dataset/'));
+      eq(sets.length, 6, 'een link per KNMI-dataset'); ok(sets.every(u => u.startsWith('https://dataplatform.knmi.nl/dataset/')), sets.join(' '));
+      ok(host.querySelector('p.foot').textContent.startsWith('Bron: KNMI (CC BY 4.0), de datasets radarverwachting, '), host.querySelector('p.foot').textContent);
+      ok(/bewerkt de gegevens/.test(host.querySelector('p.foot').textContent), 'zegt dat de gegevens bewerkt zijn');
       ok(!host.querySelector('.card.info h2') || host.querySelector('.card.info h2').textContent !== 'Wat er niet lukte', 'geen foutkaart zonder fouten');
     } finally { state.errors = saved; }
   });

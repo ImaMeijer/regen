@@ -844,3 +844,11 @@ Op verzoek van Ima (6 december): het QA-rapport van versie 56 (3 december, buite
 - **Geen "-0°" meer (QA-26)**: `fmtNum` maakt van een waarde die op nul afrondt altijd "0".
 - Info is bijgewerkt (de kans en de band, eerstvolgende neerslag, het icoontje van een uur, zonder verbinding en buiten Nederland).
 - Cache v59. Zelftests: 117.
+
+## Versie 60: een link naar elke dataset van het KNMI
+
+Op 7 december de regels voor redelijk gebruik van het KNMI Data Platform gelezen (developer.dataplatform.knmi.nl/fair-use) en naast de app en de server gelegd. Het KNMI vraagt "Bron: KNMI" met een link naar de dataset zelf, en een vermelding dat de gegevens bewerkt zijn.
+
+- **De bronvermelding onder de brontabel in Info** noemt nu de zes datasets die de server gebruikt (radarverwachting, gemeten radar, 10-minutenmetingen, waarschuwingen, HARMONIE-AROME en het HARMONIE-ensemble), elk met een link naar zijn pagina op het KNMI Data Platform (`KNMI_DATASETS`, de adressen op 7 december nagekeken). Daarna ECMWF, en de zin "De app bewerkt de gegevens: hij rekent ze om naar jouw plek."
+- De wijzigingen aan de server die bij dezelfde toets horen staan in `backend/README.md` (aanvullen met wachten na een fout, de afschaffingsmelding van het KNMI, contact in de herkenning).
+- Cache v60. Zelftests: 117.

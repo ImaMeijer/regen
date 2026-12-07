@@ -3359,6 +3359,10 @@ function setTree(el, kmh, dirDeg, label, rainMm = null, more = {}) {
   if (more.sky) el.style.setProperty('--tree-sky', more.sky); else el.style.removeProperty('--tree-sky');
 }
 /* ---------------- Info: alles over de app, als verborgen tab ---------------- */
+/* v60: the KNMI datasets the server uses, with the id of their page on the KNMI Data Platform (checked 7 December 2026) */
+const KNMI_DATASETS = [['radarverwachting', 'radar-forecast-2-0'], ['gemeten radar', 'nl-rdr-data-rtcor-5m-1-0'],
+  ['10-minutenmetingen', '10-minute-in-situ-meteorological-observations-1-0'], ['waarschuwingen', 'knmi-public-weather-warnings-1-0'],
+  ['HARMONIE-AROME', 'harmonie-arome-cy43-p1-1-0'], ['HARMONIE-ensemble', 'harmonie-arome-cy43-p2a-1-0']];
 function renderInfo(c) {
   const sec = (title, paras) => {
     const s = h('section', 'card info');
@@ -3452,10 +3456,13 @@ function renderInfo(c) {
   for (const row of SOURCES) { const r = body.insertRow(); for (const v of row) r.insertCell().textContent = v; }
   src.appendChild(t);
   const lic = h('p', 'foot');
-  // v53: both licences ask for the source and for saying that the data were changed (here: to this place)
-  lic.innerHTML = 'Radar, metingen, waarschuwingen en HARMONIE: bron <a href="https://dataplatform.knmi.nl" target="_blank" rel="noopener">KNMI</a> (CC BY 4.0). ' +
-    'Het ECMWF-ensemble: bron <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data" target="_blank" rel="noopener">ECMWF</a> (CC BY 4.0). ' +
-    'De app rekent alles om naar jouw plek; zon en schemer rekent de app zelf uit.';
+  // v53: both licences ask for the source and for saying that the data were changed (here: to this place).
+  // v60: the KNMI asks for "Bron: KNMI" with a link to each dataset (fair use page, read 7 December 2026)
+  const link = (text, url) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
+  lic.innerHTML = `Bron: ${link('KNMI', 'https://dataplatform.knmi.nl')} (CC BY 4.0), de datasets ` +
+    joinNl(KNMI_DATASETS.map(([text, id]) => link(text, `https://dataplatform.knmi.nl/dataset/${id}`))) + '. ' +
+    `Het ECMWF-ensemble: bron ${link('ECMWF', 'https://www.ecmwf.int/en/forecasts/datasets/open-data')} (CC BY 4.0). ` +
+    'De app bewerkt de gegevens: hij rekent ze om naar jouw plek. Zon en schemer rekent de app zelf uit.';
   src.appendChild(lic);
   c.appendChild(src);
 
