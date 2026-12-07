@@ -1,0 +1,29 @@
+[Unit]
+Description=Regen-reservekopie buiten de server: de nieuwste nacht versleuteld naar Cloudflare R2 (restic; toegang in /etc/regen/kopie.env)
+# Start na elke gelukte regen-reservekopie (OnSuccess daar). Zonder /etc/regen/kopie.env doet hij niets.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=regen
+Group=regen
+WorkingDirectory=/opt/regen
+EnvironmentFile=/etc/regen/regen.env
+EnvironmentFile=-/etc/regen/kopie.env
+Environment=REGEN_DATA_DIR=/var/lib/regen
+Environment=RESTIC_CACHE_DIR=/var/cache/regen-restic
+CacheDirectory=regen-restic
+ExecStart=/opt/regen/venv/bin/python -m regen_backend kopie-buiten
+TimeoutStartSec=1h
+Nice=15
+IOSchedulingClass=idle
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/regen
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=600M

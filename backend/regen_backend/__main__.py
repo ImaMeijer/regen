@@ -3,7 +3,8 @@ python -m regen_backend fetch                                     fetch the newe
                                                                   the history of the last day (metingen.sqlite, radar-uur/)
 python -m regen_backend modellen                                  the model worker: HARMONIE and its ensemble (fase 2)
 python -m regen_backend hartslag                                  one heartbeat to HARTSLAG_URL (timer regen-hartslag)
-python -m regen_backend reservekopie                              the nightly copy of the databases (timer regen-reservekopie)"""
+python -m regen_backend reservekopie                              the nightly copy of the databases (timer regen-reservekopie)
+python -m regen_backend kopie-buiten                              the newest copy encrypted to R2 (after regen-reservekopie)"""
 from __future__ import annotations
 
 import argparse
@@ -31,6 +32,7 @@ def main() -> None:
     mo.add_argument('--niet-inhalen', action='store_true', help='bij het starten niets ophalen, alleen nieuwe runs')
     sub.add_parser('hartslag', help='één hartslag naar HARTSLAG_URL: /health en de vrije schijfruimte')
     sub.add_parser('reservekopie', help='een kopie van metingen.sqlite en modelruns.sqlite in reservekopie/')
+    sub.add_parser('kopie-buiten', help='de nieuwste kopie versleuteld naar Cloudflare R2 (restic, /etc/regen/kopie.env)')
     for p in (sv, fe):  # locally a few hours spare the key: a whole day is about 470 requests of the 1.000 an hour
         p.add_argument('--aanvullen-uren', type=int, default=PAST_HOURS + 1, metavar='N',
                        help='zoveel uur terug de metingen aanvullen die ontbreken (standaard %(default)s, 0 = niet)')
@@ -55,6 +57,17 @@ def main() -> None:
                 logging.info('reservekopie: %s (%.1f MB)', path, os.path.getsize(path) / 1e6)
         except Exception:  # noqa: BLE001 - a failed copy must show as a failed timer run
             logging.exception('reservekopie mislukt')
+            sys.exit(1)
+        return
+    if args.cmd == 'kopie-buiten':
+        if not os.environ.get('RESTIC_REPOSITORY'):
+            logging.info('kopie-buiten: niet ingesteld (geen /etc/regen/kopie.env, zie regen-kopiesleutels); niets gedaan')
+            return
+        from .beheer import offsite
+        try:
+            logging.info('kopie-buiten: %s', offsite(s.data_dir))
+        except Exception:  # noqa: BLE001 - a failed copy must show as a failed run; the heartbeat notices it too
+            logging.exception('kopie-buiten mislukt')
             sys.exit(1)
         return
     history = History(s.data_dir)

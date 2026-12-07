@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Zet de toegang tot de reservekopie buiten de server (Cloudflare R2, versleuteld met restic) op de server, maakt de
+# versleutelde opslag aan als die er nog niet is, en stuurt meteen de eerste kopie. Wat je plakt wordt niet getoond.
+# Gebruik vanaf de laptop:  ssh -t -i ~/.ssh/regen_server <server> regen-kopiesleutels
+# Schrijft /etc/regen/kopie.env (adres en sleutels) en /etc/regen/kopie.wachtwoord (alleen root en de backend).
+# Er verandert niets als R2 de sleutels weigert of als er al een kopie staat met een ander wachtwoord.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Draai dit als root."; exit 1; }
+command -v restic >/dev/null || { echo "restic ontbreekt op de server; draai eerst deploy.sh."; exit 1; }
+BUCKET=regen-reservekopie
+
+read -rp "Adres voor S3-clients (https://<…>.eu.r2.cloudflarestorage.com): " endpoint
+endpoint=$(printf '%s' "$endpoint" | tr -d '[:space:]'); endpoint=${endpoint%/}; endpoint=${endpoint%/$BUCKET}
+case "$endpoint" in
+  https://*.r2.cloudflarestorage.com) ;;
+  *) echo "Dat lijkt geen adres van R2 (https://….r2.cloudflarestorage.com); er is niets veranderd."; exit 1 ;;
+esac
+read -rsp "Access Key ID (plakken, Enter): " kid; echo
+read -rsp "Secret Access Key (plakken, Enter): " secret; echo
+read -rsp "Wachtwoord voor de versleuteling (uit je wachtwoordbeheerder, Enter): " pw1; echo
+read -rsp "Hetzelfde wachtwoord nog een keer: " pw2; echo
+kid=$(printf '%s' "$kid" | tr -d '[:space:]'); secret=$(printf '%s' "$secret" | tr -d '[:space:]')
+if [ -z "$kid" ] || [ -z "$secret" ]; then echo "Beide sleutels zijn nodig; er is niets veranderd."; exit 1; fi
+if ! [[ "$kid$secret" =~ ^[A-Za-z0-9]+$ ]]; then echo "De sleutels bevatten tekens die R2 niet gebruikt; kijk wat je plakte. Er is niets veranderd."; exit 1; fi
+if [ "$kid" = "$secret" ]; then echo "De twee sleutels zijn gelijk; dat klopt niet. Er is niets veranderd."; exit 1; fi
+if [ "$pw1" != "$pw2" ]; then echo "De wachtwoorden verschillen; er is niets veranderd."; exit 1; fi
+if [ ${#pw1} -lt 16 ]; then echo "Neem een wachtwoord van minstens 16 tekens; er is niets veranderd."; exit 1; fi
+
+umask 077
+pwtmp=$(mktemp /etc/regen/.kopie.wachtwoord.XXXXXX); envtmp=$(mktemp /etc/regen/.kopie.env.XXXXXX)
+trap 'rm -f "$pwtmp" "$envtmp"' EXIT
+printf '%s' "$pw1" > "$pwtmp"
+printf 'RESTIC_REPOSITORY=s3:%s/%s\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nRESTIC_PASSWORD_FILE=/etc/regen/kopie.wachtwoord\n' \
+  "$endpoint" "$BUCKET" "$kid" "$secret" > "$envtmp"
+
+# met export in een subshell, niet op de opdrachtregel: zo staan de sleutels niet in de proceslijst
+probe() ( export RESTIC_REPOSITORY="s3:$endpoint/$BUCKET" AWS_ACCESS_KEY_ID="$kid" AWS_SECRET_ACCESS_KEY="$secret" RESTIC_PASSWORD_FILE="$pwtmp"; restic --no-cache "$@" )
+if out=$(probe cat config 2>&1); then
+  echo "De versleutelde opslag in R2 bestaat al en het wachtwoord klopt."
+elif printf '%s' "$out" | grep -qiE 'wrong password|no key found'; then
+  echo "Er staat al een kopie in R2 met een ander wachtwoord. Er is niets veranderd."; exit 1
+elif out=$(probe init 2>&1); then
+  echo "De versleutelde opslag in R2 is aangemaakt."
+else
+  echo "R2 is niet bereikbaar met deze gegevens; er is niets veranderd. Wat restic zei:"
+  printf '%s\n' "$out" | tail -n 4
+  exit 1
+fi
+
+chown root:regen "$pwtmp" "$envtmp"; chmod 640 "$pwtmp" "$envtmp"
+mv "$pwtmp" /etc/regen/kopie.wachtwoord; mv "$envtmp" /etc/regen/kopie.env
+trap - EXIT
+echo "Opgeslagen. Nu de eerste kopie naar R2 (een paar minuten):"
+systemctl start regen-kopie-buiten.service || true
+journalctl -u regen-kopie-buiten --since '-15 min' --no-pager -o cat | grep -vE '^(Starting|Finished|regen-kopie-buiten.service: Deactivated)' | tail -n 20
+systemctl is-failed --quiet regen-kopie-buiten.service && { echo "De eerste kopie is mislukt; zie hierboven."; exit 1; }
+echo "Klaar: elke nacht na de reservekopie van 03:40 gaat de nieuwste nacht naar R2."

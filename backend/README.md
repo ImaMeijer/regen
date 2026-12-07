@@ -179,8 +179,17 @@ binnen via een MQTT-melding en vraagt de server bij het starten alleen één kee
   kopieert `metingen.sqlite` en `modelruns.sqlite` met de back-up-functie van SQLite (veilig terwijl de diensten
   schrijven), controleert de kopie en zet hem gecomprimeerd in `/var/lib/regen/reservekopie/JJJJMMDD/`; de nieuwste
   3 nachten blijven. Terugzetten: dienst stoppen, `gunzip -c …/metingen.sqlite.gz > /var/lib/regen/metingen.sqlite`
-  (als gebruiker `regen`), dienst starten; de tests oefenen dat (`beheer.restore`). Nog te doen: de kopie ook buiten
-  Netcup bewaren (Ima kiest de plek).
+  (als gebruiker `regen`), dienst starten; de tests oefenen dat (`beheer.restore`).
+- **Kopie buiten de server** (sinds 7 december 2026, QA-6): na elke gelukte reservekopie start
+  `regen-kopie-buiten` (`OnSuccess=`). `python -m regen_backend kopie-buiten` pakt de nieuwste nacht uit en zet hem
+  met **restic** versleuteld in **Cloudflare R2** (opslagbak `regen-reservekopie`, EU-jurisdictie). Uitgepakt, omdat
+  restic dan alleen opslaat wat veranderd is (een gzip is elke nacht helemaal anders). restic bewaart 7 dagen, 4 weken
+  en 12 maanden en leest elke nacht 5 % van wat er staat terug (`restic check --read-data-subset=5%`). De toegang
+  staat in `/etc/regen/kopie.env` en het wachtwoord in `/etc/regen/kopie.wachtwoord` (alleen root en `regen`); Ima
+  zet ze met `regen-kopiesleutels`. Het wachtwoord staat ook bij Ima: zonder dat is de kopie onleesbaar. Zonder
+  `kopie.env` doet de dienst niets.
+- **De hartslag kijkt ook naar de kopieën:** "fail" als de nieuwste kopie op de server ouder is dan 26 uur, of de
+  nieuwste in R2 (zodra er een is geweest; `reservekopie/buiten.ok`).
 - **Wachthond:** de API stopt zichzelf als radar én metingen allebei ouder zijn dan 45 minuten terwijl hij al zo lang
   draait; systemd start hem opnieuw, en bij het starten haalt hij het nieuwste op en verbindt hij opnieuw met de
   meldingen. De verbinding met de meldingen (MQTT) probeert het zelf opnieuw, ook de eerste keer (`beheer.listen_forever`).
@@ -208,7 +217,10 @@ Opnieuw opbouwen of bijwerken:
 | Nieuwe versie van de backend erop zetten | `bash backend/deploy/deploy.sh` (vanaf de laptop, Git Bash). Alleen gecommitte code, eerst de tests, daarna moet `/health` binnen 90 s antwoorden; anders zet het script de vorige versie terug. |
 | Sleutels vervangen | `ssh -t … regen-sleutels` (herstart beide diensten; andere regels in `regen.env` blijven staan) |
 | Hartslag aanzetten | `HARTSLAG_URL=https://hc-ping.com/…` toevoegen aan `/etc/regen/regen.env` |
-| Logboek bekijken | `ssh … journalctl -u regen-backend -n 50` (de modellen: `-u regen-modellen`; hartslag en kopie: `-u regen-hartslag`, `-u regen-reservekopie`) |
+| Toegang tot R2 zetten of vervangen | `ssh -t … regen-kopiesleutels` (vraagt adres, sleutels en wachtwoord zonder ze te tonen; maakt de opslag aan als die er niet is; verandert niets als R2 weigert) |
+| Kopie naar R2 met de hand | `ssh … systemctl start regen-kopie-buiten` en `journalctl -u regen-kopie-buiten -n 20` |
+| Terughalen uit R2 | op de server als root: `set -a; . /etc/regen/kopie.env; set +a; restic snapshots`, dan `restic restore latest --target /tmp/herstel` (of een id uit de lijst); de databases staan dan onversleuteld in `/tmp/herstel/var/lib/regen/reservekopie/buiten/`. Dienst stoppen, het bestand als gebruiker `regen` naar `/var/lib/regen/` kopiëren, dienst starten. Op een nieuwe server: eerst inrichten, `deploy.sh` en `regen-kopiesleutels` met hetzelfde wachtwoord. |
+| Logboek bekijken | `ssh … journalctl -u regen-backend -n 50` (de modellen: `-u regen-modellen`; hartslag en kopie: `-u regen-hartslag`, `-u regen-reservekopie`, `-u regen-kopie-buiten`) |
 | Cloudflare Tunnel opnieuw koppelen | `cloudflared tunnel login` op de server, link openen, dan `tunnel create`, `tunnel route dns` en `/etc/cloudflared/config.yml` zoals hierboven |
 
 ## Bewaking

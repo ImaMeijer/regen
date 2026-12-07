@@ -7,7 +7,7 @@ export DEBIAN_FRONTEND=noninteractive
 echo "== systeem bijwerken"
 apt-get update -q
 apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade
-apt-get install -y -q python3 python3-venv python3-pip ufw unattended-upgrades curl ca-certificates gnupg tzdata
+apt-get install -y -q python3 python3-venv python3-pip ufw unattended-upgrades curl ca-certificates gnupg tzdata restic
 
 echo "== tijdzone en naam"
 timedatectl set-timezone Europe/Amsterdam

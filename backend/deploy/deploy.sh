@@ -10,7 +10,9 @@
 # - eerst de backendtests (overslaan met SKIP_TESTS=1);
 # - na de herstart moet /health op de server binnen 90 s antwoorden (200, of 503 als het vóór de uitrol ook 503 was);
 #   lukt dat niet, dan zet het script de vorige versie (app.old) terug en stopt met een fout;
-# - de timers voor de hartslag (elke 5 minuten) en de reservekopie (elke nacht) gaan mee.
+# - de timers voor de hartslag (elke 5 minuten) en de reservekopie (elke nacht) gaan mee;
+# - sinds 7 december 2026 ook de kopie naar R2 (regen-kopie-buiten, start na de reservekopie), restic en
+#   regen-kopiesleutels.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 HERE=$(pwd)
@@ -43,13 +45,15 @@ before=$(health)
 rm -rf /opt/regen/app.new && mkdir -p /opt/regen/app.new
 tar -xzf /tmp/regen-app.tgz -C /opt/regen/app.new && rm -f /tmp/regen-app.tgz
 rm -rf /opt/regen/app.old; [ -d /opt/regen/app ] && mv /opt/regen/app /opt/regen/app.old; mv /opt/regen/app.new /opt/regen/app
+command -v restic >/dev/null || { apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q restic >/dev/null; }
 install_app() {
   /opt/regen/venv/bin/pip install -q /opt/regen/app
   /opt/regen/venv/bin/pip install -q --force-reinstall --no-deps /opt/regen/app
-  for u in regen-backend.service regen-modellen.service regen-hartslag.service regen-hartslag.timer regen-reservekopie.service regen-reservekopie.timer; do
+  for u in regen-backend.service regen-modellen.service regen-hartslag.service regen-hartslag.timer regen-reservekopie.service regen-reservekopie.timer regen-kopie-buiten.service; do
     [ -f "/opt/regen/app/deploy/$u" ] && install -m 644 "/opt/regen/app/deploy/$u" "/etc/systemd/system/$u"
   done
   install -m 750 /opt/regen/app/deploy/regen-sleutels /usr/local/sbin/regen-sleutels
+  [ -f /opt/regen/app/deploy/regen-kopiesleutels ] && install -m 750 /opt/regen/app/deploy/regen-kopiesleutels /usr/local/sbin/regen-kopiesleutels
   systemctl daemon-reload
   systemctl enable regen-backend regen-modellen >/dev/null 2>&1
   for t in regen-hartslag.timer regen-reservekopie.timer; do

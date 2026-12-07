@@ -13,7 +13,12 @@
   say "fail". Without HARTSLAG_URL it does nothing.
 - reservekopie: every night (timer regen-reservekopie) a consistent copy of metingen.sqlite and modelruns.sqlite
   (the SQLite backup API, safe while the services write), checked and compressed, in the data folder; the newest
-  RESERVE_KEEP nights stay. Copying it off the server is a next step: that needs a place outside Netcup (Ima's choice).
+  RESERVE_KEEP nights stay.
+- kopie buiten (7 December 2026, QA-6): after each good night (OnSuccess of regen-reservekopie) the newest copy,
+  unpacked, goes encrypted to Cloudflare R2 with restic, which keeps 7 days, 4 weeks and 12 months and reads back a
+  part of what is there. Unpacked, because restic then only stores what changed (a gzip differs completely every
+  night). The access is in /etc/regen/kopie.env (regen-kopiesleutels); without it nothing happens. The heartbeat says
+  "fail" when the newest copy on the server, or the newest one in R2 once there has been one, is older than 26 hours.
 - version: the commit the server runs, written by deploy.sh, for /health."""
 from __future__ import annotations
 
@@ -24,6 +29,7 @@ import os
 import shutil
 import sqlite3
 import ssl
+import subprocess
 import threading
 import time
 import urllib.error
@@ -104,6 +110,7 @@ def start_watchdog(store, every: float = 60, exit=os._exit) -> threading.Thread:
                 log.error('wachthond: %s; het proces stopt, systemd start het opnieuw', why)
                 logging.shutdown()
                 exit(3)
+                return  # os._exit never comes back; a stand-in in the tests does, and then the thread must end
 
     t = threading.Thread(target=loop, name='wachthond', daemon=True)
     t.start()
@@ -132,7 +139,30 @@ def _get(url: str, timeout: float = 20) -> tuple[int, bytes]:
         return e.code, e.read()
 
 
-def heartbeat(data_dir: str, ping_url: str, health_url: str = 'http://127.0.0.1:8080/health', get=_get) -> str:
+def backup_problems(data_dir: str, now: dt.datetime | None = None, max_age: dt.timedelta | None = None) -> list[str]:
+    """What is wrong with the copies: the newest on the server, and the newest in R2 once there has been one (the
+    stamp exists). Nothing when there is no reservekopie/ at all (locally, in the tests)."""
+    root = os.path.join(data_dir, 'reservekopie')
+    if not os.path.isdir(root):
+        return []
+    now_ts = (now or dt.datetime.now(dt.timezone.utc)).timestamp()
+    limit = (max_age or BACKUP_MAX_AGE).total_seconds()
+    problems = []
+    copies = [os.path.join(root, d, f) for d in os.listdir(root) if d.isdigit() and len(d) == 8
+              and os.path.isdir(os.path.join(root, d)) for f in os.listdir(os.path.join(root, d)) if f.endswith('.gz')]
+    newest = max((os.path.getmtime(p) for p in copies), default=None)
+    if newest is None:
+        problems.append('reservekopie op de server ontbreekt')
+    elif now_ts - newest > limit:
+        problems.append(f'reservekopie op de server is {(now_ts - newest) / 3600:.0f} uur oud')
+    stamp = os.path.join(root, OFFSITE_STAMP)
+    if os.path.exists(stamp) and now_ts - os.path.getmtime(stamp) > limit:
+        problems.append(f'reservekopie buiten de server is {(now_ts - os.path.getmtime(stamp)) / 3600:.0f} uur oud')
+    return problems
+
+
+def heartbeat(data_dir: str, ping_url: str, health_url: str = 'http://127.0.0.1:8080/health', get=_get,
+              now: dt.datetime | None = None) -> str:
     """One beat: 'ok' or the problem; the outside service hears it as `ping_url` or `ping_url/fail`."""
     problems = []
     try:
@@ -147,6 +177,10 @@ def heartbeat(data_dir: str, ping_url: str, health_url: str = 'http://127.0.0.1:
             problems.append(p)
     except OSError as e:
         problems.append(f'schijf: {e}')
+    try:
+        problems += backup_problems(data_dir, now)
+    except OSError as e:
+        problems.append(f'reservekopie: {e}')
     result = '; '.join(problems) or 'ok'
     if ping_url:
         target = ping_url.rstrip('/') + ('' if result == 'ok' else '/fail')
@@ -161,6 +195,10 @@ def heartbeat(data_dir: str, ping_url: str, health_url: str = 'http://127.0.0.1:
 # ---- nightly copy of the databases --------------------------------------------------------------------------------
 DATABASES = ('metingen.sqlite', 'modelruns.sqlite')
 RESERVE_KEEP = 3
+BACKUP_MAX_AGE = dt.timedelta(hours=26)  # a night at 03:40 and some slack
+OFFSITE_DIR = 'buiten'       # in reservekopie/: the newest night unpacked, the same path every night (restic's parent)
+OFFSITE_STAMP = 'buiten.ok'  # in reservekopie/: touched after each good copy in R2, read by the heartbeat
+OFFSITE_KEEP = ('--keep-daily', '7', '--keep-weekly', '4', '--keep-monthly', '12')
 
 
 def backup(data_dir: str, keep: int = RESERVE_KEEP, now: dt.datetime | None = None) -> list[str]:
@@ -204,6 +242,38 @@ def restore(gz_path: str, target: str) -> None:
     with gzip.open(gz_path, 'rb') as g, open(target + '.part', 'wb') as f:
         shutil.copyfileobj(g, f, 1 << 20)
     os.replace(target + '.part', target)
+
+
+def offsite(data_dir: str, run=subprocess.run, now: dt.datetime | None = None) -> str:
+    """The newest night to R2 with restic (RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE and the AWS_ keys come from
+    /etc/regen/kopie.env). Raises on any failure; the stamp is only touched after backup, forget and check all
+    succeeded, so the heartbeat notices a copy that stopped."""
+    root = os.path.join(data_dir, 'reservekopie')
+    days = sorted(d for d in os.listdir(root) if d.isdigit() and len(d) == 8)
+    if not days:
+        raise RuntimeError('geen reservekopie op de server om over te zetten')
+    newest, stage = os.path.join(root, days[-1]), os.path.join(root, OFFSITE_DIR)
+    shutil.rmtree(stage, ignore_errors=True)
+    os.makedirs(stage)
+    try:
+        for name in sorted(os.listdir(newest)):
+            if name.endswith('.sqlite.gz'):
+                restore(os.path.join(newest, name), os.path.join(stage, name[:-3]))
+        if not os.listdir(stage):
+            raise RuntimeError(f'geen databases in {newest}')
+
+        def restic(*args):
+            run(['restic', *args], check=True)
+        restic('unlock')  # only locks that are stale, from a run that was stopped
+        restic('backup', '--host', 'regen', '--tag', days[-1], stage)
+        restic('forget', '--host', 'regen', *OFFSITE_KEEP, '--prune')
+        restic('check', '--read-data-subset=5%')  # every night another 5 % really read back
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    stamp = os.path.join(root, OFFSITE_STAMP)
+    with open(stamp, 'w', encoding='utf-8') as f:
+        f.write((now or dt.datetime.now(dt.timezone.utc)).isoformat() + '\n')
+    return f'nacht {days[-1]} staat in R2'
 
 
 # ---- which code runs ----------------------------------------------------------------------------------------------

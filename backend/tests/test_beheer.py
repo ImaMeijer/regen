@@ -42,8 +42,13 @@ def test_watchdog_thread_stops_the_process(monkeypatch):
     s = store_with(nowcast=200, observations=200)
     real_now = dt.datetime.now(UTC)
     monkeypatch.setattr(beheer, 'stale_reason', lambda store, now, started: 'te oud' if store is s else None)
-    beheer.start_watchdog(s, every=0.01, exit=lambda code: exited.set())
+
+    # the thread must end after exit: left running it shares the patched time.sleep of
+    # test_listen_forever_keeps_trying and makes that one flaky
+    t = beheer.start_watchdog(s, every=0.01, exit=lambda code: exited.set())
     assert exited.wait(2), 'the watchdog calls exit'
+    t.join(2)
+    assert not t.is_alive()
     assert dt.datetime.now(UTC) - real_now < dt.timedelta(seconds=5)
 
 
@@ -114,6 +119,76 @@ def test_backup_restore_and_keep(tmp_path):
 
 def test_backup_without_databases_writes_nothing(tmp_path):
     assert beheer.backup(str(tmp_path), now=NOW) == []
+
+
+def two_nights(tmp_path):
+    data = tmp_path / 'data'
+    data.mkdir()
+    make_db(str(data / 'metingen.sqlite'), [('06240', 1, 6.1), ('06260', 1, 5.4)]).close()
+    make_db(str(data / 'modelruns.sqlite'), [('06240', 2, 7.0)]).close()
+    for d in (4, 5):
+        beheer.backup(str(data), now=dt.datetime(2026, 12, d, 2, 40, tzinfo=UTC))
+    return data
+
+
+def test_offsite_sends_the_newest_night_unpacked_and_stamps_after_check(tmp_path):
+    data = two_nights(tmp_path)
+    calls, seen = [], {}
+
+    def fake_run(cmd, check):
+        assert check and cmd[0] == 'restic'
+        calls.append(cmd[1:])
+        if cmd[1] == 'backup':  # restic gets plain databases, so it only stores what changed since the last night
+            stage = cmd[-1]
+            seen['files'] = sorted(os.listdir(stage))
+            con = sqlite3.connect(os.path.join(stage, 'metingen.sqlite'))
+            seen['rows'] = con.execute('SELECT COUNT(*) FROM obs').fetchone()[0]
+            con.close()
+    assert beheer.offsite(str(data), run=fake_run, now=NOW) == 'nacht 20261205 staat in R2'
+    assert [c[0] for c in calls] == ['unlock', 'backup', 'forget', 'check']
+    assert calls[1][:4] == ['backup', '--host', 'regen', '--tag'] and calls[1][4] == '20261205'
+    assert calls[1][-1] == str(data / 'reservekopie' / 'buiten'), 'the same path every night'
+    assert calls[2] == ['forget', '--host', 'regen', '--keep-daily', '7', '--keep-weekly', '4', '--keep-monthly', '12', '--prune']
+    assert seen == {'files': ['metingen.sqlite', 'modelruns.sqlite'], 'rows': 2}
+    assert not (data / 'reservekopie' / 'buiten').exists(), 'the unpacked copy does not stay'
+    assert (data / 'reservekopie' / 'buiten.ok').read_text(encoding='utf-8').startswith('2026-12-06T12:00')
+    beheer.backup(str(data), keep=1, now=dt.datetime(2026, 12, 6, 2, 40, tzinfo=UTC))
+    assert sorted(os.listdir(data / 'reservekopie')) == ['20261206', 'buiten.ok'], 'the nightly clean-up leaves the stamp'
+
+
+def test_offsite_failure_leaves_no_stamp(tmp_path):
+    import subprocess
+    data = two_nights(tmp_path)
+
+    def failing(cmd, check):
+        if cmd[1] == 'check':
+            raise subprocess.CalledProcessError(1, cmd)
+    with pytest.raises(subprocess.CalledProcessError):
+        beheer.offsite(str(data), run=failing, now=NOW)
+    assert sorted(os.listdir(data / 'reservekopie')) == ['20261204', '20261205'], 'no stamp, no unpacked copy left'
+    empty = tmp_path / 'leeg'
+    (empty / 'reservekopie').mkdir(parents=True)
+    with pytest.raises(RuntimeError, match='geen reservekopie'):
+        beheer.offsite(str(empty), run=failing)
+
+
+def test_heartbeat_says_when_a_copy_is_too_old(tmp_path):
+    data = two_nights(tmp_path)
+    root = data / 'reservekopie'
+    now = dt.datetime.now(UTC)
+    assert beheer.backup_problems(str(data), now) == [], 'fresh copies, and no stamp yet: R2 is not checked'
+    old = (now - dt.timedelta(hours=30)).timestamp()
+    for p in root.glob('*/*.gz'):
+        os.utime(p, (old, old))
+    assert beheer.backup_problems(str(data), now) == ['reservekopie op de server is 30 uur oud']
+    (root / 'buiten.ok').write_text('x', encoding='utf-8')
+    os.utime(root / 'buiten.ok', (old, old))
+    probs = beheer.backup_problems(str(data), now)
+    assert probs[-1] == 'reservekopie buiten de server is 30 uur oud' and len(probs) == 2
+    for p in root.glob('*/*.gz'):
+        p.unlink()
+    assert beheer.backup_problems(str(data), now)[0] == 'reservekopie op de server ontbreekt'
+    assert beheer.backup_problems(str(tmp_path / 'leeg'), now) == [], 'locally there is no reservekopie/ at all'
 
 
 def test_version(tmp_path):

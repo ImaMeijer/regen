@@ -1,5 +1,7 @@
 [Unit]
 Description=Regen-reservekopie: metingen.sqlite en modelruns.sqlite naar /var/lib/regen/reservekopie (de nieuwste 3 nachten)
+# daarna de nieuwste nacht versleuteld naar Cloudflare R2 (sinds 7 december 2026)
+OnSuccess=regen-kopie-buiten.service
 
 [Service]
 Type=oneshot
