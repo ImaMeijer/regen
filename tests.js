@@ -1728,6 +1728,111 @@ window.RegenTests = function runTests(R) {
     ok(/AbortController/.test(fetchOk.toString()) && /status/.test(fetchOk.toString()), 'fetchOk breekt af en geeft de status mee');
   });
 
+  /* ---- de kaarten (kaarten.js, kaart.js): de windkaart en de regenkaart ---- */
+  const KK = R.Kaarten, KAART = R.KAART;
+  const bytesOf = (magic, head, body) => { // een kaartbestand zoals de server het stuurt
+    let hb = new TextEncoder().encode(JSON.stringify(head));
+    if (magic === 'RGF1' && (8 + hb.length) % 2) hb = new TextEncoder().encode(JSON.stringify(head) + ' '); // de getallen beginnen op een even byte
+    const out = new Uint8Array(8 + hb.length + body.byteLength);
+    out.set([...magic].map(ch => ch.charCodeAt(0)), 0);
+    new DataView(out.buffer).setUint32(4, hb.length, true);
+    out.set(hb, 8); out.set(new Uint8Array(body.buffer, body.byteOffset, body.byteLength), 8 + hb.length);
+    return out.buffer;
+  };
+  const GRID = { nx: 3, ny: 2, lat0: 51.0, lon0: 4.0, dlat: 0.5, dlon: 0.5 };
+  test('kaarten: de bestanden laden, de ondergrond is er en de twee pagina\'s bestaan', () => {
+    ok(KK && KK.Wind && KK.Regen && typeof KK.windPage === 'function' && typeof KK.rainPage === 'function', 'kaarten.js is niet geladen');
+    ok(KAART && KAART.rand.length > 50 && KAART.landsgrens.length > 5 && KAART.buitenland.length > 3 && KAART.plaatsen.length > 10, 'kaart.js is niet compleet');
+    eq(KAART.box.join(), '50.4,54,2.6,7.8');
+    ok(R.SUBPAGES.has('windmap') && R.SUBPAGES.has('rainmap'));
+    eq(R.TABS.windmap, 'Windkaart'); eq(R.TABS.rainmap, 'Regenkaart');
+    eq(R.MAP_TABS.windmap, 'wind'); eq(R.MAP_TABS.rainmap, 'rain');
+    eq(typeof R.KAARTEN, 'boolean', 'de schakelaar ?kaarten=1');
+    const b = R.mapLink('windmap', 'Windkaart', 'tekst');
+    ok(b.classList.contains('map-link') && /Windkaart/.test(b.textContent) && b.type === 'button');
+  });
+  test('windkaart: Beaufort en kompas zijn die van de app, en de kleur loopt door binnen één windkracht', () => {
+    for (let k = 0; k <= 130; k++) eq(KK.Wind.beaufort(k), beaufort(k), `beaufort(${k})`);
+    for (let d = 0; d < 360; d += 7) eq(KK.Wind.compass(d), compass(d), `compass(${d})`);
+    near(KK.Wind.beaufortAt(33.5), beaufortAt(33.5), 1e-9);
+    eq(beaufort(30), 5); eq(beaufort(37), 5);
+    ok(KK.Wind.colorOf(30) !== KK.Wind.colorOf(37), 'een zachte en een harde 5 Bft hebben een andere kleur');
+    eq(KK.Wind.rgbAtBft(5.5).join(), '76,200,92', 'het midden van 5 Bft is de kleur van 5 Bft (#4cc85c)');
+    near(KK.Wind.kmhAtBft(KK.Wind.beaufortAt(47)), 47, 1e-9);
+  });
+  test('windkaart: het windveld uit de bytes, en tussen twee uren blijft een draaiende wind even hard', () => {
+    // uur 0: 4 m/s uit het oosten (u = -16 stappen van 0,25 m/s); uur 1: 4 m/s uit het noorden (v = -16); één cel ontbreekt
+    const n = GRID.nx * GRID.ny, body = new Int8Array(2 * 2 * n);
+    body.fill(-16, 0, n); body.fill(0, n, 2 * n); body.fill(0, 2 * n, 3 * n); body.fill(-16, 3 * n, 4 * n);
+    body[5] = -128;
+    const F = KK.Wind.parseField(bytesOf('RGW1', { ...GRID, times: ['2026-12-10T18:00Z', '2026-12-10T19:00Z'], scale: 0.25, missing: -128, run: '2026-12-10T15:00Z' }, body));
+    eq(F.nt, 2); eq(F.cells, 6); eq(F.times[1] - F.times[0], 3600e3);
+    const u = new Float32Array(n), v = new Float32Array(n), s = new Float32Array(n);
+    KK.Wind.blend(F, 0, u, v, s);
+    near(s[0], 14.4, 1e-4); near(u[0], -4, 1e-6); near(v[0], 0, 1e-6);
+    KK.Wind.blend(F, 0.5, u, v, s);
+    near(s[0], 14.4, 1e-4, 'halverwege even hard, niet de 10,2 km/u van de gemengde vector');
+    near((Math.atan2(-u[0], -v[0]) * 180 / Math.PI + 360) % 360, 45, 1e-3, 'uit het noordoosten');
+    ok(Number.isNaN(s[5]) && Number.isNaN(u[5]), 'een ontbrekende cel blijft ontbreken');
+    let threw = false; try { KK.Wind.parseField(new ArrayBuffer(4)); } catch (e) { threw = true; }
+    ok(threw, 'iets anders dan een windveld wordt geweigerd');
+  });
+  test('windkaart: op de eigen plaats het getal van de puntreeks', () => {
+    const saved = state.forecast, t0 = new Date('2026-12-10T18:00Z');
+    try {
+      state.forecast = { models: { harmonie: { instant: [
+        { t: t0, wind_speed_10m: 10, wind_direction_10m: 90 }, { t: new Date(t0.getTime() + HOUR), wind_speed_10m: 20, wind_direction_10m: 180 },
+        { t: new Date(t0.getTime() + 2 * HOUR), wind_speed_10m: null, wind_direction_10m: 180 }] } } };
+      const a = R.placeWindAt(t0.getTime()); near(a.kmh, 10, 1e-9); near(a.dir, 90, 1e-6);
+      const m = R.placeWindAt(t0.getTime() + HOUR / 2); near(m.kmh, 15, 1e-9); near(m.dir, 180 - Math.atan2(5, 10) * 180 / Math.PI, 1e-6);
+      eq(R.placeWindAt(t0.getTime() + 1.5 * HOUR), null, 'een uur zonder waarde');
+      eq(R.placeWindAt(t0.getTime() - HOUR), null, 'vóór de reeks');
+      state.forecast = null; eq(R.placeWindAt(t0.getTime()), null);
+    } finally { state.forecast = saved; }
+  });
+  test('regenkaart: van trede naar mm/u en terug, en de woorden', () => {
+    const { rateOf, stepOf, rainWords, fmtRate } = KK.Regen;
+    eq(rateOf(0), 0); near(rateOf(1), 0.05, 1e-12); near(rateOf(66), 1, 0.01); near(rateOf(116), 10, 0.1); near(rateOf(166), 100, 1);
+    near(stepOf(0.1), 16.05, 0.01); eq(stepOf(0.04), 0); near(rateOf(stepOf(3.3)), 3.3, 1e-9);
+    eq(rainWords(0), 'Droog'); eq(rainWords(0.5), 'Lichte regen'); eq(rainWords(2), 'Matige regen'); eq(rainWords(5), 'Zware regen'); eq(rainWords(12), 'Zeer zware regen');
+    eq(fmtRate(0), '0'); eq(fmtRate(0.34), '0,3'); eq(fmtRate(3.3), '3,3'); eq(fmtRate(12.4), '12');
+    const lut = KK.Regen.lutOf(KK.Regen.LOOK.rain);
+    eq(lut.lut[0] >>> 24, 0, 'droog is doorzichtig'); ok((lut.lut[66] >>> 24) > 200, '1 mm/u dekt'); ok(lut.css[166] !== lut.css[116]);
+  });
+  test('regenkaart: radar en model uit de bytes', () => {
+    const n = GRID.nx * GRID.ny, frames = new Uint8Array(3 * n);
+    frames.set([0, 16, 66, 116, 255, 0], 0); frames.set([66, 66, 66, 66, 66, 66], n); frames.set([1, 2, 3, 4, 5, 6], 2 * n);
+    const F = KK.Regen.parseRadar(bytesOf('RGR1', { ...GRID, zero: 0.05, per_decade: 50, missing: 255,
+      observed: ['2026-12-10T19:40Z', '2026-12-10T19:45Z'], nowcast: ['2026-12-10T19:50Z'] }, frames));
+    eq(F.nObs, 2); eq(F.times.length, 3); eq(F.times[2] - F.times[1], 300e3);
+    eq(F.data[4], 0, 'geen meting tekent als droog'); eq(F.data[3], 116); eq(F.data[2 * n + 5], 6);
+    const mm = new Int16Array(2 * n); mm.set([0, 5, 50, 500, -32768, 2], 0); // stappen van 0,02 mm: 0 / 0,1 / 1 / 10 mm, geen waarde, 0,04 mm
+    const M = KK.Regen.parseModel(bytesOf('RGF1', { ...GRID, times: ['2026-12-10T21:00Z', '2026-12-10T22:00Z'], scale: 0.02, missing: -32768 }, mm));
+    eq(M.times.length, 2); eq([...M.data.slice(0, 6)].join(), '0,16,66,116,0,0', 'mm in het uur wordt dezelfde trede als bij de radar');
+  });
+  test('kaarten: een kaart maken, vullen en weer opruimen geeft geen fout', () => {
+    const host = h('div'); $('content').appendChild(host);
+    try {
+      const n = GRID.nx * GRID.ny, place = { lat: 52.09, lon: 5.12, name: 'Utrecht' };
+      const wind = KK.Wind.create(host, { kaart: KAART, place, still: true, onIsobars: () => {} });
+      wind.setField(KK.Wind.parseField(bytesOf('RGW1', { ...GRID, times: ['2026-12-10T18:00Z', '2026-12-10T19:00Z'], scale: 0.25, missing: -128, run: '2026-12-10T15:00Z' }, new Int8Array(4 * n).fill(8))), Date.parse('2026-12-10T18:20Z'));
+      wind.setNow(Date.parse('2026-12-10T18:30Z')); wind.setPlace({ lat: 52.37, lon: 4.9, name: 'Amsterdam' });
+      eq(host.querySelector('.wk-cap').textContent, 'Wind in Amsterdam'); ok(!host.querySelector('.wk-bubble'), 'geen kaartje bij de stip');
+      near(wind.peek().tfNow, 0.5, 1e-9); wind.destroy();
+      host.textContent = '';
+      const rain = KK.Regen.create(host, { kaart: KAART, place, still: true });
+      const radar = KK.Regen.parseRadar(bytesOf('RGR1', { ...GRID, zero: 0.05, per_decade: 50, missing: 255,
+        observed: ['2026-12-10T19:40Z', '2026-12-10T19:45Z'], nowcast: ['2026-12-10T19:50Z', '2026-12-10T19:55Z', '2026-12-10T20:00Z', '2026-12-10T20:05Z'] }, new Uint8Array(6 * n).fill(66)));
+      const model = KK.Regen.parseModel(bytesOf('RGF1', { ...GRID, times: ['2026-12-10T20:00Z', '2026-12-10T21:00Z', '2026-12-10T22:00Z'], scale: 0.02, missing: -32768 }, new Int16Array(3 * n).fill(50)));
+      rain.setData(radar, model, Date.parse('2026-12-10T19:47Z'));
+      const p = rain.peek(); eq(p.kind, 'radar'); eq(p.segs.join(), 'gemeten,radar,model'); eq(p.tObs1, Date.parse('2026-12-10T19:45Z'));
+      eq(host.querySelector('.wk-cap').textContent, 'Neerslag in Utrecht');
+      rain.setTime(Date.parse('2026-12-10T19:41Z'), false); eq(rain.peek().kind, 'gemeten');
+      rain.setTime(Date.parse('2026-12-10T21:20Z'), false); eq(rain.peek().kind, 'model');
+      rain.destroy();
+    } finally { host.remove(); }
+  });
+
   nav.stack = []; // tests that open a page and do not come back leave it behind; the app is back on a tab
   const panel = h('div', 'tests');
   const passed = results.filter(r => r.ok).length;

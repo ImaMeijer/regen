@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 61;
+const APP_VERSION = 62;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -1786,7 +1786,7 @@ async function load() {
    4. Views
    ====================================================================== */
 // Overzicht is the one root (there is no tab bar): Per uur, Regen, a day, Wind (the tree) and Info open from it
-const TABS = { rain: 'Regen', overview: 'Overzicht', hours: 'Per uur', wind: 'Wind', info: 'Info' };
+const TABS = { rain: 'Regen', overview: 'Overzicht', hours: 'Per uur', wind: 'Wind', info: 'Info', windmap: 'Windkaart', rainmap: 'Regenkaart' };
 /* Title of the page: a day page is named after its day (Vandaag, Morgen, Zaterdag). */
 function pageTitle() {
   if (state.tab !== 'day' || !state.day) return TABS[state.tab];
@@ -1800,6 +1800,8 @@ function pageTitle() {
 const SUNLINE_TABS = new Set(['hours', 'day']); // the pages with hours of one day, where twilight matters
 function render() {
   hideTooltip();
+  if (mapPage && mapPage.tab !== state.tab) mapClose(); // the map that was open is left
+  const own = state.tab === 'info' || !!MAP_TABS[state.tab]; // pages that need nothing of the forecast
   $('title').textContent = pageTitle();
   const stale = staleSince();
   const when = !stale ? (state.updated ? `bijgewerkt ${fmtTime(state.updated)}` : '')
@@ -1827,6 +1829,7 @@ function render() {
   $('subtitle').textContent = state.tab === 'info' ? 'Over deze app en haar bronnen'
     : placeTitle ? [state.loc.admin, when, TEST_RAIN ? 'testregen' : null].filter(Boolean).join(' · ') || ' '
     : state.updated ? `${state.loc.name}${state.loc.admin ? ', ' + state.loc.admin : ''} · ${when}` : state.loc.name;
+  $('subtitle').hidden = !!MAP_TABS[state.tab]; // a map fills the page: the place stands under it
   const infoBtn = $('infoBtn'); if (infoBtn) infoBtn.hidden = state.tab === 'info';
   // sunrise and sunset are cells in the hourly strip now; the full line with twilight only where the hours are
   const sunline = SUNLINE_TABS.has(state.tab);
@@ -1845,13 +1848,13 @@ function render() {
   const minH = c.offsetHeight; c.style.minHeight = minH + 'px';
   c.textContent = '';
   try {
-    if (state.outside && !state.forecast && state.tab !== 'info') { c.appendChild(outsideState()); return; }
-    if (!state.forecast && !state.nowcast && state.tab !== 'info') { // Info needs no data and holds the error codes
+    if (state.outside && !state.forecast && !own) { c.appendChild(outsideState()); return; }
+    if (!state.forecast && !state.nowcast && !own) { // Info needs no data and holds the error codes
       if (!state.updated) { for (let i = 0; i < 2; i++) { const k = h('section', 'card'); k.appendChild(h('div', 'skeleton')); c.appendChild(k); } return; }
       c.appendChild(errorState()); return;
     }
-    if (stale && state.tab !== 'info') c.appendChild(staleNote(stale));
-    ({ rain: renderRainPage, overview: renderWeek, hours: renderHours, day: renderDayPage, wind: renderWind, info: renderInfo })[state.tab](c);
+    if (stale && !own) c.appendChild(staleNote(stale));
+    ({ rain: renderRainPage, overview: renderWeek, hours: renderHours, day: renderDayPage, wind: renderWind, info: renderInfo, windmap: renderMap, rainmap: renderMap })[state.tab](c);
   } finally {
     c.style.minHeight = '';
     if (screen.scrollTop !== keepScroll) screen.scrollTop = keepScroll;
@@ -2090,6 +2093,7 @@ function renderRain(c) {
   }
   ht.appendChild(big); if (sub) ht.appendChild(sub); ht.appendChild(hint); hero.appendChild(ht);
   c.appendChild(hero);
+  if (KAARTEN) c.appendChild(mapLink('rainmap', 'Regenkaart', 'De radar van 2 uur terug tot 2 uur vooruit, en daarna HARMONIE'));
 
   // nowcast card
   const k1 = card('Komende 2 uur', []);
@@ -2409,7 +2413,7 @@ function sunCell(ev) {
 }
 /* Pages that are not a tab: they open on top of another page and get "‹ <that page>" in the header, where the
    place button sits on a tab (UX-audit B4). */
-const SUBPAGES = new Set(['hours', 'rain', 'day', 'wind', 'info']); // everything but Overzicht, which is the only root
+const SUBPAGES = new Set(['hours', 'rain', 'day', 'wind', 'info', 'windmap', 'rainmap']); // everything but Overzicht, which is the only root
 function backTarget() {
   const top = nav.stack[nav.stack.length - 1];
   return top ? top.title : TABS.overview;
@@ -3477,6 +3481,12 @@ function renderInfo(c) {
   src.appendChild(lic);
   c.appendChild(src);
 
+  if (KAARTEN) sec('Windkaart en regenkaart', [
+    '<b>Windkaart</b> (via Wind): de wind van HARMONIE over heel Nederland, van nu tot ruim 2 dagen vooruit. De kleur is de windkracht en loopt door: een harde 5 Bft heeft een andere kleur dan een zachte. De witte sporen stromen met de wind mee; hoe harder de wind, hoe langer en sneller het spoor. De knop <b>Luchtdruk</b> tekent de isobaren, de lijnen van gelijke druk op zeeniveau: om de 1 hPa, of om de 2 of 5 als er veel op de kaart staan.',
+    '<b>Regenkaart</b> (via Regen): drie bronnen op één tijdbalk. Eerst de gemeten radar van de afgelopen 2 uur, dan dezelfde radar 2 uur vooruit gerekend, en daarna de neerslag van HARMONIE per uur. De streep onder de balk zegt welke het is: doorgetrokken is gemeten, streepjes zijn de radar vooruit, stippen het model. Een uur van HARMONIE is het gemiddelde over dat hele uur; een bui is daar breder en zwakker dan op de radar.',
+    'Tik op een kaart om de stip te verzetten; onder de kaart staat wat er op die plek gebeurt. Op je eigen plaats is de wind hetzelfde getal als op Wind; elders is het het gemiddelde over 4 km. Knijp om in te zoomen of tik twee keer; de staafjes en de lijn in de tijdbalk zijn de regen en de wind op de stip.',
+    'De ondergrond: de kust en de grenzen van Nederland komen van het <a href="https://www.cbs.nl/nl-nl/dossier/nederland-regionaal/geografische-data" target="_blank" rel="noopener">CBS en het Kadaster</a> (CC BY 4.0, via PDOK), die van de buurlanden van <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (publiek domein). De app heeft de lijnen vereenvoudigd.',
+  ]);
   sec('Beaufort volgens KNMI', [
     '<table class="bft">' + BEAUFORT.map((b, i) => `<tr><td class="num">${i}</td><td>${b[0]}</td><td>${b[1]}</td></tr>`).join('') + '</table>',
   ]);
@@ -3486,6 +3496,95 @@ function renderInfo(c) {
   const about = h('p', 'info-foot');
   about.innerHTML = `Versie ${APP_VERSION} · <a href="${SITE}/privacy" target="_blank" rel="noopener">Privacyverklaring</a> · <a href="${SITE}/support" target="_blank" rel="noopener">Hulp en contact</a>`;
   c.appendChild(about);
+}
+
+/* ---------------- The maps (v62) ----------------
+   The wind map and the rain map. Their code is in kaarten.js, the outline of the country in kaart.js and their styles
+   in kaarten.css; all three are fetched when a map is first opened, so a visit without a map does not pay for them.
+   Hidden until tried on a real phone: ?kaarten=1 in the address shows the two entries (on Wind and on Regen) in this
+   browser from then on, ?kaarten=0 hides them again. Unlike the test switches of v61 (devParam) this one works on the
+   live site too, on purpose: it is how the maps are tried on a phone before everyone gets them. Never inside the iOS
+   app, which has no address to type in. The switch goes when the maps are on for everyone. */
+const KAARTEN = (() => {
+  try {
+    if (location.protocol === 'capacitor:') return false;
+    const q = new URLSearchParams(location.search).get('kaarten');
+    if (q === '1') localStorage.setItem('regen.kaarten', '1');
+    if (q === '0') localStorage.removeItem('regen.kaarten');
+    return localStorage.getItem('regen.kaarten') === '1';
+  } catch (e) { return false; }
+})();
+const MAP_TABS = { windmap: 'wind', rainmap: 'rain' };
+let kaartenReady = null;
+function loadKaarten() {
+  if (!kaartenReady) {
+    const script = src => new Promise((ok, fail) => {
+      const el = document.createElement('script'); el.src = src;
+      el.onload = ok; el.onerror = () => fail(new Error(`${src} kon niet worden geladen`));
+      document.head.appendChild(el);
+    });
+    if (!document.querySelector('link[href="kaarten.css"]')) { const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'kaarten.css'; document.head.appendChild(css); }
+    // kaart.js and kaarten.js each declare one name at the top level (KAART, RegenKaarten): scripts share those
+    kaartenReady = script('kaart.js').then(() => script('kaarten.js')).then(() => ({ K: RegenKaarten, kaart: KAART })) // eslint-disable-line no-undef
+      .catch(e => { kaartenReady = null; throw e; }); // a next try starts again
+  }
+  return kaartenReady;
+}
+/* The wind of the point series at a moment, for the own place on the wind map: there the map says what the Wind page
+   says. Between two hours the speed is mixed linearly and the direction comes from the mixed vector, as on the map.
+   null outside the hours of the series. */
+function placeWindAt(ms) {
+  const H = state.forecast && state.forecast.models && state.forecast.models.harmonie, rows = H && H.instant;
+  if (!rows || rows.length < 2) return null;
+  let i = 0;
+  while (i < rows.length - 2 && ms >= rows[i + 1].t.getTime()) i++;
+  const a = rows[i], b = rows[i + 1], t0 = a.t.getTime(), t1 = b.t.getTime();
+  if (ms < t0 - 60e3 || ms > t1 + 60e3) return null;
+  if ([a.wind_speed_10m, a.wind_direction_10m, b.wind_speed_10m, b.wind_direction_10m].some(v => v == null || !Number.isFinite(v))) return null;
+  const f = clamp((ms - t0) / (t1 - t0), 0, 1), rad = Math.PI / 180;
+  const u = -a.wind_speed_10m * Math.sin(a.wind_direction_10m * rad) * (1 - f) - b.wind_speed_10m * Math.sin(b.wind_direction_10m * rad) * f;
+  const v = -a.wind_speed_10m * Math.cos(a.wind_direction_10m * rad) * (1 - f) - b.wind_speed_10m * Math.cos(b.wind_direction_10m * rad) * f;
+  return { kmh: a.wind_speed_10m + (b.wind_speed_10m - a.wind_speed_10m) * f, dir: (Math.atan2(-u, -v) / rad + 360) % 360 };
+}
+/* the row on Wind and on Regen that opens a map */
+function mapLink(tab, title, text) {
+  const b = h('button', 'map-link'); b.type = 'button';
+  b.innerHTML = '<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.2l5-2 5 2 5-2v11.6l-5 2-5-2-5 2zM7.5 3.2v11.6M12.5 5.2v11.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  const words = h('span', 'w'); words.appendChild(h('span', 't', title)); words.appendChild(h('span', 'h', text)); b.appendChild(words);
+  b.insertAdjacentHTML('beforeend', '<svg class="ico chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+  b.addEventListener('click', () => openPage(tab));
+  return b;
+}
+/* The map that is open: its element is kept and put back when the page is drawn again (new data, the minute), so
+   the map keeps where it was looking and what it was playing. { tab, el, page } */
+let mapPage = null;
+function mapClose() { if (mapPage) { if (mapPage.page) mapPage.page.destroy(); mapPage = null; } }
+function renderMap(c) {
+  const tab = state.tab, place = { lat: state.loc.lat, lon: state.loc.lon, name: state.loc.name };
+  if (!mapPage) {
+    const el = h('div', 'wk-host'), mine = mapPage = { tab, el, page: null };
+    const start = () => {
+      el.textContent = ''; el.appendChild(h('p', 'wk-wait', 'De kaart wordt geladen…'));
+      loadKaarten().then(({ K, kaart }) => {
+        if (mapPage !== mine) return; // left before it was there
+        el.textContent = '';
+        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        let druk = false; try { druk = localStorage.getItem('regen.kaart.druk') === '1'; } catch (e) {}
+        mine.page = MAP_TABS[tab] === 'wind'
+          ? K.windPage(el, { api: API_BASE, kaart, place, placeWind: placeWindAt, still, isobars: druk,
+            onIsobars: on => { try { localStorage.setItem('regen.kaart.druk', on ? '1' : '0'); } catch (e) {} } })
+          : K.rainPage(el, { api: API_BASE, kaart, place, still });
+      }).catch(() => {
+        if (mapPage !== mine) return;
+        el.textContent = '';
+        const p = h('p', 'wk-wait', 'De kaart kon niet worden geladen. ');
+        const again = h('button', 'text-btn', 'Opnieuw proberen'); again.type = 'button'; again.addEventListener('click', start);
+        p.appendChild(again); el.appendChild(p);
+      });
+    };
+    start();
+  } else if (mapPage.page) mapPage.page.setPlace(place); // another place was chosen meanwhile
+  c.appendChild(mapPage.el);
 }
 
 /* ---------------- Wind ---------------- */
@@ -3501,6 +3600,7 @@ function renderWind(c, now = new Date()) {
     heroBlock(c, windIcon, `Nu · ${fmtTime(r0.t)} · verwacht`, `${fmtNum(r0.wind_speed_10m, 0)} km/u`, `${beaufort(r0.wind_speed_10m)} Bft uit ${compass(r0.wind_direction_10m)} · stoten ${fmtNum(r0.wind_gusts_10m, 0)} km/u`);
   }
 
+  if (KAARTEN) c.appendChild(mapLink('windmap', 'Windkaart', 'De wind over heel Nederland, tot ruim 2 dagen vooruit'));
   const k1 = card(spanTitle(), []);
   c.appendChild(k1.el);
   // v56 (Ima): no chart any more. The coming hours as a strip of little trees and wind marks (windStrip), and under it
@@ -3859,7 +3959,7 @@ function skyDraw() {
 }
 const skyStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /* the sky is behind every page, so it runs whenever the app is in sight */
-const skyWanted = () => !!FX.sc && !document.hidden;
+const skyWanted = () => !!FX.sc && !document.hidden && !MAP_TABS[state.tab]; // not under a map, which draws every frame itself
 function skyFrame(ts) {
   FX.raf = 0;
   if (!skyWanted() || skyStill()) return;
@@ -4113,6 +4213,7 @@ function swipeCancel() { if (swipe.on && swipe.engaged) { swipe.on = false; swip
   const phone = $('phone');
   phone.addEventListener('touchstart', e => {
     if (e.touches.length !== 1) { swipeCancel(); return; }
+    if (e.target && e.target.closest && e.target.closest('.wk-map, .wk-scrub')) { swipeCancel(); return; } // a map and its time bar keep the finger
     swipeStart(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp);
   }, { passive: true, capture: true });
   phone.addEventListener('touchmove', e => {
@@ -4387,13 +4488,15 @@ function runTests() {
     placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,
     snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY
   };
-  return new Promise((resolve, reject) => {
+  Object.assign(internals, { KAARTEN, MAP_TABS, loadKaarten, placeWindAt, mapLink, renderMap, mapClose, SUBPAGES, TABS });
+  // the maps are tested too: their files come first (without them the tests of the maps say so)
+  return loadKaarten().then(({ K, kaart }) => { internals.Kaarten = K; internals.KAART = kaart; }, () => {}).then(() => new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = 'tests.js';
     s.onload = () => { try { resolve(window.RegenTests(internals)); } catch (e) { reject(e); } };
     s.onerror = () => reject(new Error('tests.js kon niet worden geladen'));
     document.head.appendChild(s);
-  });
+  }));
 }
 api.runTests = runTests;
 

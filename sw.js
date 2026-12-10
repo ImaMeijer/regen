@@ -2,8 +2,9 @@
    de app bewaart zelf de laatste versie mét ophaaltijd en meldt het als die verouderd is.
    Bij het publiceren zet GitHub Actions de commitcode achter CACHE (regen-v40-abc1234), zodat oude schillen
    altijd worden opgeruimd. Het nummer hier ophogen geeft een versie een nummer en een tag. */
-const CACHE = 'regen-v61';
-const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.json', './icon.svg'];
+const CACHE = 'regen-v62';
+// the maps (kaart.js, kaarten.js, kaarten.css) are fetched when a map is opened; here so they are there offline too
+const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.json', './icon.svg', './kaart.js', './kaarten.js', './kaarten.css'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

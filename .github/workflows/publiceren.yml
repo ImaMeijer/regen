@@ -60,7 +60,8 @@ jobs:
         run: |
           mkdir _site
           # QA-2: tests.js en README.md gaan niet meer mee (de zelftests draaien hierboven uit de repo zelf)
-          cp index.html app.css app.js manifest.json icon.svg sw.js LICENSE _site/
+          # de kaarten (kaart.js, kaarten.js, kaarten.css) worden pas opgehaald als iemand een kaart opent
+          cp index.html app.css app.js manifest.json icon.svg sw.js LICENSE kaart.js kaarten.js kaarten.css _site/
           versie=$(sed -n "s/^const CACHE = 'regen-v\([0-9]*\)';.*/\1/p" sw.js)
           if [ -z "$versie" ]; then echo "::error file=sw.js::const CACHE = 'regen-vNN'; niet gevonden"; exit 1; fi
           # QA-3: Info toont APP_VERSION uit app.js; dat moet hetzelfde nummer zijn

@@ -741,3 +741,16 @@ main.ov .card.hours .hour-strip { padding-top: 6px; }
 .alert-yellow { --alert: #ffd60a; }
 .alert-orange { --alert: #ff9f0a; }
 .alert-red { --alert: #ff453a; }
+
+/* ---------- the row that opens a map (Wind, Regen); the maps themselves are in kaarten.css ---------- */
+.map-link {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  background: var(--card); border-radius: var(--r-card); padding: var(--sp-3); margin-top: var(--gap-card); min-height: var(--hit);
+}
+.map-link:active { background: var(--tint-wash); }
+.map-link > .ico { width: 22px; height: 22px; fill: none; color: var(--label-2); }
+.map-link .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.map-link .t { font-size: var(--t-body); font-weight: 600; letter-spacing: -0.01em; }
+.map-link .h { font-size: var(--t-foot); color: var(--label-2); }
+.map-link .chev { width: 14px; height: 14px; fill: none; color: var(--label-3); }
+.wk-wait { margin: var(--sp-6) 0; text-align: center; font-size: var(--t-sub); color: var(--label-2); }

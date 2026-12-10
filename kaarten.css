@@ -1,0 +1,113 @@
+/* Regen · de kaarten (windkaart en regenkaart): geladen met kaarten.js als iemand een kaart opent.
+   Gebruikt de kleuren, maten en radii van app.css. */
+/* every page of the app is glass over the sky: the text (--label) is white in the light and the dark theme alike, and
+   --card is see-through. --wk-on is what stands on top of --label (the play icon, the ring round the thumb). */
+.wk { margin: 0 -16px; --wk-on: #0d1424; }
+.wk-map {
+  position: relative; width: 100%; overflow: hidden; background: #d9dee6;
+  touch-action: none; user-select: none; -webkit-user-select: none; outline-offset: -3px; cursor: grab;
+}
+.wk-map:active { cursor: grabbing; }
+.wk-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+
+/* de plek: een stip op de kaart; wat daar gebeurt staat onder de kaart */
+.wk-pin {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform;
+}
+.wk-pin::after { /* zo klein als het puntje van een stad, maar wit met een donkere rand, zodat hij ertussen opvalt */
+  content: ''; position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%;
+  background: #fff; border: 1.5px solid #0d1424; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.wk-pin.pop::after { animation: wk-pop 320ms var(--ease); }
+@keyframes wk-pop { 0% { transform: scale(0.3); opacity: 0.4; } 60% { transform: scale(1.25); } 100% { transform: scale(1); opacity: 1; } }
+
+.wk-chip {
+  position: absolute; left: 12px; top: 12px; height: 34px; padding: 0 12px 0 9px; border-radius: var(--r-pill);
+  display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-foot); font-weight: 600; color: #0d1424;
+  background: rgba(255, 255, 255, 0.86); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px);
+  box-shadow: 0 4px 14px rgba(8, 14, 30, 0.2), 0 0 0 0.5px rgba(8, 14, 30, 0.12);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.wk-chip::before { content: ''; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; } /* 44 px om op te tikken */
+.wk-chip svg { width: 18px; height: 18px; }
+.wk-chip[aria-pressed="true"] { background: rgba(13, 20, 36, 0.92); color: #fff; }
+.wk-chip:active { transform: scale(0.96); }
+.wk-btns { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.wk-fit, .wk-home {
+  width: 40px; height: 40px; border-radius: var(--r-pill);
+  display: flex; align-items: center; justify-content: center; color: #0d1424;
+  background: rgba(255, 255, 255, 0.86); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px);
+  box-shadow: 0 4px 14px rgba(8, 14, 30, 0.2), 0 0 0 0.5px rgba(8, 14, 30, 0.12);
+  animation: wk-in 200ms var(--ease);
+}
+.wk-fit svg, .wk-home svg { width: 20px; height: 20px; }
+.wk-home svg { width: 18px; height: 18px; margin: 1px 1px 0 0; }
+.wk-fit:active, .wk-home:active { transform: scale(0.94); }
+@keyframes wk-in { from { opacity: 0; transform: scale(0.8); } }
+.wk-msg {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  padding: 24px; text-align: center; font-size: var(--t-sub); color: #0d1424; background: rgba(217, 222, 230, 0.78);
+}
+.wk-msg button { font-size: var(--t-sub); font-weight: 600; padding: 8px 16px; border-radius: var(--r-pill); background: #0d1424; color: #fff; }
+
+.wk-empty .wk-panel > * { visibility: hidden; } /* nog niets te tonen: het paneel houdt zijn plaats, leeg */
+/* het paneel onder de kaart: tijd, afspelen, de wind op de plek door de tijd, de kleurschaal */
+.wk-panel { background: var(--card); padding: 10px 16px 12px; border-radius: 0 0 var(--r-card) var(--r-card); }
+.wk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wk-time { font-size: var(--t-title3); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.wk-rel { font-size: var(--t-foot); color: var(--label-2); line-height: 1.3; }
+.wk-play { /* --wk-on: the colour on top of --label; --card is glass on a page of the app, so it will not do */
+  width: 44px; height: 44px; flex: none; border-radius: var(--r-pill); background: var(--label); color: var(--wk-on);
+  display: flex; align-items: center; justify-content: center; transition: transform var(--dur-fast) var(--ease);
+}
+.wk-play:active { transform: scale(0.92); }
+.wk-play svg { width: 20px; height: 20px; }
+.wk-play .i-pause, .wk-play[aria-pressed="true"] .i-play { display: none; }
+.wk-play[aria-pressed="true"] .i-pause { display: block; }
+.wk-play .i-play { margin-left: 2px; }
+
+.wk-scrub { position: relative; height: 74px; margin-top: 2px; touch-action: none; cursor: ew-resize; user-select: none; -webkit-user-select: none; border-radius: var(--r-chip); }
+.wk-val { position: absolute; left: 0; top: 0; font-size: var(--t-foot); font-weight: 600; color: var(--label); line-height: 14px; pointer-events: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wk-cap { position: absolute; right: 0; top: 0; font-size: var(--t-caption); font-weight: 500; color: var(--label-3); line-height: 14px; pointer-events: none; }
+.wk-spark { position: absolute; left: 0; top: 18px; width: 100%; height: 34px; display: block; border-radius: 4px; }
+.wk-days { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; }
+.wk-days .tick { position: absolute; top: 16px; height: 40px; width: 1px; background: var(--separator); }
+.wk-days .day { position: absolute; top: 55px; font-size: var(--t-caption); font-weight: 600; color: var(--label-3); line-height: 16px; }
+.wk-thumb { position: absolute; left: 0; top: 12px; width: 0; height: 46px; pointer-events: none; will-change: transform; }
+.wk-thumb i {
+  position: absolute; left: -3px; top: 0; width: 6px; height: 46px; border-radius: 3px; background: var(--label);
+  box-shadow: 0 0 0 2px var(--wk-on), 0 2px 6px rgba(0, 0, 0, 0.3); transition: transform var(--dur-fast) var(--ease);
+}
+.wk-scrub.drag .wk-thumb i { transform: scaleX(1.35) scaleY(1.06); }
+
+.wk-legend { position: relative; margin-top: 2px; }
+.wk-ramp { display: block; width: 100%; height: 8px; border-radius: 4px; }
+.wk-nums { display: flex; margin-top: 3px; }
+.wk-nums span { flex: 1; text-align: center; font-size: var(--t-caption); font-weight: 500; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.wk-nums::after { content: 'Bft'; position: absolute; right: 0; top: -15px; font-size: var(--t-caption); color: var(--label-3); }
+.wk-mark { position: absolute; top: -3px; width: 0; height: 14px; transition: left 120ms linear; }
+.wk-mark::after { content: ''; position: absolute; left: -2px; top: 0; width: 4px; height: 14px; border-radius: 2px; background: var(--label); box-shadow: 0 0 0 1.5px var(--wk-on); }
+
+@media (prefers-reduced-motion: reduce) {
+  .wk-pin.pop::after, .wk-fit, .wk-home { animation: none; }
+  .wk-mark, .wk-thumb i { transition: none; }
+}
+
+/* ---------- regenkaart: wat anders is dan bij de wind ---------- */
+.rk-scrub { height: 90px; }
+.rk-zones { position: absolute; inset: 0; pointer-events: none; }
+.rk-zones span { position: absolute; font-size: var(--t-caption); line-height: 14px; color: var(--label-3); white-space: nowrap; }
+.rk-zones .tick { top: 16px; height: 38px; width: 1px; background: var(--separator); }
+.rk-zones .day { top: 54px; font-weight: 600; }
+.rk-zones .nu { top: 54px; transform: translateX(-50%); font-weight: 700; color: var(--label); }
+/* de drie bronnen: een doorgetrokken streep is gemeten, streepjes zijn de radar vooruit, stippen het model */
+.rk-zones .zone { top: 70px; box-sizing: border-box; padding: 3px 0 0; margin: 0 1.5px; text-align: center; overflow: hidden; text-overflow: ellipsis; font-weight: 500; border-top: 2px solid var(--label-2); }
+.rk-zones .zone.radar { border-top-style: dashed; }
+.rk-zones .zone.model { border-top-style: dotted; border-top-color: var(--label-3); }
+.rk-legend { margin-top: 20px; }
+.rk-nums { position: relative; height: 16px; margin-top: 3px; }
+.rk-nums span { position: absolute; top: 0; transform: translateX(-50%); font-size: var(--t-caption); font-weight: 500; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.rk-nums span.first { transform: none; }
+.rk-nums span.last { transform: translateX(-100%); }
+.rk-nums::after { content: 'mm per uur'; position: absolute; right: 0; top: -27px; font-size: var(--t-caption); color: var(--label-3); }
+.rk .wk-ramp { box-shadow: inset 0 0 0 0.5px var(--separator); }
