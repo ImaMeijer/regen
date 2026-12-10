@@ -469,17 +469,28 @@ FIELD_MAGIC = b'RGF1'
 FIELD_MISSING = -32768
 
 
-def mapfield(store: RunStore, layer: str, now: dt.datetime, have: str | None = None) -> tuple[str, bytes | None] | None:
+def mapfield(store: RunStore, layer: str, now: dt.datetime, have: str | None = None,
+             run: str | None = None) -> tuple[str, bytes | None] | None:
     """A field of the map (MAP_LAYERS) over the whole box, hour by hour from the current hour up to the end of the
-    newest run that has it: (key, bytes), or (key, None) while the caller's `have` still holds, as `windfield`. None
-    without such a run.
+    newest run: (key, bytes), or (key, None) while the caller's `have` still holds, as `windfield`.
+
+    The field lies over the wind of the map, so it comes from the same runs: every hour from the run `windfield`
+    takes for it (`_run_for`), or the hour is left out when that run does not have the field. Never from another
+    run: isobars of one run over the wind of another do not belong together. `run` (as in the header of the wind,
+    '2026-12-10T19:00Z') asks for the field as it was when that run was the newest: the map names the run of the
+    wind it shows, so that a newer run on the server, or bytes kept somewhere on the way, cannot give it the lines of
+    another run. None without a run, when the newest run (or the one asked for) does not have the field, or when
+    the run asked for is not there.
 
     Bytes: 'RGF1', the length of the header (uint32, little endian), the header as JSON, then per hour ny rows from
-    south to north of nx values from west to east as int16 (little endian) in steps of `scale`; -32768 is missing.
-    Only runs that have the field count, and every hour comes from the newest of those that started before it."""
+    south to north of nx values from west to east as int16 (little endian) in steps of `scale`; -32768 is missing."""
     source, field, b, scale, unit = MAP_LAYERS[layer]
-    runs = [m for m in store.index() if field in m.get(source, ())]
-    if not runs:
+    runs = store.index()
+    if run is not None:   # as the store was when this run was the newest
+        runs = [m for m in runs if iso_hour(dt.datetime.fromisoformat(m['run'])) <= run]
+        if not runs or iso_hour(dt.datetime.fromisoformat(runs[0]['run'])) != run:
+            return None
+    if not runs or field not in runs[0].get(source, ()):
         return None
     newest = runs[0]
     k = newest[source].index(field)
@@ -497,8 +508,8 @@ def mapfield(store: RunStore, layer: str, now: dt.datetime, have: str | None = N
     times, used, parts, loaded = [], set(), [], {}
     t = start
     while t <= end:
-        hit = _run_for(runs, t, newest)
-        if hit is None or hit[0].get(source) != newest[source]:
+        hit = _run_for(runs, t, newest)   # the run the wind takes for this hour
+        if hit is None or hit[0].get(source) != newest[source]:   # that run does not have the field: no hour
             if times:
                 break
             t += HOUR

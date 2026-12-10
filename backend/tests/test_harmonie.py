@@ -406,6 +406,56 @@ def test_mapfield_pressure_per_hour_as_int16(tmp):
     assert hm.mapfield(store, 'pressure', RUN + dt.timedelta(hours=5)) is None
 
 
+def test_the_pressure_comes_from_the_run_of_the_wind_or_not_at_all(tmp):
+    """Isobars over the wind of the map: every hour from the run the wind takes for it, never from another one."""
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    r13, r14, r15 = RUN, RUN + dt.timedelta(hours=1), RUN + dt.timedelta(hours=2)
+    for run, pa in ((r13, 100000.0), (r14, 100400.0)):       # 1000 hPa and 1004 hPa, plus 1 hPa per step
+        with open(pressure_run(tmp, run, np.full((NJ, NI), pa), steps=6), 'rb') as f:
+            hm.process_deterministic(f, store)
+    now = r14 + dt.timedelta(minutes=10)
+    # the newest run started this hour: the wind takes 14:00 from the run of 13:00 and the rest from that of 14:00,
+    # and the pressure does the same
+    wind, _ = wind_parts(hm.windfield(store, now)[1])
+    head, a = field_parts(hm.mapfield(store, 'pressure', now)[1])
+    assert head['run'] == wind['run'] == '2026-12-03T14:00Z' and head['runs_used'] == wind['runs_used'] == ['2026-12-03T13:00Z', '2026-12-03T14:00Z']
+    assert head['times'] == wind['times']
+    assert (a[:2, 0, 0] * head['scale']).tolist() == pytest.approx([1001, 1005], abs=0.03), '14:00 is step 1 of 13:00, 15:00 step 1 of 14:00'
+    # asked by the name of the run: the same bytes for the newest, and for the run before it the field as it was
+    # when that one was the newest
+    key, raw = hm.mapfield(store, 'pressure', now, run='2026-12-03T14:00Z')
+    assert raw == hm.mapfield(store, 'pressure', now)[1]
+    assert hm.mapfield(store, 'pressure', now, have=key, run='2026-12-03T14:00Z') == (key, None)
+    key13, raw13 = hm.mapfield(store, 'pressure', now, run='2026-12-03T13:00Z')
+    head, a = field_parts(raw13)
+    assert key13 != key and head['run'] == '2026-12-03T13:00Z' and head['runs_used'] == ['2026-12-03T13:00Z']
+    assert head['times'] == [iso(r13 + dt.timedelta(hours=k)) for k in range(1, 6)]
+    assert (a[:2, 0, 0] * head['scale']).tolist() == pytest.approx([1001, 1002], abs=0.03), 'steps 1 and 2 of 13:00, although 14:00 is there'
+    assert hm.mapfield(store, 'pressure', now, run='2026-12-03T12:00Z') is None, 'a run that is not there'
+    assert hm.mapfield(store, 'pressure', now, run='2026-12-03T16:00Z') is None, 'nor one that has yet to come'
+    # a newer run WITHOUT the pressure: the wind is of that run, so there are no isobars; not those of the run before
+    arr = np.asarray(store.array('2026120314')).copy()
+    meta = {k: v for k, v in store.index()[0].items() if k not in ('extra', 'name')}
+    store.save(hm.run_name(r15), arr, {**meta, 'run': r15.isoformat()})
+    later = r15 + dt.timedelta(hours=1, minutes=10)
+    assert wind_parts(hm.windfield(store, later)[1])[0]['run'] == '2026-12-03T15:00Z'
+    assert hm.mapfield(store, 'pressure', later) is None
+    assert hm.mapfield(store, 'pressure', later, run='2026-12-03T15:00Z') is None
+    # the run before it still gives its own, for a map that still shows the wind of that run
+    head, a = field_parts(hm.mapfield(store, 'pressure', later, run='2026-12-03T14:00Z')[1])
+    assert head['runs_used'] == ['2026-12-03T14:00Z'] and head['times'][0] == '2026-12-03T16:00Z'
+    assert a[0, 0, 0] * head['scale'] == pytest.approx(1006, abs=0.03), 'step 2 of the run of 14:00'
+    # the next run has it again, and its first hour (from the run of 15:00, which has none) is left out
+    r16 = RUN + dt.timedelta(hours=3)
+    with open(pressure_run(tmp, r16, np.full((NJ, NI), 101000.0), steps=6), 'rb') as f:
+        hm.process_deterministic(f, store)
+    at16 = r16 + dt.timedelta(minutes=10)
+    wind, _ = wind_parts(hm.windfield(store, at16)[1])
+    head, a = field_parts(hm.mapfield(store, 'pressure', at16, run='2026-12-03T16:00Z')[1])
+    assert wind['runs_used'] == ['2026-12-03T15:00Z', '2026-12-03T16:00Z'] and wind['times'][0] == '2026-12-03T16:00Z'
+    assert head['runs_used'] == ['2026-12-03T16:00Z'] and head['times'] == wind['times'][1:], 'no pressure for the hour the wind has from 15:00'
+
+
 def test_field_route(tmp, monkeypatch):
     store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
     monkeypatch.setattr('regen_backend.api.utcnow', lambda: RUN + dt.timedelta(hours=1, minutes=10))
@@ -423,4 +473,40 @@ def test_field_route(tmp, monkeypatch):
         w = client.get('/v1/windfield')
         assert w.status_code == 200 and w.content[:4] == b'RGW1' and w.headers['etag'] != r.headers['etag']
         assert client.get('/v1/field?layer=pressure').content == r.content
+        # by the name of the run of the wind: the same field, under its own address
+        named = client.get('/v1/field?layer=pressure&run=2026-12-03T13:00Z')
+        assert named.status_code == 200 and named.content == r.content and named.headers['etag'] == r.headers['etag']
+        assert field_parts(named.content)[0]['run'] == wind_parts(w.content)[0]['run'] == '2026-12-03T13:00Z'
+        assert client.get('/v1/field?layer=pressure&run=2026-12-03T13:00Z', headers={'If-None-Match': named.headers['etag']}).status_code == 304
+        for bad in ('gisteren', '2026-12-03T13:30Z', '2026120313', ''):
+            assert client.get(f'/v1/field?layer=pressure&run={bad}').status_code == 400, bad
+        gone = client.get('/v1/field?layer=pressure&run=2026-12-03T09:00Z')
+        assert gone.status_code == 404 and 'run' in gone.json()['error'] and gone.headers['access-control-allow-origin'] == '*'
+        # a newer run: the map that still shows the wind of 13:00 keeps getting the lines of 13:00
+        with open(pressure_run(tmp, RUN + dt.timedelta(hours=1), np.full((NJ, NI), 100000.0)), 'rb') as f:
+            hm.process_deterministic(f, store)
+        monkeypatch.setattr('regen_backend.api.utcnow', lambda: RUN + dt.timedelta(hours=2, minutes=10))
+        old = field_parts(client.get('/v1/field?layer=pressure&run=2026-12-03T13:00Z').content)
+        new = field_parts(client.get('/v1/field?layer=pressure&run=2026-12-03T14:00Z').content)
+        assert old[0]['run'] == '2026-12-03T13:00Z' and (old[1][0] * old[0]['scale']).tolist() == [[1015.0] * 3] * 2, 'step 2 of 13:00'
+        assert new[0]['run'] == '2026-12-03T14:00Z' and (new[1][0] * new[0]['scale']).tolist() == [[1001.0] * 3] * 2, 'step 1 of 14:00'
+        assert field_parts(client.get('/v1/field?layer=pressure').content)[0]['run'] == '2026-12-03T14:00Z'
     assert TestClient(create_app(Store())).get('/v1/field?layer=pressure').status_code == 503
+
+
+def test_field_route_keeps_the_last_three_runs_asked_for(tmp, monkeypatch):
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    for k in range(4):
+        with open(pressure_run(tmp, RUN + dt.timedelta(hours=k), np.full((NJ, NI), 100000.0), steps=8), 'rb') as f:
+            hm.process_deterministic(f, store)
+    monkeypatch.setattr('regen_backend.api.utcnow', lambda: RUN + dt.timedelta(hours=4, minutes=10))
+    made, rint = [], hm.np.rint
+    monkeypatch.setattr(hm.np, 'rint', lambda *a, **k: (made.append(1), rint(*a, **k))[1])
+    with TestClient(create_app(Store(), model_stores={'harmonie': store})) as client:
+        ask = lambda h: client.get(f'/v1/field?layer=pressure&run=2026-12-03T{13 + h}:00Z')
+        heads = [field_parts(ask(h).content)[0] for h in range(4)]
+        assert [h['run'][11:13] for h in heads] == ['13', '14', '15', '16'] and all(h['times'][0] == '2026-12-03T17:00Z' for h in heads)
+        n = len(made)
+        assert all(ask(h).status_code == 200 for h in (3, 2, 1)) and len(made) == n, 'the last three are kept'
+        assert ask(0).status_code == 200 and len(made) > n, 'the one before those was let go and is made again'
+

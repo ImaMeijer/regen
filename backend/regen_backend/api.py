@@ -14,6 +14,7 @@ import datetime as dt
 import gzip
 import math
 import os
+import re
 import threading
 
 from starlette.applications import Starlette
@@ -44,6 +45,7 @@ SOURCE_NAMES = {
 }
 ATTRIBUTION = 'Bron: KNMI (CC BY 4.0), https://dataplatform.knmi.nl'
 CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET', 'Vary': 'Origin'}
+MAP_RUN = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:00Z')   # a run as the header of a map field names it
 
 
 def iso(t: dt.datetime | None) -> str | None:
@@ -155,20 +157,26 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
 
     kept_lock, kept = threading.Lock(), {}   # per field of the map: the bytes of the run and hour that were asked last
 
-    def map_bytes(req: Request, name: str, make, models: bool = True, nothing: str = 'nog geen run binnen'):
+    def map_bytes(req: Request, name: str, make, models: bool = True, nothing: str = 'nog geen run binnen',
+                  status: int = 503):
         """A field of the map as bytes, made once per run and hour and kept; gzipped here because a proxy does not
         always compress application/octet-stream. `make(have)` gives (key, bytes), (key, None) while `have` still
-        holds, or None without a run."""
+        holds, or None without a run (then `nothing` with `status`). A name with an @ is a field for one run
+        ('pressure@2026-12-10T19:00Z'): of those the last three per field are kept, older ones go."""
         if models and 'harmonie' not in model_stores:
             return JSONResponse({'error': 'geen modellen op deze server'}, status_code=503, headers=CORS)
         with kept_lock:   # one at a time: the second asker of a new hour waits for the first and gets its bytes
             had = kept.get(name)
             made = make(had['key'] if had else None)
             if made is None:
-                return JSONResponse({'error': nothing}, status_code=503, headers=CORS)
+                return JSONResponse({'error': nothing}, status_code=status, headers=CORS)
             key, raw = made
             if raw is not None:
+                kept.pop(name, None)   # to the end: the one asked last stays longest
                 kept[name] = had = {'key': key, 'raw': raw, 'gz': gzip.compress(raw, 6, mtime=0)}
+                if '@' in name:
+                    for old in [k for k in kept if k.startswith(name.split('@')[0] + '@')][:-3]:
+                        del kept[old]
             raw, gz = had['raw'], had['gz']
         etag = '"' + ''.join(c if c.isalnum() else '-' for c in key) + '"'
         headers = {**CORS, 'Cache-Control': 'public, max-age=300', 'ETag': etag, 'Vary': 'Origin, Accept-Encoding'}
@@ -183,11 +191,19 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
         return map_bytes(req, 'wind', lambda have: harmonie.windfield(model_stores['harmonie'], utcnow(), have=have))
 
     def mapfield(req: Request):
-        """Another field of the map, ?layer=pressure (harmonie.mapfield). No place in the request."""
+        """Another field of the map, ?layer=pressure (harmonie.mapfield). No place in the request. With
+        &run=2026-12-10T19:00Z (the run in the header of the wind): the field of that run, so that the isobars on the
+        map come from the same run as the wind under them; 404 when that run is not there or does not have the field."""
         layer = req.query_params.get('layer', '')
         if layer not in harmonie.MAP_LAYERS:
             return JSONResponse({'error': 'layer nodig: ' + ', '.join(sorted(harmonie.MAP_LAYERS))}, status_code=400, headers=CORS)
-        return map_bytes(req, layer, lambda have: harmonie.mapfield(model_stores['harmonie'], layer, utcnow(), have=have))
+        run = req.query_params.get('run')
+        if run is None:
+            return map_bytes(req, layer, lambda have: harmonie.mapfield(model_stores['harmonie'], layer, utcnow(), have=have))
+        if not MAP_RUN.fullmatch(run):
+            return JSONResponse({'error': 'run als 2026-12-10T19:00Z'}, status_code=400, headers=CORS)
+        return map_bytes(req, f'{layer}@{run}', lambda have: harmonie.mapfield(model_stores['harmonie'], layer, utcnow(), have=have, run=run),
+                         nothing='deze run is er niet, of heeft dit veld niet', status=404)
 
     def rainmap(req: Request):
         """The radar for the map: the measured images of the last two hours and the nowcast (rainmap.RainMap). No

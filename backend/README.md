@@ -125,7 +125,14 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
   "geen waarde". Een cel is het gemiddelde van 4 × 4 roosterpunten (±8 km, 50 × 45 cellen); 58 uur is 256 kB, met
   gzip ±80 kB. De druk (GRIB-sleutel 1/103/0, Pa) staat sinds 10 december 2026 per run in `<run>.extra.npy` naast het
   runbestand, in hPa, en bewust niet in de lijst `fields`: de puntreeks neemt een uur alleen uit runs met dezelfde
-  velden. Alleen runs die de druk hebben tellen mee; tot de eerste zo'n run binnen is antwoordt de route `503`.
+  velden. De druk ligt over de wind van de kaart en komt daarom uit dezelfde runs: elk uur uit de run die het
+  windveld voor dat uur neemt, of het uur ontbreekt als die run de druk niet heeft. Nooit uit een andere run. Heeft
+  de nieuwste run de druk niet, dan antwoordt de route `503`.
+  Met `&run=2026-12-10T19:00Z` (de `run` uit de kop van het windveld) komt de druk van precies die run, zoals hij
+  was toen die run de nieuwste was. Zo vraagt de kaart hem op (sinds versie 65 van de app): een nieuwere run op de
+  server, of bytes die onderweg bewaard zijn, kunnen dan niet de lijnen van een andere run geven. `404` als die run
+  er niet (meer) is of de druk niet heeft, `400` bij een andere schrijfwijze. Van de runs die zo gevraagd zijn
+  bewaart de server de laatste drie.
 - `GET /v1/field?layer=precipitation` → de neerslag van HARMONIE voor de regenkaart, in dezelfde vorm als de druk:
   mm in het uur vóór elk tijdstip (dus ook het gemiddelde in mm/u over dat uur), int16 in stappen van 0,02 mm, het
   gemiddelde van 2 × 2 roosterpunten (±4 km, 101 × 90 cellen). Uit het runbestand zelf, voor elke run die er is.
