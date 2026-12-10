@@ -901,3 +901,14 @@ Op verzoek van Ima (10 december 2026), na haar oordeel over versie 63 op de tele
 - **Info** legt de kaarten nu bij iedereen uit (de sectie "Windkaart en regenkaart"), met erbij dat de regenkaart de radar vanzelf afspeelt.
 - **De iOS-app** krijgt de kaarten ook: `scripts/kopieer-web.mjs` zet `kaart.js`, `kaarten.js` en `kaarten.css` mee in `dist/`, en de workflow `iOS-app` bouwt ook als een van die drie verandert. In de iOS-app zelf zijn de kaarten nog niet bekeken.
 - Cache v64. Zelftests: 125 (de kaartentest kijkt nu of de knop zonder schakelaar op Wind en Regen staat en op de andere pagina's de infoknop).
+
+## Versie 65: de luchtdruklijnen altijd uit de run van de wind
+
+Ima vroeg (10 december 2026): "weet je trouwens zeker dat de luchtdruklijnen uit dezelfde run komen als de wind? en dus goed overeenkomen?" Nagekeken: bijna altijd wel, maar de app dwong het niet af.
+
+- **Wat er kon gebeuren.** Wind en luchtdruk zijn twee bestanden, elk tot 5 minuten bewaard (onderweg bij Cloudflare, in de browser en in de app). Rond de komst van een nieuwe run, één keer per uur, kon het ene een paar minuten uit de nieuwe run komen en het andere nog uit de vorige. En kwam een run zonder luchtdruk binnen, dan gaf de server stil de druk van de run ervoor.
+- **Hoe groot dat was.** Op de server vergeleken, twee runs een uur na elkaar voor hetzelfde uur: de druk verschilt gemiddeld 0,1 tot 0,4 hPa (hoogstens rond 1 hPa), de wind gemiddeld 3 km/u en 6 graden. De lijnen staan om de 1 hPa: een isobaar kon dus een stukje verschuiven ten opzichte van de wind.
+- **Nu.** De kaart vraagt de luchtdruk op bij de naam van de run van de wind die ze toont (`/v1/field?layer=pressure&run=…`, de `run` uit de kop van het windveld) en tekent de lijnen alleen over de wind van dezelfde run (`blendPressure` in `kaarten.js`). Komt er een nieuwe run terwijl de lijnen aan staan, dan haalt de kaart eerst de druk van die run en wisselt dan wind en lijnen tegelijk. De server neemt elk uur van de druk uit de run die het windveld voor dat uur neemt, of laat het uur weg.
+- **Geen druk bij deze run** (of niet op te halen): geen lijnen, en de knop zegt "Geen luchtdruk" in plaats van aan te staan boven een kaart zonder lijnen. De kaart probeert het na 5 minuten opnieuw.
+- Info zegt erbij dat de lijnen uit dezelfde berekening komen als de wind, en dat de wind vlak boven de grond de lijnen niet precies volgt (wrijving).
+- Cache v65. Zelftests: 125 (de kaartentest kijkt of de druk van een andere run niet getekend wordt). Backend: 95 tests.

@@ -207,7 +207,8 @@ const RegenKaarten = (() => {
       let dirtyView = true, dirtyTime = true, raf = 0, last = 0, visible = true, onScreen = true;
       let N = 0, active = 0, cols = 0, rows = 0, ox = 0, oy = 0, PX = null, PY = null, AGE = null, LIFE = null, PTS = null, LVL = null;
       let slow = 0, ema = 16, cost = 2;
-      let P = null, PG = null, pb = null, pOk = false, isoOn = !!o.isobars, isoGrid = null, bubRect = null;
+      let P = null, PG = null, pb = null, pOk = false, pNone = false, isoOn = !!o.isobars, isoGrid = null, bubRect = null;
+      const isoTxt = isoBtn.querySelector('span');
 
       const zMin = () => Math.max(W / (B.x1 - B.x0), H / (B.y1 - B.y0));
       function clampView(v) {
@@ -305,17 +306,30 @@ const RegenKaarten = (() => {
       }
 
       /* ---------- de luchtdruk: isobaren ---------- */
+      /* The pressure for the isobars, or null when there is none for the run of the wind (that run came without it,
+         or it could not be fetched): then the button says so instead of staying on over a map without lines. */
       function setPressure(field) {
-        P = field;
-        const h = P.head;
-        PG = { ax: 1 / (KX * h.dlon), bx: (box[2] - h.lon0) / h.dlon, ay: 1 / (KY * h.dlat), by: (box[1] - h.lat0) / h.dlat };
-        pb = new Float32Array(P.cells);
-        isoBtn.setAttribute('aria-pressed', String(isoOn));
+        P = field || null; pNone = !P;
+        if (P) {
+          const h = P.head;
+          PG = { ax: 1 / (KX * h.dlon), bx: (box[2] - h.lon0) / h.dlon, ay: 1 / (KY * h.dlat), by: (box[1] - h.lat0) / h.dlat };
+          pb = new Float32Array(P.cells);
+        }
+        blendPressure(); isoLook();
         dirtyTime = dirtyView = true; kick();
+      }
+      function isoLook() {
+        const none = isoOn && pNone;
+        isoBtn.setAttribute('aria-pressed', String(isoOn)); isoBtn.classList.toggle('none', none);
+        isoTxt.textContent = none ? 'Geen luchtdruk' : 'Luchtdruk';
       }
       function blendPressure() { // the pressure of the moment shown: linear between two hours, on its own clock
         pOk = false;
         if (!P || !F) return;
+        // v65: only over the wind of its own run. Isobars of one run over the wind of another do not belong together:
+        // between two runs an hour apart the pressure differs 0,1 to 0,4 hPa on average, a visible part of the 1 hPa
+        // between two lines.
+        if (P.head.run !== F.head.run) return;
         const tp = (F.times[0] + tf * 36e5 - P.times[0]) / 36e5;
         if (tp < -0.02 || tp > P.nt - 1 + 0.02) return; // the pressure does not reach this hour
         const k0 = clamp(Math.floor(tp), 0, P.nt - 1), k1 = Math.min(P.nt - 1, k0 + 1), f = clamp(tp - k0, 0, 1);
@@ -408,8 +422,8 @@ const RegenKaarten = (() => {
           c.fillStyle = 'rgba(13,20,36,0.95)'; c.fillText(text, x, y + 0.5);
         }
       }
-      isoBtn.hidden = !o.onIsobars; isoBtn.setAttribute('aria-pressed', String(isoOn));
-      isoBtn.addEventListener('click', () => { isoOn = !isoOn; isoBtn.setAttribute('aria-pressed', String(isoOn)); o.onIsobars(isoOn, !!P); dirtyTime = dirtyView = true; kick(); });
+      isoBtn.hidden = !o.onIsobars; isoLook();
+      isoBtn.addEventListener('click', () => { isoOn = !isoOn; isoLook(); o.onIsobars(isoOn, !!P); dirtyTime = dirtyView = true; kick(); });
 
       /* ---------- tekenen: kleurvlak en lijnen ---------- */
       function stroke(c, path, px, color) { c.lineWidth = px / shown.z; c.strokeStyle = color; c.stroke(path); }
@@ -891,7 +905,7 @@ const RegenKaarten = (() => {
         },
         setTime, setPlaying,
         toPlace,
-        peek: () => ({ isoOn, pOk, value: valText, hpa: P && pOk && pin ? +pressureAt(pin.x, pin.y).toFixed(2) : null, view: { ...view }, shown: { ...shown }, zMin: zMin(), W, H, B: { ...B }, pin: pin && { ...pin }, pinIsPlace, anim: !!anim, tf, tfNow, tfEnd: F ? tfEnd() : 0, playing, still }),
+        peek: () => ({ isoOn, pOk, pNone, run: F ? F.head.run : null, value: valText, hpa: P && pOk && pin ? +pressureAt(pin.x, pin.y).toFixed(2) : null, view: { ...view }, shown: { ...shown }, zMin: zMin(), W, H, B: { ...B }, pin: pin && { ...pin }, pinIsPlace, anim: !!anim, tf, tfNow, tfEnd: F ? tfEnd() : 0, playing, still }),
         stats: () => ({ fps: Math.round(1000 / ema), cost: +cost.toFixed(2), arrows: active, of: N, zoom: +(shown.z / zMin()).toFixed(2), tf: +tf.toFixed(2) }),
         destroy,
       };
@@ -1697,21 +1711,43 @@ const RegenKaarten = (() => {
     let loading = false;
     const view = Wind.create(host, {
       kaart: o.kaart, place: o.place, placeWind: o.placeWind, isobars: !!o.isobars, still: o.still,
-      onIsobars: (on, has) => { if (o.onIsobars) o.onIsobars(on); if (on && !has) pressure(); },
+      onIsobars: on => { if (o.onIsobars) o.onIsobars(on); if (on) pressure(); },
     });
-    async function pressure() { // only when the isobars are on: 80 kB that most visits do not need
+    /* The isobars belong to one run: that of the wind on the map (v65). They are asked for by the name of that run,
+       so that a newer run on the server, or bytes kept somewhere on the way, cannot give the lines of another run;
+       and the map draws them only over the wind of their own run (blendPressure). Only when the isobars are on:
+       80 kB that most visits do not need. kept.pressure is { run, buf, at }; buf is null when that run has no
+       pressure or it could not be fetched, and then it is tried again after FRESH. */
+    async function pressureOf(run) {
+      const had = kept.pressure;
+      if (had && had.run === run && (had.buf || Date.now() - had.at < FRESH)) return had;
+      let buf = null;
       try {
-        if (kept.pressure && !view.peek().pOk) view.setPressure(Wind.parseMapField(kept.pressure.buf));
-        if (!fresh('pressure')) { const buf = await bytes(o.api, '/v1/field?layer=pressure', 'pressure'); if (!life.isDead()) view.setPressure(Wind.parseMapField(buf)); }
+        const res = await fetch(`${o.api}/v1/field?layer=pressure&run=${encodeURIComponent(run)}`);
+        if (res.ok) buf = await res.arrayBuffer();
       } catch (e) { /* no isobars then; the wind stays */ }
+      return (kept.pressure = { run, buf, at: Date.now() });
     }
+    function showPressure(k) {
+      if (life.isDead() || !k || k.run !== view.peek().run) return;
+      let field = null;
+      try { if (k.buf) field = Wind.parseMapField(k.buf); } catch (e) { /* not a field: as if there is none */ }
+      view.setPressure(field);
+    }
+    async function pressure() { const run = view.peek().run; if (run) showPressure(await pressureOf(run)); }
     async function load() {
       if (loading || life.isDead()) return;
       loading = true;
       try {
         if (kept.wind && !view.peek().tfEnd) view.setField(Wind.parseField(kept.wind.buf)); // what was there last time, at once
-        if (!fresh('wind')) { const buf = await bytes(o.api, '/v1/windfield', 'wind'); if (!life.isDead()) view.setField(Wind.parseField(buf)); }
-        if (!life.isDead() && view.peek().isoOn) pressure();
+        if (!fresh('wind')) {
+          const field = Wind.parseField(await bytes(o.api, '/v1/windfield', 'wind'));
+          // a new run while the isobars are on: first its pressure, then both at once, so the lines do not go away
+          // for a moment
+          const k = view.peek().isoOn && field.head.run !== view.peek().run ? await pressureOf(field.head.run) : null;
+          if (!life.isDead()) { view.setField(field); showPressure(k); }
+        }
+        if (!life.isDead() && view.peek().isoOn && !view.peek().pOk) pressure();
       } catch (e) {
         if (!life.isDead() && !kept.wind) view.setMessage('De windkaart is nu niet op te halen.', load);
       } finally { loading = false; }

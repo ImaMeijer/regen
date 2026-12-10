@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 64;
+const APP_VERSION = 65;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -3485,7 +3485,7 @@ function renderInfo(c) {
   c.appendChild(src);
 
   sec('Windkaart en regenkaart', [
-    '<b>Windkaart</b> (de knop Kaart op Wind): de wind van HARMONIE over heel Nederland, van nu tot ruim 2 dagen vooruit. De kleur is de windkracht en loopt door: een harde 5 Bft heeft een andere kleur dan een zachte. De witte sporen stromen met de wind mee; hoe harder de wind, hoe langer en sneller het spoor. De knop <b>Luchtdruk</b> tekent de isobaren, de lijnen van gelijke druk op zeeniveau: om de 1 hPa, of om de 2 of 5 als er veel op de kaart staan.',
+    '<b>Windkaart</b> (de knop Kaart op Wind): de wind van HARMONIE over heel Nederland, van nu tot ruim 2 dagen vooruit. De kleur is de windkracht en loopt door: een harde 5 Bft heeft een andere kleur dan een zachte. De witte sporen stromen met de wind mee; hoe harder de wind, hoe langer en sneller het spoor. De knop <b>Luchtdruk</b> tekent de isobaren, de lijnen van gelijke druk op zeeniveau: om de 1 hPa, of om de 2 of 5 als er veel op de kaart staan. De lijnen komen altijd uit dezelfde berekening van HARMONIE als de wind eronder; is die druk er niet, dan zegt de knop "Geen luchtdruk". Vlak boven de grond volgt de wind de lijnen niet precies: door de wrijving buigt hij iets naar de lage druk toe.',
     '<b>Regenkaart</b> (de knop Kaart op Regen): drie bronnen op één tijdbalk. Eerst de gemeten radar van de afgelopen 2 uur, dan dezelfde radar 2 uur vooruit gerekend, en daarna de neerslag van HARMONIE per uur. De kaart speelt de radar vanzelf af, van 2 uur terug tot 2 uur vooruit, steeds opnieuw; sleep de balk naar HARMONIE om verder vooruit te kijken. De streep onder de balk zegt welke het is: doorgetrokken is gemeten, streepjes zijn de radar vooruit, stippen het model. Een uur van HARMONIE is het gemiddelde over dat hele uur; een bui is daar breder en zwakker dan op de radar.',
     'Tik op een kaart om de stip te verzetten; onder de kaart staat wat er op die plek gebeurt. Op je eigen plaats is de wind hetzelfde getal als op Wind; elders is het het gemiddelde over 4 km. Knijp om in te zoomen of tik twee keer; de staafjes en de lijn in de tijdbalk zijn de regen en de wind op de stip.',
     'De ondergrond: de kust en de grenzen van Nederland komen van het <a href="https://www.cbs.nl/nl-nl/dossier/nederland-regionaal/geografische-data" target="_blank" rel="noopener">CBS en het Kadaster</a> (CC BY 4.0, via PDOK), die van de buurlanden van <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (publiek domein). De app heeft de lijnen vereenvoudigd.',

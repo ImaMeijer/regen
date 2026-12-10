@@ -1841,7 +1841,15 @@ window.RegenTests = function runTests(R) {
       wind.setField(KK.Wind.parseField(bytesOf('RGW1', { ...GRID, times: ['2026-12-10T18:00Z', '2026-12-10T19:00Z'], scale: 0.25, missing: -128, run: '2026-12-10T15:00Z' }, new Int8Array(4 * n).fill(8))), Date.parse('2026-12-10T18:20Z'));
       wind.setNow(Date.parse('2026-12-10T18:30Z')); wind.setPlace({ lat: 52.37, lon: 4.9, name: 'Amsterdam' });
       eq(host.querySelector('.wk-cap').textContent, 'Wind in Amsterdam'); ok(!host.querySelector('.wk-bubble'), 'geen kaartje bij de stip');
-      near(wind.peek().tfNow, 0.5, 1e-9); wind.destroy();
+      near(wind.peek().tfNow, 0.5, 1e-9);
+      // v65: de isobaren alleen over de wind van hun eigen run; van een andere run, of zonder luchtdruk, geen lijnen
+      const druk = run => KK.Wind.parseMapField(bytesOf('RGF1', { ...GRID, times: ['2026-12-10T18:00Z', '2026-12-10T19:00Z'], scale: 0.05, missing: -32768, run }, new Int16Array(2 * n).fill(20260)));
+      const chip = host.querySelector('.wk-iso'); chip.click(); ok(wind.peek().isoOn); eq(wind.peek().run, '2026-12-10T15:00Z');
+      wind.setPressure(druk('2026-12-10T14:00Z')); ok(!wind.peek().pOk, 'de luchtdruk van de run ervoor wordt niet over deze wind getekend');
+      wind.setPressure(druk('2026-12-10T15:00Z')); ok(wind.peek().pOk, 'die van dezelfde run wel'); eq(chip.textContent, 'Luchtdruk');
+      wind.setPressure(null); ok(!wind.peek().pOk && wind.peek().pNone); eq(chip.textContent, 'Geen luchtdruk'); ok(chip.classList.contains('none'));
+      chip.click(); eq(chip.textContent, 'Luchtdruk', 'uit: de knop zegt weer gewoon Luchtdruk'); ok(!chip.classList.contains('none'));
+      wind.destroy();
       host.textContent = '';
       const rain = KK.Regen.create(host, { kaart: KAART, place, still: true });
       const radar = KK.Regen.parseRadar(bytesOf('RGR1', { ...GRID, zero: 0.05, per_decade: 50, missing: 255,

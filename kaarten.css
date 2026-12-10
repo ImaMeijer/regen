@@ -31,6 +31,7 @@
 .wk-chip::before { content: ''; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; } /* 44 px om op te tikken */
 .wk-chip svg { width: 18px; height: 18px; }
 .wk-chip[aria-pressed="true"] { background: rgba(13, 20, 36, 0.92); color: #fff; }
+.wk-chip.none { color: rgba(255, 255, 255, 0.62); } /* aan, maar deze run heeft geen luchtdruk */
 .wk-chip:active { transform: scale(0.96); }
 .wk-btns { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .wk-fit, .wk-home {
