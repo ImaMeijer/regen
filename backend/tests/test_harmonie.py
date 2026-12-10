@@ -1,6 +1,7 @@
 """HARMONIE on the server (fase 2): the GRIB1 reader, processing a run and an ensemble file, the point series in the
 shape of Open-Meteo, the model worker and the endpoints. Without network: small GRIB1 files are made here."""
 import datetime as dt
+import json
 import os
 
 import numpy as np
@@ -239,3 +240,97 @@ def test_ensemble_runs_on_while_15_members_are_left(tmp):
 
 def iso(t):
     return hm.iso_hour(t)
+
+
+# ---------------------------------------------------------------- the wind field for the map
+def wind_parts(raw: bytes):
+    n = int.from_bytes(raw[4:8], 'little')
+    head = json.loads(raw[8:8 + n])
+    a = np.frombuffer(raw[8 + n:], dtype=np.int8).reshape(len(head['times']), 2, head['ny'], head['nx'])
+    return head, a
+
+
+def wind_run(tmp, run, u, v, steps=4):
+    """A run whose wind at 10 m is the arrays u and v (m/s, the whole test grid) at every step."""
+    def parts(s):
+        p = det_step(s)
+        p[2] = grib1(np.asarray(u, float), hm.U10[0], ltype=hm.U10[1], level=hm.U10[2], tri=hm.U10[3])
+        p[3] = grib1(np.asarray(v, float), hm.V10[0], ltype=hm.V10[1], level=hm.V10[2], tri=hm.V10[3])
+        return p
+    return harmonie_tar(str(tmp / f'HARM43_V1_P1_{run:%Y%m%d%H}.tar'), run, {s: parts(s) for s in range(steps)})
+
+
+def test_windfield_is_the_box_per_hour_as_int8(tmp):
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    assert hm.windfield(store, RUN) is None, 'no run yet'
+    with open(det_run(tmp, steps=6), 'rb') as f:   # 4 m/s from the east everywhere: u = -4, v = 0
+        hm.process_deterministic(f, store)
+    key, raw = hm.windfield(store, RUN + dt.timedelta(hours=1, minutes=10))
+    assert raw[:4] == b'RGW1'
+    head, a = wind_parts(raw)
+    # the current hour up to the end of the run; step 0 is never used
+    assert head['times'] == [iso(RUN + dt.timedelta(hours=k)) for k in range(1, 6)]
+    assert head['run'] == '2026-12-03T13:00Z' and head['runs_used'] == ['2026-12-03T13:00Z']
+    # the box of the test grid is 9 rows x 12 columns of 0,5 degree: 4 x 6 cells of 2 x 2, the odd row left out
+    assert (head['ny'], head['nx'], head['dlat'], head['dlon']) == (4, 6, 1.0, 1.0)
+    assert (head['lat0'], head['lon0']) == (50.25, 2.75), 'the middle of the first cell'
+    assert (head['scale'], head['missing'], head['layers'], head['unit']) == (0.25, -128, ['u', 'v'], 'm/s')
+    assert 'KNMI' in head['attribution']
+    assert (a[:, 0] == -16).all() and (a[:, 1] == 0).all()
+    # the same number as the point series: 14,4 km/h from 90 degrees
+    d = hm.forecast_json(store, *AMSTERDAM, now=RUN + dt.timedelta(hours=1, minutes=10), past_hours=0)
+    u, v = a[0, :, 2, 2] * head['scale']
+    assert np.hypot(u, v) * 3.6 == pytest.approx(d['hourly'][f'wind_speed_10m_{hm.MODEL_ID}'][0])
+    assert np.degrees(np.arctan2(-u, -v)) % 360 == d['hourly'][f'wind_direction_10m_{hm.MODEL_ID}'][0]
+    # nothing changed: no bytes made again; a new hour is a new key
+    assert hm.windfield(store, RUN + dt.timedelta(hours=1, minutes=50), have=key) == (key, None)
+    key2, raw2 = hm.windfield(store, RUN + dt.timedelta(hours=2), have=key)
+    assert key2 != key and wind_parts(raw2)[0]['times'][0] == iso(RUN + dt.timedelta(hours=2))
+    assert hm.windfield(store, RUN + dt.timedelta(hours=9)) is None, 'the run does not reach this hour'
+
+
+def test_windfield_means_cells_clips_and_takes_the_hour_from_the_right_run(tmp):
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    cols = np.tile(np.arange(NI, dtype=float), (NJ, 1))        # u = the number of the column, in m/s
+    with open(wind_run(tmp, RUN, cols, np.full((NJ, NI), 40.0)), 'rb') as f:
+        hm.process_deterministic(f, store)
+    head, a = wind_parts(hm.windfield(store, RUN + dt.timedelta(hours=1))[1])
+    # the box starts at column 1: cells of columns (1, 2), (3, 4) ..., so 1,5 m/s, 3,5 m/s ... in steps of 0,25 m/s
+    assert a[0, 0, 0].tolist() == pytest.approx([6, 14, 22, 30, 38, 46], abs=1)
+    assert (a[:, 1] == 127).all(), '40 m/s does not fit: the highest value, never the one for missing'
+    # a newer run: its first hour still comes from the run before it, as in the point series
+    with open(wind_run(tmp, RUN + dt.timedelta(hours=1), np.full((NJ, NI), 2.0), np.full((NJ, NI), -6.0)), 'rb') as f:
+        hm.process_deterministic(f, store)
+    head, a = wind_parts(hm.windfield(store, RUN + dt.timedelta(hours=1, minutes=5))[1])
+    assert head['times'][:2] == ['2026-12-03T14:00Z', '2026-12-03T15:00Z']
+    assert head['run'] == '2026-12-03T14:00Z' and head['runs_used'] == ['2026-12-03T13:00Z', '2026-12-03T14:00Z']
+    assert a[0, 1, 0, 0] == 127 and (a[1, 0] == 8).all() and (a[1, 1] == -24).all()
+    assert len(head['times']) == 4, 'up to the end of the newest run (step 3 of the run of 14:00)'
+
+
+def test_windfield_route_gzips_keeps_and_answers_304(tmp, monkeypatch):
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    app = create_app(Store(), model_stores={'harmonie': store})
+    monkeypatch.setattr('regen_backend.api.utcnow', lambda: RUN + dt.timedelta(hours=1, minutes=10))
+    with TestClient(app) as client:
+        assert client.get('/v1/windfield').status_code == 503, 'no run yet'
+        with open(det_run(tmp, steps=6), 'rb') as f:
+            hm.process_deterministic(f, store)
+        r = client.get('/v1/windfield')
+        assert r.status_code == 200 and r.headers['content-type'] == 'application/octet-stream'
+        assert r.headers['content-encoding'] == 'gzip' and r.headers['access-control-allow-origin'] == '*'
+        assert r.headers['cache-control'] == 'public, max-age=300' and 'Accept-Encoding' in r.headers['vary']
+        head, a = wind_parts(r.content)
+        assert len(head['times']) == 5 and (a[:, 0] == -16).all()
+        plain = client.get('/v1/windfield', headers={'Accept-Encoding': 'identity'})
+        assert 'content-encoding' not in plain.headers and plain.content == r.content
+        assert client.get('/v1/windfield', headers={'If-None-Match': r.headers['etag']}).status_code == 304
+        # kept: while the run and the hour stay the same the field is not made again
+        monkeypatch.setattr(hm.np, 'rint', lambda *a, **k: pytest.fail('the field was made again'))
+        assert client.get('/v1/windfield').content == r.content
+        monkeypatch.undo()
+        # the next hour is a new field with a new ETag
+        monkeypatch.setattr('regen_backend.api.utcnow', lambda: RUN + dt.timedelta(hours=2, minutes=1))
+        r2 = client.get('/v1/windfield', headers={'If-None-Match': r.headers['etag']})
+        assert r2.status_code == 200 and r2.headers['etag'] != r.headers['etag'] and len(wind_parts(r2.content)[0]['times']) == 4
+    assert create_app(Store()).routes and TestClient(create_app(Store())).get('/v1/windfield').status_code == 503

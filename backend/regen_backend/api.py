@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import gzip
 import math
 import os
+import threading
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -151,6 +153,29 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
         # QA-16: the bytes made once per cell and run (the attribution is in them), not a dict turned into JSON each time
         return Response(body, media_type='application/json', headers={**CORS, 'Cache-Control': 'public, max-age=300'})
 
+    wind_lock, wind_kept = threading.Lock(), {'key': None, 'raw': b'', 'gz': b''}
+
+    def windfield(req: Request):
+        """The wind over the whole box for the map (harmonie.windfield): bytes, made once per run and hour and kept;
+        gzipped here because a proxy does not always compress application/octet-stream. No place in the request."""
+        if 'harmonie' not in model_stores:
+            return JSONResponse({'error': 'geen modellen op deze server'}, status_code=503, headers=CORS)
+        with wind_lock:   # one at a time: the second asker of a new hour waits for the first and gets its bytes
+            made = harmonie.windfield(model_stores['harmonie'], utcnow(), have=wind_kept['key'])
+            if made is None:
+                return JSONResponse({'error': 'nog geen run binnen'}, status_code=503, headers=CORS)
+            key, raw = made
+            if raw is not None:
+                wind_kept.update(key=key, raw=raw, gz=gzip.compress(raw, 6, mtime=0))
+            raw, gz = wind_kept['raw'], wind_kept['gz']
+        etag = '"' + ''.join(c if c.isalnum() else '-' for c in key) + '"'
+        headers = {**CORS, 'Cache-Control': 'public, max-age=300', 'ETag': etag, 'Vary': 'Origin, Accept-Encoding'}
+        if etag in req.headers.get('if-none-match', ''):
+            return Response(status_code=304, headers=headers)
+        if 'gzip' in req.headers.get('accept-encoding', '').lower():
+            return Response(gz, media_type='application/octet-stream', headers={**headers, 'Content-Encoding': 'gzip'})
+        return Response(raw, media_type='application/octet-stream', headers=headers)
+
     def ensemble(req: Request):
         lat, lon = coords(req)
         if lat is None or lon is None:
@@ -212,5 +237,5 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
         yield
 
     return Starlette(routes=[Route('/v1/point', point), Route('/v1/forecast', forecast), Route('/v1/ensemble', ensemble),
-                             Route('/v1/ecmwf', ecmwf_ens),
+                             Route('/v1/ecmwf', ecmwf_ens), Route('/v1/windfield', windfield),
                              Route('/health', health)], lifespan=lifespan)

@@ -113,7 +113,14 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
 - `GET /v1/ecmwf?lat=..&lon=..` → 50 leden, per uur van stap 24 tot 180: momentwaarden lineair ertussen, neerslag
   gelijk verdeeld over de uren van een stap, straling als hetzelfde deel van een heldere hemel in elk uur van de stap
   (de app leest het weerbeeld uit dat deel). Per rooster-cel één keer per run berekend.
-- Alle drie: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland. `/health`
+- `GET /v1/windfield` → de wind op 10 m over het hele gebied voor de windkaart, zonder plaats in het verzoek. Binair:
+  `RGW1`, de lengte van de kop (uint32, little endian), de kop als JSON (`times`, `nx`, `ny`, `lat0`, `lon0`, `dlat`,
+  `dlon`, `scale`, `missing`, `run`) en dan per uur eerst u (naar het oosten) en dan v (naar het noorden) als int8 in
+  stappen van 0,25 m/s, rijen van zuid naar noord, −128 is "geen waarde". Van het lopende uur tot het einde van de
+  nieuwste run, elk uur uit dezelfde run als bij `/v1/forecast`. Een cel is het gemiddelde van 2 × 2 roosterpunten
+  (±4 km, 101 × 90 cellen); 58 uur is ±1 MB, met gzip ±370 kB. Eén keer per run en uur gemaakt en bewaard; `ETag` en
+  `304`.
+- Alle vier: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland (de windkaart niet). `/health`
   toont onder `models` per model de nieuwste run en de leeftijd, en telt ze sinds app-versie 53 mee voor `ok` (zie API).
 
 ## API

@@ -305,6 +305,17 @@ def _clean(v: float, nd: int):
     return None if v is None or not np.isfinite(v) else (round(float(v), nd) if nd else int(round(float(v))))
 
 
+def _run_for(runs: list[dict], t: dt.datetime, newest: dict) -> tuple[dict, int] | None:
+    """(run, step) for hour t: the newest run that started before it (step 1 or more: step 0 is never used) and has
+    the fields and the box of the newest run. The point series and the wind field of the map share this choice, so
+    the map and the Wind page give the same number at the same place and hour."""
+    for m in runs:
+        s = int((t - dt.datetime.fromisoformat(m['run'])) / HOUR)
+        if 1 <= s < m['steps'] and m['fields'] == newest['fields'] and m['crop'] == newest['crop']:
+            return m, s
+    return None
+
+
 def forecast_json(store: RunStore, lat: float, lon: float, now: dt.datetime, past_hours: int = 26) -> dict | None:
     """Open-Meteo-shaped hourly series at a point: from `past_hours` before the current hour up to the end of the
     newest run. Every hour comes from the newest run that started before it (step 1 or more), so the hours that have
@@ -326,15 +337,13 @@ def forecast_json(store: RunStore, lat: float, lon: float, now: dt.datetime, pas
     t = start
     while t <= end:
         row = None
-        for m in runs:
-            r = dt.datetime.fromisoformat(m['run'])
-            s = int((t - r) / HOUR)
-            if 1 <= s < m['steps'] and m['fields'] == fields and m['crop'] == newest['crop']:
-                if m['name'] not in loaded:
-                    loaded[m['name']] = store.array(m['name'])
-                row = np.asarray(loaded[m['name']][:, s, rc[0], rc[1]], dtype=np.float64)
-                used.add(m['run'])
-                break
+        hit = _run_for(runs, t, newest)
+        if hit:
+            m, s = hit
+            if m['name'] not in loaded:
+                loaded[m['name']] = store.array(m['name'])
+            row = np.asarray(loaded[m['name']][:, s, rc[0], rc[1]], dtype=np.float64)
+            used.add(m['run'])
         times.append(iso_hour(t))
         for k, f in enumerate(fields):
             cols[f].append(None if row is None else _clean(row[k], DECIMALS.get(f, 2)))
@@ -345,6 +354,88 @@ def forecast_json(store: RunStore, lat: float, lon: float, now: dt.datetime, pas
     return {'latitude': round(crop.lat0 + rc[0] * crop.dlat, 4), 'longitude': round(crop.lon0 + rc[1] * crop.dlon, 4),
             'model': 'KNMI HARMONIE-AROME Cy43 (harmonie_arome_cy43_p1 1.0)', 'run': iso_hour(dt.datetime.fromisoformat(newest['run'])),
             'runs_used': sorted(iso_hour(dt.datetime.fromisoformat(r)) for r in used), 'hourly': hourly}
+
+
+# ---------------------------------------------------------------- the wind field for the map (windkaart)
+WIND_BLOCK = 2        # 2 x 2 grid points become one: about 4 km, plenty for arrows that flow with the wind
+WIND_SCALE = 0.25     # m/s per step of an int8: -31,75 .. 31,75 m/s per component, at most 0,125 m/s (0,45 km/h) off
+WIND_MISSING = -128
+WIND_MAGIC = b'RGW1'
+
+
+def windfield(store: RunStore, now: dt.datetime, have: str | None = None) -> tuple[str, bytes | None] | None:
+    """The wind at 10 m over the whole box for the map, hour by hour from the current hour up to the end of the newest
+    run: (key, bytes). The key names the newest run and the current hour; a caller that kept the bytes of key `have`
+    gets (key, None) while nothing changed, without the field being made again. None without a run that reaches the
+    current hour.
+
+    Bytes: 'RGW1', the length of the header (uint32, little endian), the header as JSON (UTF-8), then per hour first
+    u (to the east) and then v (to the north) as int8 in steps of `scale` m/s, each ny rows from south to north of nx
+    values from west to east; -128 is missing. lat0 and lon0 are the middle of the first cell.
+
+    Every hour comes from the run `forecast_json` takes for it (`_run_for`). A cell is the mean of WIND_BLOCK x
+    WIND_BLOCK grid points of u and of v: the vector mean, so the direction is that of the mean flow."""
+    runs = store.index()
+    if not runs:
+        return None
+    newest = runs[0]
+    fields = newest['fields']
+    if 'wind_speed_10m' not in fields or 'wind_direction_10m' not in fields:
+        return None
+    ks, kd = fields.index('wind_speed_10m'), fields.index('wind_direction_10m')
+    crop = _crop(newest)
+    b = WIND_BLOCK
+    ny, nx = crop.shape[0] // b, crop.shape[1] // b
+    if ny < 2 or nx < 2:
+        return None
+    start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    end = dt.datetime.fromisoformat(newest['run']) + HOUR * (newest['steps'] - 1)
+    key = f"{newest['name']}-{newest.get('processed', '')}-{iso_hour(start)}"
+    if start > end:
+        return None
+    if key == have:
+        return key, None
+    times, used, parts, loaded = [], set(), [], {}
+    t = start
+    while t <= end:
+        hit = _run_for(runs, t, newest)
+        if hit is None:
+            if times:
+                break            # a hole after the first hour: the map stops there
+            t += HOUR
+            continue
+        m, s = hit
+        if m['name'] not in loaded:
+            loaded[m['name']] = store.array(m['name'])
+        arr = loaded[m['name']]
+        # copies of the part that is used (float64): never a view on the file that outlives this loop
+        speed = np.array(arr[ks, s, :ny * b, :nx * b], dtype=np.float64) / 3.6
+        rad = np.radians(np.array(arr[kd, s, :ny * b, :nx * b], dtype=np.float64))
+        for comp in (-speed * np.sin(rad), -speed * np.cos(rad)):   # the direction is where the wind comes FROM
+            blocks = comp.reshape(ny, b, nx, b)
+            ok = np.isfinite(blocks)
+            n = ok.sum(axis=(1, 3))
+            mean = np.where(ok, blocks, 0.0).sum(axis=(1, 3)) / np.maximum(n, 1)
+            q = np.clip(np.rint(mean / WIND_SCALE), -127, 127)
+            parts.append(np.where(n > 0, q, WIND_MISSING).astype(np.int8).tobytes())
+        times.append(iso_hour(t))
+        used.add(m['run'])
+        t += HOUR
+    if not times:
+        return None
+    head = {
+        'version': 1, 'model': 'KNMI HARMONIE-AROME Cy43 (harmonie_arome_cy43_p1 1.0)',
+        'run': iso_hour(dt.datetime.fromisoformat(newest['run'])),
+        'runs_used': sorted(iso_hour(dt.datetime.fromisoformat(r)) for r in used),
+        'times': times, 'layers': ['u', 'v'], 'unit': 'm/s', 'scale': WIND_SCALE, 'missing': WIND_MISSING,
+        'nx': nx, 'ny': ny,
+        'lat0': round(crop.lat0 + (b - 1) / 2 * crop.dlat, 6), 'lon0': round(crop.lon0 + (b - 1) / 2 * crop.dlon, 6),
+        'dlat': round(crop.dlat * b, 6), 'dlon': round(crop.dlon * b, 6),
+        'attribution': 'Bron: KNMI (CC BY 4.0), HARMONIE-AROME, door de app bewerkt: Nederland uitgesneden, wind op '
+                       '10 m gemiddeld over 4 km',
+    }
+    hb = json.dumps(head, separators=(',', ':')).encode()
+    return key, WIND_MAGIC + len(hb).to_bytes(4, 'little') + hb + b''.join(parts)
 
 
 ENS_MIN_MEMBERS = 15   # the ensemble runs on as long as this many perturbed members have a value (v50)
