@@ -8,13 +8,19 @@ Bronbestanden (zelf ophalen, ze staan niet in de repo):
   https://service.pdok.nl/cbs/gebiedsindelingen/2026/wfs/v1_0?service=WFS&version=2.0.0&request=GetFeature
   &typeName=gebiedsindelingen:provincie_gegeneraliseerd&outputFormat=application/json&srsName=EPSG:4326
   (CBS en Kadaster, CC BY 4.0)
-- ne_10m_coastline.geojson, ne_10m_minor_islands_coastline.geojson en ne_10m_admin_0_boundary_lines_land.geojson van
-  Natural Earth (publiek domein), https://github.com/nvkelso/natural-earth-vector/tree/master/geojson
+- ne_10m_coastline.geojson, ne_10m_minor_islands_coastline.geojson, ne_10m_admin_0_boundary_lines_land.geojson en
+  ne_10m_admin_0_countries.geojson van Natural Earth (publiek domein),
+  https://github.com/nvkelso/natural-earth-vector/tree/master/geojson
 
 Nederland komt van het CBS: de buitenrand van de provincies is de kust plus de landsgrens, wat twee provincies delen
 is een provinciegrens. Elke grens staat er één keer in en wordt één keer vereenvoudigd, zodat buren op elkaar blijven
 passen. België, Frankrijk en Duitsland komen van Natural Earth; het Nederlandse deel van die kustlijn vervalt, en
 de losse einden sluiten aan op het dichtstbijzijnde punt van het CBS.
+
+Voor een kaart met land en zee (de regenkaart): de lijnen van `rand` en `landsgrens` sluiten samen tot de ringen van
+Nederland, dus de app kan het land vullen zonder dat het er nog eens in staat. `buitenland` zijn de vlakken van
+België, Duitsland, Frankrijk en Luxemburg. Hun grens met Nederland is die van Natural Earth en wijkt tot een
+kilometer af van die van het CBS; de app dekt die kier af met een brede streep onder `landsgrens`.
 
 De lijnen staan als gehele getallen in stappen van Q graden: per lijn het eerste punt (lengte, breedte) en daarna
 de verschillen met het vorige punt. Alleen de standaardbibliotheek."""
@@ -32,6 +38,9 @@ TOL_KM = 0.10                        # vereenvoudigen: geen punt wijkt meer af d
 NEAR_NL_KM = 3.0                     # kust van Natural Earth zo dicht bij het CBS-land is Nederlandse kust: weg
 SNAP_KM = 6.0                        # een los einde sluit aan op het CBS als dat binnen deze afstand ligt
 MIN_ISLAND_KM = 1.2                  # omtrek: kleinere losse ringen (zandplaten, havenhoofden) vervallen
+MIN_HOLE_KM = 14.0                   # omtrek: kleinere gaten in het land (de Belgische enclaves van Baarle) vervallen
+BORDER_KM = 2.5                      # rand van Nederland zo dicht bij de landsgrens van Natural Earth is landsgrens
+NEIGHBOURS = ('Belgium', 'Germany', 'France', 'Luxembourg')
 KX, KY = 111.32 * math.cos(math.radians(52.2)), 111.32   # km per graad
 
 PLACES = [   # naam, breedte, lengte, rang (1 = altijd, 2 = pas bij inzoomen)
@@ -127,13 +136,18 @@ def netherlands(prov: dict) -> tuple[list, list]:
     """(outer lines, province borders) from the provinces: every segment once, chained to lines between the points
     where three lines meet, then simplified."""
     seg = {}   # (a, b) with a < b -> number of provinces that have it
+    hole = set()   # the segments of the inner rings: a hole in a province
     for ft in prov['features']:
-        for ring in geo_lines(ft['geometry']):
-            r = [(round(x, 6), round(y, 6)) for x, y, *_ in ring]
-            for a, b in zip(r, r[1:]):
-                if a != b:
-                    k = (a, b) if a < b else (b, a)
-                    seg[k] = seg.get(k, 0) + 1
+        g = ft['geometry']
+        for poly in (g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]):
+            for n, ring in enumerate(poly):
+                r = [(round(x, 6), round(y, 6)) for x, y, *_ in ring]
+                for a, b in zip(r, r[1:]):
+                    if a != b:
+                        k = (a, b) if a < b else (b, a)
+                        seg[k] = seg.get(k, 0) + 1
+                        if n:
+                            hole.add(k)
     out = {1: [], 2: []}
     for cls in (1, 2):
         mine = [k for k, n in seg.items() if min(n, 2) == cls]
@@ -178,8 +192,11 @@ def netherlands(prov: dict) -> tuple[list, list]:
     outer = []
     for ln in out[1]:
         closed = ln[0] == ln[-1]
-        if closed and sum(km(a, b) for a, b in zip(ln, ln[1:])) < MIN_ISLAND_KM:
+        size = sum(km(a, b) for a, b in zip(ln, ln[1:]))
+        if closed and size < MIN_ISLAND_KM:
             continue
+        if closed and size < MIN_HOLE_KM and all(((a, b) if a < b else (b, a)) in hole for a, b in zip(ln, ln[1:])):
+            continue      # a small hole in the land: left out, so the land is filled there
         s = simplify(ln, TOL_KM)
         if not closed or len(s) >= 4:
             outer.append(s)
@@ -204,6 +221,69 @@ def runs(pts: list, ok) -> list:
     if cur:
         out.append((cur, cut_start, False))
     return out
+
+
+def split_outline(folder: str, outer: list) -> tuple[list, list]:
+    """(coast, land border) of the Dutch outline: a stretch is border where it runs within BORDER_KM of the Dutch
+    land border of Natural Earth. The lines are cut where the kind changes, so together they still close."""
+    pts = []
+    for ft in load(folder, 'ne_10m_admin_0_boundary_lines_land.geojson')['features']:
+        pr = ft['properties']
+        if 'Netherlands' not in (pr.get('ADM0_LEFT'), pr.get('ADM0_RIGHT')):
+            continue
+        for raw in geo_lines(ft['geometry']):
+            for a, b in zip(raw, raw[1:]):                # a point every 0,4 km along the border
+                n = max(1, int(km(a, b) / 0.4))
+                pts += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
+    near = Near(pts)
+    coast, border = [], []
+    for ln in outer:
+        kind = [near.nearest(p, BORDER_KM) is not None for p in ln]
+        start = 0
+        for i in range(1, len(ln)):
+            if i == len(ln) - 1 or kind[i] != kind[i - 1]:
+                seg = ln[start:i + 1]
+                if len(seg) >= 2:
+                    (border if kind[i - 1] else coast).append(seg)
+                start = i
+    return coast, border
+
+
+def clip_ring(ring: list, m=MARGIN) -> list:
+    """Sutherland-Hodgman: the ring inside the box plus margin (the cut runs along the edge of the box, out of sight)."""
+    x0, x1, y0, y1 = NL_BOX[2] - m, NL_BOX[3] + m, NL_BOX[0] - m, NL_BOX[1] + m
+    for axis, lim, keep_low in ((0, x0, False), (0, x1, True), (1, y0, False), (1, y1, True)):
+        out = []
+        inside = (lambda p: p[axis] <= lim) if keep_low else (lambda p: p[axis] >= lim)
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            if inside(a) != inside(b):
+                t = (lim - a[axis]) / (b[axis] - a[axis])
+                out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+            if inside(b):
+                out.append(b)
+        ring = out
+        if len(ring) < 3:
+            return []
+    return ring
+
+
+def neighbours(folder: str) -> list:
+    """The land of the neighbouring countries as rings (outlines only: their lakes do not matter here)."""
+    rings = []
+    for ft in load(folder, 'ne_10m_admin_0_countries.geojson')['features']:
+        if ft['properties'].get('ADMIN') not in NEIGHBOURS:
+            continue
+        g = ft['geometry']
+        for poly in (g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]):
+            ring = [(round(x, 6), round(y, 6)) for x, y, *_ in poly[0]]
+            if ring[0] == ring[-1]:
+                ring = ring[:-1]
+            if not any(in_box(p) for p in ring):
+                continue
+            ring = clip_ring(ring)
+            if len(ring) >= 3 and sum(km(a, b) for a, b in zip(ring, ring[1:] + ring[:1])) >= MIN_ISLAND_KM:
+                rings.append(ring + ring[:1])
+    return rings
 
 
 def abroad(folder: str, nl_outer: list) -> tuple[list, list]:
@@ -259,9 +339,12 @@ def encode(lines: list) -> list:
 def main(folder: str, target: str) -> None:
     outer, prov = netherlands(load(folder, 'provincies.json'))
     coast, borders = abroad(folder, outer)
+    nl_coast, nl_border = split_outline(folder, outer)
     data = {
         'q': Q, 'box': list(NL_BOX),
-        'rand': encode(outer),           # Nederland: kust en landsgrens
+        'rand': encode(nl_coast),        # Nederland: de kust (met IJsselmeer, Waddenzee en de Zeeuwse wateren)
+        'landsgrens': encode(nl_border), # Nederland: de grens met België en Duitsland; sluit aan op `rand`
+        'buitenland': encode(neighbours(folder)),   # het land van België, Duitsland, Frankrijk en Luxemburg, als ringen
         'provincie': encode(prov),       # provinciegrenzen
         'kust': encode(coast),           # kust van België, Frankrijk en Duitsland
         'grens': encode(borders),        # landsgrenzen buiten Nederland
@@ -273,7 +356,7 @@ def main(folder: str, target: str) -> None:
                 '   Gemaakt door backend/tools/maak_kaart.py. Nederland: CBS en Kadaster (CC BY 4.0), gegeneraliseerde\n'
                 '   provinciegrenzen via PDOK; daarbuiten: Natural Earth (publiek domein). */\n'
                 f'const KAART = {body};\n')
-    n = {k: (len(data[k]), sum(len(v) // 2 for v in data[k])) for k in ('rand', 'provincie', 'kust', 'grens')}
+    n = {k: (len(data[k]), sum(len(v) // 2 for v in data[k])) for k in ('rand', 'landsgrens', 'provincie', 'kust', 'grens', 'buitenland')}
     print(f'{target}: {os.path.getsize(target) / 1024:.0f} kB;', ', '.join(f'{k} {a} lijnen {b} punten' for k, (a, b) in n.items()))
 
 
