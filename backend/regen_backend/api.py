@@ -155,17 +155,17 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
 
     kept_lock, kept = threading.Lock(), {}   # per field of the map: the bytes of the run and hour that were asked last
 
-    def map_bytes(req: Request, name: str, make):
+    def map_bytes(req: Request, name: str, make, models: bool = True, nothing: str = 'nog geen run binnen'):
         """A field of the map as bytes, made once per run and hour and kept; gzipped here because a proxy does not
         always compress application/octet-stream. `make(have)` gives (key, bytes), (key, None) while `have` still
         holds, or None without a run."""
-        if 'harmonie' not in model_stores:
+        if models and 'harmonie' not in model_stores:
             return JSONResponse({'error': 'geen modellen op deze server'}, status_code=503, headers=CORS)
         with kept_lock:   # one at a time: the second asker of a new hour waits for the first and gets its bytes
             had = kept.get(name)
             made = make(had['key'] if had else None)
             if made is None:
-                return JSONResponse({'error': 'nog geen run binnen'}, status_code=503, headers=CORS)
+                return JSONResponse({'error': nothing}, status_code=503, headers=CORS)
             key, raw = made
             if raw is not None:
                 kept[name] = had = {'key': key, 'raw': raw, 'gz': gzip.compress(raw, 6, mtime=0)}
@@ -188,6 +188,15 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
         if layer not in harmonie.MAP_LAYERS:
             return JSONResponse({'error': 'layer nodig: ' + ', '.join(sorted(harmonie.MAP_LAYERS))}, status_code=400, headers=CORS)
         return map_bytes(req, layer, lambda have: harmonie.mapfield(model_stores['harmonie'], layer, utcnow(), have=have))
+
+    def rainmap(req: Request):
+        """The radar for the map: the measured images of the last two hours and the nowcast (rainmap.RainMap). No
+        place in the request. A new image comes every five minutes; until then the bytes are kept."""
+        if history is None:
+            return JSONResponse({'error': 'geen radar op deze server'}, status_code=503, headers=CORS)
+        e = store.get('nowcast')
+        return map_bytes(req, 'rain', lambda have: history.rainmap.body(e.value if e else None, have), models=False,
+                         nothing='nog geen radarbeeld binnen')
 
     def ensemble(req: Request):
         lat, lon = coords(req)
@@ -250,5 +259,5 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
         yield
 
     return Starlette(routes=[Route('/v1/point', point), Route('/v1/forecast', forecast), Route('/v1/ensemble', ensemble),
-                             Route('/v1/ecmwf', ecmwf_ens), Route('/v1/windfield', windfield), Route('/v1/field', mapfield),
+                             Route('/v1/ecmwf', ecmwf_ens), Route('/v1/windfield', windfield), Route('/v1/field', mapfield), Route('/v1/rainmap', rainmap),
                              Route('/health', health)], lifespan=lifespan)

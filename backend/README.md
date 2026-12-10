@@ -126,7 +126,20 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
   gzip ±80 kB. De druk (GRIB-sleutel 1/103/0, Pa) staat sinds 10 december 2026 per run in `<run>.extra.npy` naast het
   runbestand, in hPa, en bewust niet in de lijst `fields`: de puntreeks neemt een uur alleen uit runs met dezelfde
   velden. Alleen runs die de druk hebben tellen mee; tot de eerste zo'n run binnen is antwoordt de route `503`.
-- Alle vijf: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland (de kaartvelden niet). `/health`
+- `GET /v1/field?layer=precipitation` → de neerslag van HARMONIE voor de regenkaart, in dezelfde vorm als de druk:
+  mm in het uur vóór elk tijdstip (dus ook het gemiddelde in mm/u over dat uur), int16 in stappen van 0,02 mm, het
+  gemiddelde van 2 × 2 roosterpunten (±4 km, 101 × 90 cellen). Uit het runbestand zelf, voor elke run die er is.
+- `GET /v1/rainmap` → de radar voor de regenkaart, zonder plaats in het verzoek: de gemeten beelden van de laatste 2 uur
+  (`nl_rdr_data_rtcor_5m`, 25 beelden van 5 minuten) en daarachter de beelden van de radarverwachting ná de nieuwste
+  meting (`radar_forecast`, tot 2 uur vooruit). Binair: `RGR1`, de lengte van de kop (uint32, little endian), de kop als
+  JSON (`observed` en `nowcast`: het EINDE van elke 5 minuten, `nx`, `ny`, `lat0`, `lon0`, `dlat`, `dlon`, `zero`,
+  `per_decade`, `missing`) en dan per beeld 400 rijen van zuid naar noord van 360 bytes. Een byte is de intensiteit:
+  0 = droog, 255 = geen meting, anders mm/u = 0,05 × 10^((byte − 1) / 50). Het rooster is lengte en breedte over het
+  gebied van de modellen, cellen van ±1 km: elke cel neemt het radarpunt onder zijn midden (`rainmap.py`). 49 beelden
+  zijn 6,9 MB, met gzip ±1 MB op een buiige avond. De server bewaart de 25 gemeten beelden in het geheugen en in
+  `regenkaart/gemeten.npz`, zodat een herstart ze meteen heeft; ontbreekt er een van de laatste 2 uur, dan haalt het
+  aanvullen na een start hem opnieuw op. `ETag` en `304`; `503` zolang er geen beeld is.
+- Alle zeven: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland (de kaartvelden niet). `/health`
   toont onder `models` per model de nieuwste run en de leeftijd, en telt ze sinds app-versie 53 mee voor `ok` (zie API).
 
 ## API

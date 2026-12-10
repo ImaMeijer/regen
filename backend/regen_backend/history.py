@@ -24,6 +24,7 @@ import numpy as np
 from .geo import haversine_km
 from .observations import Observations, cloud_text, ww_text
 from .radar import Grid, RadarImage
+from .rainmap import RainMap
 
 log = logging.getLogger('regen.history')
 
@@ -357,18 +358,20 @@ class History:
     def __init__(self, data_dir: str):
         self.obs = ObsHistory(os.path.join(data_dir, 'metingen.sqlite'))
         self.radar = RadarHours(os.path.join(data_dir, 'radar-uur'))
+        self.rainmap = RainMap(os.path.join(data_dir, 'regenkaart'))   # the last two hours of images, for the map
 
     def has(self, kind: str, t: dt.datetime) -> bool:
         if kind == 'observations':
             return self.obs.has(t)
-        if kind == 'radar_obs':
-            return self.radar.has(t)
+        if kind == 'radar_obs':   # an image of the last two hours counts only when the map has it too
+            return self.radar.has(t) and not self.rainmap.misses(t, dt.datetime.now(dt.timezone.utc))
         return False
 
     def add(self, kind: str, value) -> None:
         if kind == 'observations':
             self.obs.add(value)
         elif kind == 'radar_obs':
+            self.rainmap.add(value)
             added = self.radar.add(value)
             if added and added[1] >= RADAR_MIN_IMAGES:  # the hour on each station, for checking forecasts later
                 self.obs.put_radar_hour(added[0], self.radar.at(added[0], list(self.obs.stations.values())))

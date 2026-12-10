@@ -459,10 +459,12 @@ def windfield(store: RunStore, now: dt.datetime, have: str | None = None) -> tup
     return key, WIND_MAGIC + len(hb).to_bytes(4, 'little') + hb + b''.join(parts)
 
 
-# One number per cell and hour for the map, beside the wind. layer -> (field of DET_EXTRA, grid points per cell,
-# step of the int16, unit). The pressure is smooth: cells of 4 x 4 points (8 km) are plenty for isobars, and the mean
-# takes out most of the ripple that the reduction to sea level leaves over hills.
-MAP_LAYERS = {'pressure': ('pressure_msl', 4, 0.05, 'hPa')}
+# One number per cell and hour for the map, beside the wind. layer -> (where the field is: `extra` or `fields`, its
+# name, grid points per cell, step of the int16, unit). The pressure is smooth: cells of 4 x 4 points (8 km) are plenty
+# for isobars, and the mean takes out most of the ripple that the reduction to sea level leaves over hills. The
+# precipitation is the amount in the hour BEFORE each time (mm, so also the mean mm/h of that hour), per 2 x 2 points
+# (4 km): the map shows it after the two hours of the radar nowcast (rainmap.py).
+MAP_LAYERS = {'pressure': ('extra', 'pressure_msl', 4, 0.05, 'hPa'), 'precipitation': ('fields', 'precipitation', 2, 0.02, 'mm')}
 FIELD_MAGIC = b'RGF1'
 FIELD_MISSING = -32768
 
@@ -475,12 +477,12 @@ def mapfield(store: RunStore, layer: str, now: dt.datetime, have: str | None = N
     Bytes: 'RGF1', the length of the header (uint32, little endian), the header as JSON, then per hour ny rows from
     south to north of nx values from west to east as int16 (little endian) in steps of `scale`; -32768 is missing.
     Only runs that have the field count, and every hour comes from the newest of those that started before it."""
-    field, b, scale, unit = MAP_LAYERS[layer]
-    runs = [m for m in store.index() if field in m.get('extra', ())]
+    source, field, b, scale, unit = MAP_LAYERS[layer]
+    runs = [m for m in store.index() if field in m.get(source, ())]
     if not runs:
         return None
     newest = runs[0]
-    k = newest['extra'].index(field)
+    k = newest[source].index(field)
     crop = _crop(newest)
     ny, nx = crop.shape[0] // b, crop.shape[1] // b
     if ny < 2 or nx < 2:
@@ -496,14 +498,14 @@ def mapfield(store: RunStore, layer: str, now: dt.datetime, have: str | None = N
     t = start
     while t <= end:
         hit = _run_for(runs, t, newest)
-        if hit is None or hit[0]['extra'] != newest['extra']:
+        if hit is None or hit[0].get(source) != newest[source]:
             if times:
                 break
             t += HOUR
             continue
         m, s = hit
         if m['name'] not in loaded:
-            loaded[m['name']] = store.extra_array(m['name'])
+            loaded[m['name']] = store.extra_array(m['name']) if source == 'extra' else store.array(m['name'])
         mean, n = _block_mean(np.array(loaded[m['name']][k, s, :ny * b, :nx * b], dtype=np.float64), ny, nx, b)
         q = np.clip(np.rint(mean / scale), -32767, 32767)
         parts.append(np.where(n > 0, q, FIELD_MISSING).astype('<i2').tobytes())
