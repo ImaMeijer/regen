@@ -120,7 +120,13 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
   nieuwste run, elk uur uit dezelfde run als bij `/v1/forecast`. Een cel is het gemiddelde van 2 × 2 roosterpunten
   (±4 km, 101 × 90 cellen); 58 uur is ±1 MB, met gzip ±370 kB. Eén keer per run en uur gemaakt en bewaard; `ETag` en
   `304`.
-- Alle vier: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland (de windkaart niet). `/health`
+- `GET /v1/field?layer=pressure` → de luchtdruk op zeeniveau voor de isobaren van de windkaart, in dezelfde vorm als
+  het windveld maar met `RGF1` vooraan en één getal per cel: int16 (little endian) in stappen van 0,05 hPa, −32768 is
+  "geen waarde". Een cel is het gemiddelde van 4 × 4 roosterpunten (±8 km, 50 × 45 cellen); 58 uur is 256 kB, met
+  gzip ±80 kB. De druk (GRIB-sleutel 1/103/0, Pa) staat sinds 10 december 2026 per run in `<run>.extra.npy` naast het
+  runbestand, in hPa, en bewust niet in de lijst `fields`: de puntreeks neemt een uur alleen uit runs met dezelfde
+  velden. Alleen runs die de druk hebben tellen mee; tot de eerste zo'n run binnen is antwoordt de route `503`.
+- Alle vijf: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland (de kaartvelden niet). `/health`
   toont onder `models` per model de nieuwste run en de leeftijd, en telt ze sinds app-versie 53 mee voor `ok` (zie API).
 
 ## API

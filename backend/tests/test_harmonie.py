@@ -334,3 +334,93 @@ def test_windfield_route_gzips_keeps_and_answers_304(tmp, monkeypatch):
         r2 = client.get('/v1/windfield', headers={'If-None-Match': r.headers['etag']})
         assert r2.status_code == 200 and r2.headers['etag'] != r.headers['etag'] and len(wind_parts(r2.content)[0]['times']) == 4
     assert create_app(Store()).routes and TestClient(create_app(Store())).get('/v1/windfield').status_code == 503
+
+
+# ---------------------------------------------------------------- the pressure, kept beside the run for the map
+def field_parts(raw: bytes):
+    n = int.from_bytes(raw[4:8], 'little')
+    head = json.loads(raw[8:8 + n])
+    assert (8 + n) % 2 == 0, 'the numbers start at an even byte'
+    a = np.frombuffer(raw[8 + n:], dtype='<i2').reshape(len(head['times']), head['ny'], head['nx'])
+    return head, a
+
+
+def pressure_run(tmp, run, pa, steps=4):
+    """A run whose pressure at sea level is the array pa (Pa, the whole test grid) plus 100 Pa per step."""
+    def parts(s):
+        p = det_step(s)
+        p[-1] = grib1(np.asarray(pa, float) + 100 * s, hm.PMSL[0], ltype=hm.PMSL[1], level=hm.PMSL[2], tri=hm.PMSL[3], nbits=24)
+        return p
+    return harmonie_tar(str(tmp / f'HARM43_V1_P1_{run:%Y%m%d%H}.tar'), run, {s: parts(s) for s in range(steps)})
+
+
+def test_pressure_is_kept_beside_the_run_and_the_point_series_stays_as_it_was(tmp):
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    cols = 100000 + 400 * np.tile(np.arange(NI, dtype=float), (NJ, 1))    # 1000 hPa + 4 hPa per column
+    with open(pressure_run(tmp, RUN, cols), 'rb') as f:
+        meta = hm.process_deterministic(f, store)
+    assert meta['fields'] == hm.DET_FIELDS and 'pressure_msl' not in meta['fields'], 'the list of the point series is untouched'
+    assert meta['extra'] == ['pressure_msl']
+    x = store.extra_array('2026120313')
+    assert x.shape == (1, 4, 9, 12) and x.dtype == np.float32
+    assert x[0, 0, 0, :3].tolist() == pytest.approx([1004, 1008, 1012], abs=0.01), 'in hPa; the box starts at column 1'
+    assert x[0, 2, 0, 0] == pytest.approx(1006, abs=0.01)
+    # a run from before the pressure was kept still gives its hours to the point series
+    old = RUN - dt.timedelta(hours=1)
+    arr = np.asarray(store.array('2026120313')).copy()
+    store.save(hm.run_name(old), arr, {**{k: v for k, v in meta.items() if k != 'extra'}, 'run': old.isoformat()})
+    d = hm.forecast_json(store, *AMSTERDAM, now=RUN, past_hours=0)
+    assert d['runs_used'] == ['2026-12-03T12:00Z', '2026-12-03T13:00Z'] and d['hourly'][f'temperature_2m_{hm.MODEL_ID}'][:2] == [8.0, 8.0]
+    # old runs go with everything they have (the view on the file first: Windows does not remove a file that is open)
+    del x
+    with open(det_run(tmp, RUN + dt.timedelta(hours=40)), 'rb') as f:
+        hm.process_deterministic(f, store)
+    assert sorted(os.listdir(tmp / 'harmonie')) == ['2026120505.extra.npy', '2026120505.json', '2026120505.npy']
+
+
+def test_mapfield_pressure_per_hour_as_int16(tmp):
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    now = RUN + dt.timedelta(hours=1, minutes=10)
+    assert hm.mapfield(store, 'pressure', now) is None, 'no run yet'
+    plain = np.zeros((15, 4, 9, 12), np.float32)
+    meta0 = {'run': (RUN - dt.timedelta(hours=1)).isoformat(), 'steps': 4, 'fields': hm.DET_FIELDS,
+             'crop': {'j0': 0, 'j1': 9, 'i0': 1, 'i1': 13, 'lat0': 50.0, 'lon0': 2.5, 'dlat': 0.5, 'dlon': 0.5}}
+    store.save('2026120312', plain, meta0)
+    assert hm.mapfield(store, 'pressure', now) is None, 'a run without the pressure does not count'
+    cols = 100000 + 400 * np.tile(np.arange(NI, dtype=float), (NJ, 1))
+    with open(pressure_run(tmp, RUN, cols), 'rb') as f:
+        hm.process_deterministic(f, store)
+    key, raw = hm.mapfield(store, 'pressure', now)
+    assert raw[:4] == b'RGF1'
+    head, a = field_parts(raw)
+    assert head['layer'] == 'pressure' and (head['unit'], head['scale'], head['missing'], head['dtype']) == ('hPa', 0.05, -32768, 'int16')
+    # only the run that has it: its steps 1..3, although the older run would give 14:00 as well
+    assert head['times'] == ['2026-12-03T14:00Z', '2026-12-03T15:00Z', '2026-12-03T16:00Z'] and head['runs_used'] == ['2026-12-03T13:00Z']
+    # 9 rows x 12 columns of the box in cells of 4 x 4: 2 rows of 3, the odd row left out; the middle of the first cell
+    assert (head['ny'], head['nx'], head['dlat'], head['dlon'], head['lat0'], head['lon0']) == (2, 3, 2.0, 2.0, 50.75, 3.25)
+    # columns 1..4 are 1004..1016 hPa: 1010 on average, plus 1 hPa at step 1
+    assert (a[0, :, 0] * head['scale']).tolist() == pytest.approx([1011, 1011], abs=0.03)
+    assert (a[0, 0] * head['scale']).tolist() == pytest.approx([1011, 1027, 1043], abs=0.03)
+    assert (a[2, 0, 0] - a[0, 0, 0]) * head['scale'] == pytest.approx(2, abs=0.06)
+    assert hm.mapfield(store, 'pressure', now + dt.timedelta(minutes=30), have=key) == (key, None)
+    assert hm.mapfield(store, 'pressure', RUN + dt.timedelta(hours=5)) is None
+
+
+def test_field_route(tmp, monkeypatch):
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    monkeypatch.setattr('regen_backend.api.utcnow', lambda: RUN + dt.timedelta(hours=1, minutes=10))
+    with TestClient(create_app(Store(), model_stores={'harmonie': store})) as client:
+        assert client.get('/v1/field').status_code == 400 and 'pressure' in client.get('/v1/field?layer=x').json()['error']
+        assert client.get('/v1/field?layer=pressure').status_code == 503
+        with open(pressure_run(tmp, RUN, np.full((NJ, NI), 101300.0)), 'rb') as f:
+            hm.process_deterministic(f, store)
+        r = client.get('/v1/field?layer=pressure')
+        assert r.status_code == 200 and r.headers['content-encoding'] == 'gzip' and r.headers['access-control-allow-origin'] == '*'
+        head, a = field_parts(r.content)
+        assert head['layer'] == 'pressure' and (a[0] * head['scale']).tolist() == [[1014.0] * 3] * 2
+        assert client.get('/v1/field?layer=pressure', headers={'If-None-Match': r.headers['etag']}).status_code == 304
+        # the wind keeps its own bytes beside it
+        w = client.get('/v1/windfield')
+        assert w.status_code == 200 and w.content[:4] == b'RGW1' and w.headers['etag'] != r.headers['etag']
+        assert client.get('/v1/field?layer=pressure').content == r.content
+    assert TestClient(create_app(Store())).get('/v1/field?layer=pressure').status_code == 503

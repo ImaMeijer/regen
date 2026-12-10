@@ -41,14 +41,19 @@ TCC, LCC, MCC, HCC = (71, 105, 0, 0), (73, 105, 0, 0), (74, 105, 0, 0), (75, 105
 VIS = (20, 105, 0, 0)                                                # m
 PACC, RAIN, SNOW, GRAUPEL = (61, 105, 0, 4), (181, 105, 0, 4), (184, 105, 0, 4), (201, 105, 0, 4)  # kg/m2 since start
 RAD = (117, 105, 0, 4)                                               # global radiation, J/m2 since start
+PMSL = (1, 103, 0, 0)                                                # pressure at mean sea level, Pa
 
-DET_KEYS = [T2, RH2, U10, V10, GU10, GV10, TCC, LCC, MCC, HCC, VIS, PACC, RAIN, SNOW, GRAUPEL, RAD]
+DET_KEYS = [T2, RH2, U10, V10, GU10, GV10, TCC, LCC, MCC, HCC, VIS, PACC, RAIN, SNOW, GRAUPEL, RAD, PMSL]
 EPS_KEYS = [T2, U10, V10, TCC, RAIN, SNOW, GRAUPEL]
 
 DET_FIELDS = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'precipitation', 'rain', 'snowfall',
               'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'cloud_cover', 'cloud_cover_low',
               'cloud_cover_mid', 'cloud_cover_high', 'shortwave_radiation', 'visibility']
 EPS_FIELDS = ['precipitation', 'temperature_2m', 'wind_speed_10m', 'cloud_cover']   # ENS_VARS of the app
+# Fields for the map only (10 December 2026: the pressure, for the isobars). They are kept beside the run, in
+# <name>.extra.npy, and NOT in DET_FIELDS: the point series takes an hour only from runs with the same `fields`
+# (_run_for), so a new name in that list would leave out every run from before it for a day.
+DET_EXTRA = ['pressure_msl']                                         # hPa
 # precipitation in tenths of a mm, as Open-Meteo's forecast API: the app's thresholds (0,1 mm for a rain hour) were set on
 # those values, and HARMONIE's traces of 0,01-0,02 mm (drizzle in fog) would otherwise draw as tiny bars (v48). The
 # ensembles stay in hundredths, as Open-Meteo's ensemble API gives them (EPS_DECIMALS, ecmwf.py)
@@ -211,7 +216,8 @@ def derive(raw: dict, steps: int, shape, fields: list) -> np.ndarray:
 # ---------------------------------------------------------------- runs on disk
 class RunStore:
     """One run (or one ensemble file) per pair of files: <name>.npy with the array and <name>.json with what it is
-    (written last, so a run counts only when both are there). Runs older than `keep` go."""
+    (written last, so a run counts only when both are there). A run may have <name>.extra.npy beside it, with the
+    fields its json names under `extra`. Runs older than `keep` go."""
 
     def __init__(self, folder: str, keep: dt.timedelta):
         self.folder, self.keep = folder, keep
@@ -220,10 +226,13 @@ class RunStore:
         self._index: list[dict] = []
         self._scanned = 0.0
 
-    def save(self, name: str, arr: np.ndarray, meta: dict) -> None:
+    def save(self, name: str, arr: np.ndarray, meta: dict, extra: np.ndarray | None = None) -> None:
         base = os.path.join(self.folder, name)
         np.save(base + '.part.npy', arr)
         os.replace(base + '.part.npy', base + '.npy')
+        if extra is not None:
+            np.save(base + '.extra.part.npy', extra)
+            os.replace(base + '.extra.part.npy', base + '.extra.npy')
         with open(base + '.json.part', 'w', encoding='utf-8') as f:
             json.dump(meta, f)
         os.replace(base + '.json.part', base + '.json')
@@ -233,7 +242,7 @@ class RunStore:
     def prune(self, newest: dt.datetime) -> None:
         for m in self.index(force=True):
             if dt.datetime.fromisoformat(m['run']) < newest - self.keep:
-                for ext in ('.json', '.npy'):
+                for ext in ('.json', '.npy', '.extra.npy'):
                     try:
                         os.remove(os.path.join(self.folder, m['name'] + ext))
                     except OSError:
@@ -261,6 +270,9 @@ class RunStore:
     def array(self, name: str) -> np.ndarray:
         return np.load(os.path.join(self.folder, name + '.npy'), mmap_mode='r')
 
+    def extra_array(self, name: str) -> np.ndarray:
+        return np.load(os.path.join(self.folder, name + '.extra.npy'), mmap_mode='r')
+
     def has(self, name: str) -> bool:
         return any(m['name'] == name for m in self.index(force=True))
 
@@ -276,7 +288,11 @@ def process_deterministic(fileobj, store: RunStore, filename: str = '') -> dict:
     arr = derive(per, steps, crop.shape, DET_FIELDS)
     meta = {'run': run.isoformat(), 'steps': steps, 'fields': DET_FIELDS, 'crop': crop.to_json(), 'file': filename,
             'processed': dt.datetime.now(UTC).isoformat(timespec='seconds')}
-    store.save(run_name(run), arr, meta)
+    extra = None
+    if PMSL in per:   # (field, step, row, col), as the run itself
+        extra = np.stack([_stack(per[PMSL], steps, crop.shape) / 100]).astype(np.float32)
+        meta['extra'] = DET_EXTRA
+    store.save(run_name(run), arr, meta, extra)
     return meta
 
 
@@ -363,6 +379,14 @@ WIND_MISSING = -128
 WIND_MAGIC = b'RGW1'
 
 
+def _block_mean(a: np.ndarray, ny: int, nx: int, b: int) -> tuple[np.ndarray, np.ndarray]:
+    """(mean, number of values) per block of b x b grid points of a (ny * b, nx * b) array; NaN does not count."""
+    blocks = a.reshape(ny, b, nx, b)
+    ok = np.isfinite(blocks)
+    n = ok.sum(axis=(1, 3))
+    return np.where(ok, blocks, 0.0).sum(axis=(1, 3)) / np.maximum(n, 1), n
+
+
 def windfield(store: RunStore, now: dt.datetime, have: str | None = None) -> tuple[str, bytes | None] | None:
     """The wind at 10 m over the whole box for the map, hour by hour from the current hour up to the end of the newest
     run: (key, bytes). The key names the newest run and the current hour; a caller that kept the bytes of key `have`
@@ -412,10 +436,7 @@ def windfield(store: RunStore, now: dt.datetime, have: str | None = None) -> tup
         speed = np.array(arr[ks, s, :ny * b, :nx * b], dtype=np.float64) / 3.6
         rad = np.radians(np.array(arr[kd, s, :ny * b, :nx * b], dtype=np.float64))
         for comp in (-speed * np.sin(rad), -speed * np.cos(rad)):   # the direction is where the wind comes FROM
-            blocks = comp.reshape(ny, b, nx, b)
-            ok = np.isfinite(blocks)
-            n = ok.sum(axis=(1, 3))
-            mean = np.where(ok, blocks, 0.0).sum(axis=(1, 3)) / np.maximum(n, 1)
+            mean, n = _block_mean(comp, ny, nx, b)
             q = np.clip(np.rint(mean / WIND_SCALE), -127, 127)
             parts.append(np.where(n > 0, q, WIND_MISSING).astype(np.int8).tobytes())
         times.append(iso_hour(t))
@@ -436,6 +457,75 @@ def windfield(store: RunStore, now: dt.datetime, have: str | None = None) -> tup
     }
     hb = json.dumps(head, separators=(',', ':')).encode()
     return key, WIND_MAGIC + len(hb).to_bytes(4, 'little') + hb + b''.join(parts)
+
+
+# One number per cell and hour for the map, beside the wind. layer -> (field of DET_EXTRA, grid points per cell,
+# step of the int16, unit). The pressure is smooth: cells of 4 x 4 points (8 km) are plenty for isobars, and the mean
+# takes out most of the ripple that the reduction to sea level leaves over hills.
+MAP_LAYERS = {'pressure': ('pressure_msl', 4, 0.05, 'hPa')}
+FIELD_MAGIC = b'RGF1'
+FIELD_MISSING = -32768
+
+
+def mapfield(store: RunStore, layer: str, now: dt.datetime, have: str | None = None) -> tuple[str, bytes | None] | None:
+    """A field of the map (MAP_LAYERS) over the whole box, hour by hour from the current hour up to the end of the
+    newest run that has it: (key, bytes), or (key, None) while the caller's `have` still holds, as `windfield`. None
+    without such a run.
+
+    Bytes: 'RGF1', the length of the header (uint32, little endian), the header as JSON, then per hour ny rows from
+    south to north of nx values from west to east as int16 (little endian) in steps of `scale`; -32768 is missing.
+    Only runs that have the field count, and every hour comes from the newest of those that started before it."""
+    field, b, scale, unit = MAP_LAYERS[layer]
+    runs = [m for m in store.index() if field in m.get('extra', ())]
+    if not runs:
+        return None
+    newest = runs[0]
+    k = newest['extra'].index(field)
+    crop = _crop(newest)
+    ny, nx = crop.shape[0] // b, crop.shape[1] // b
+    if ny < 2 or nx < 2:
+        return None
+    start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    end = dt.datetime.fromisoformat(newest['run']) + HOUR * (newest['steps'] - 1)
+    key = f"{layer}-{newest['name']}-{newest.get('processed', '')}-{iso_hour(start)}"
+    if start > end:
+        return None
+    if key == have:
+        return key, None
+    times, used, parts, loaded = [], set(), [], {}
+    t = start
+    while t <= end:
+        hit = _run_for(runs, t, newest)
+        if hit is None or hit[0]['extra'] != newest['extra']:
+            if times:
+                break
+            t += HOUR
+            continue
+        m, s = hit
+        if m['name'] not in loaded:
+            loaded[m['name']] = store.extra_array(m['name'])
+        mean, n = _block_mean(np.array(loaded[m['name']][k, s, :ny * b, :nx * b], dtype=np.float64), ny, nx, b)
+        q = np.clip(np.rint(mean / scale), -32767, 32767)
+        parts.append(np.where(n > 0, q, FIELD_MISSING).astype('<i2').tobytes())
+        times.append(iso_hour(t))
+        used.add(m['run'])
+        t += HOUR
+    if not times:
+        return None
+    head = {
+        'version': 1, 'layer': layer, 'model': 'KNMI HARMONIE-AROME Cy43 (harmonie_arome_cy43_p1 1.0)',
+        'run': iso_hour(dt.datetime.fromisoformat(newest['run'])),
+        'runs_used': sorted(iso_hour(dt.datetime.fromisoformat(r)) for r in used),
+        'times': times, 'unit': unit, 'scale': scale, 'missing': FIELD_MISSING, 'dtype': 'int16',
+        'nx': nx, 'ny': ny,
+        'lat0': round(crop.lat0 + (b - 1) / 2 * crop.dlat, 6), 'lon0': round(crop.lon0 + (b - 1) / 2 * crop.dlon, 6),
+        'dlat': round(crop.dlat * b, 6), 'dlon': round(crop.dlon * b, 6),
+        'attribution': f'Bron: KNMI (CC BY 4.0), HARMONIE-AROME, door de app bewerkt: Nederland uitgesneden, gemiddeld '
+                       f'over {b * 2} km',
+    }
+    hb = json.dumps(head, separators=(',', ':')).encode()
+    hb += b' ' * (-(8 + len(hb)) % 2)   # the numbers start at an even byte, so a browser can read them as int16 in place
+    return key, FIELD_MAGIC + len(hb).to_bytes(4, 'little') + hb + b''.join(parts)
 
 
 ENS_MIN_MEMBERS = 15   # the ensemble runs on as long as this many perturbed members have a value (v50)
