@@ -852,3 +852,18 @@ Op 7 december de regels voor redelijk gebruik van het KNMI Data Platform gelezen
 - **De bronvermelding onder de brontabel in Info** noemt nu de zes datasets die de server gebruikt (radarverwachting, gemeten radar, 10-minutenmetingen, waarschuwingen, HARMONIE-AROME en het HARMONIE-ensemble), elk met een link naar zijn pagina op het KNMI Data Platform (`KNMI_DATASETS`, de adressen op 7 december nagekeken). Daarna ECMWF, en de zin "De app bewerkt de gegevens: hij rekent ze om naar jouw plek."
 - De wijzigingen aan de server die bij dezelfde toets horen staan in `backend/README.md` (aanvullen met wachten na een fout, de afschaffingsmelding van het KNMI, contact in de herkenning).
 - Cache v60. Zelftests: 117.
+
+## Versie 61: klaar voor de App Store (QA-2, QA-3, QA-4)
+
+De app heet geen prototype meer, de testschakelaars werken alleen nog op de eigen computer, Info toont het versienummer en de privacyverklaring, en er is een iOS-schil.
+
+- **Geen prototype, wel een voorbehoud.** "Regen · prototype" is "Regen". Onderaan Info staat niet meer dat de app een privéprototype is, maar dat hij geen officieel kanaal voor waarschuwingen is, en daaronder de versie met links naar de privacyverklaring en naar hulp en contact op regenapp.nl.
+- **Testschakelaars alleen lokaal (QA-2).** `?api=`, `?testregen=1`, `?weer=`, `?test=1` en `?theme=` werken alleen als de pagina van deze computer of het thuisnetwerk komt (`DEV`: http of https op localhost, 127.0.0.1, 192.168.x.x of 10.x.x.x; uitgelezen met `devParam`). Niet op de live site en niet in de iOS-app.
+- **Niet meer op de site:** `tests.js` en `README.md` gaan niet meer mee bij het publiceren; de zelftests draaien in de workflow uit de repo zelf.
+- **Versienummer (QA-3).** `APP_VERSION` in `app.js` is hetzelfde getal als `CACHE` in `sw.js`; de workflow weigert te publiceren als ze verschillen.
+- **In de iOS-app (`NATIVE`)** verwijst de melding over de locatie naar Instellingen op de iPhone in plaats van naar de browser.
+- **De iOS-schil.** Een Capacitor-project in `ios/` (bundle-ID `nl.regenapp.app`), met `package.json`, `capacitor.config.json` en `scripts/kopieer-web.mjs`, dat de web-app klaarzet in `dist/` (zonder `sw.js`, `tests.js` en `README.md`). De workflow `iOS-app` bouwt bij elke push die de app raakt voor de simulator, als controle; met de hand kan hij ondertekenen en naar TestFlight sturen (de sleutels staan als secrets in de repo, zie de kop van `.github/workflows/ios.yml`).
+- **De website.** De pagina's voor regenapp.nl staan in `website/`: de voorpagina, de privacyverklaring en hulp en contact.
+- **Icoon.** De wolk in `icon.svg` is iets kleiner.
+- `.gitignore`: `node_modules/`, `dist/` en `qa/`.
+- Cache v61. Zelftests: 118.

@@ -1,0 +1,18 @@
+{
+  "name": "regen",
+  "private": true,
+  "description": "De iOS-app van Regen: een Capacitor-schil om de web-app (index.html, app.js, app.css). Geen build-stap voor de web-app zelf.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "web": "node scripts/kopieer-web.mjs",
+    "ios": "node scripts/kopieer-web.mjs && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "9.1.1",
+    "@capacitor/ios": "9.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.1"
+  }
+}

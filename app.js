@@ -1,4 +1,4 @@
-/* Regen · prototype
+/* Regen
    Everything comes from the app's own server (api.regenapp.nl, backend/ in this repo): radar, measurements and
    warnings of the KNMI; the KNMI model HARMONIE-AROME (2 km) for the hours ahead and the temperature, its ensemble
    (30 members) for the chance and the band; the ECMWF ensemble (50 members) for the days after. Since v53 there is
@@ -24,6 +24,20 @@ const CLOUD_VARS = new Set(['cloud_cover', 'cloud_cover_low', 'cloud_cover_mid',
 
 const $ = id => document.getElementById(id);
 const nl = 'nl-NL';
+/* v61 (QA-2, App Store): the test switches in the address (?api=, ?testregen=1, ?weer=, ?test=1, ?theme=) only work
+   when the page comes from this computer or the home network (http or https on localhost, 127.0.0.1, 192.168.x.x or
+   10.x.x.x). Not on the live site, and not in the iOS app, which runs on capacitor://localhost: another protocol. */
+const isLocalHost = host => host === 'localhost' || host === '127.0.0.1' || /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) || /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+const DEV = (() => { try { return /^https?:$/.test(location.protocol) && isLocalHost(location.hostname); } catch (e) { return false; } })();
+const devParam = k => { if (!DEV) return null; try { return new URLSearchParams(location.search).get(k); } catch (e) { return null; } };
+/* v61: inside the iOS app (Capacitor) instead of a browser. Only for the texts that would otherwise name the browser. */
+const NATIVE = (() => {
+  try { return location.protocol === 'capacitor:' || !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }
+  catch (e) { return false; }
+})();
+/* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
+const APP_VERSION = 61;
+const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
 const fmtNum = (v, d = 1) => {
@@ -1231,16 +1245,13 @@ function apiBaseFrom(param) {
   if (!param) return null;
   let u;
   try { u = new URL(param); } catch (e) { return null; }
-  const host = u.hostname;
-  const local = host === 'localhost' || host === '127.0.0.1' || /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) || /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
-  if (!local || !/^https?:$/.test(u.protocol) || u.username || u.password) return null;
+  if (!isLocalHost(u.hostname) ||!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
   return u.origin + u.pathname.replace(/\/+$/, '');
 }
 const API_PROD = 'https://api.regenapp.nl';
 const API_BASE = (() => {
   try {
-    const q = new URLSearchParams(location.search).get('api');
-    return apiBaseFrom(q) || API_PROD;
+    return apiBaseFrom(devParam('api')) || API_PROD; // v61: only when the app itself runs on this computer (QA-2)
   } catch (e) { return API_PROD; }
 })();
 const pointUrl = (lat, lon) => `${API_BASE}/v1/point?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
@@ -1383,7 +1394,7 @@ const memberSuffixes = (hh, v) => Object.keys(hh).filter(k => k === v || k.start
    parameter in the address (not remembered); the subtitle then says "testregen". The showers go into the JSON before
    it is parsed, so everything after runs the real code. In an ensemble each member gets its own amount and an hour
    earlier or later, and every fourth member stays dry, so there is a band. Only hours after `now`. */
-const TEST_RAIN = (() => { try { return new URLSearchParams(location.search).get('testregen') === '1'; } catch (e) { return false; } })();
+const TEST_RAIN = devParam('testregen') === '1'; // v61: only on this computer (QA-2)
 // [days after today, from hour, to hour, highest mm in an hour]
 const TEST_SHOWERS = [[1, 13, 18, 2.4], [2, 6, 11, 0.6], [2, 19, 23, 1.2], [4, 9, 15, 1.5], [6, 12, 20, 3]];
 function testRain(json, now, ensemble, on = TEST_RAIN) {
@@ -3469,7 +3480,12 @@ function renderInfo(c) {
   sec('Beaufort volgens KNMI', [
     '<table class="bft">' + BEAUFORT.map((b, i) => `<tr><td class="num">${i}</td><td>${b[0]}</td><td>${b[1]}</td></tr>`).join('') + '</table>',
   ]);
-  c.appendChild(h('p', 'info-foot', 'Deze app is een privéprototype. Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; er worden geen gegevens verzameld. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden. Zoek je een plaats, dan gaat wat je intypt ook naar PDOK. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet). Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.'));
+  // v61 (QA-2, QA-3, QA-40): no "prototype" any more; a disclaimer, the version and the links to the website
+  c.appendChild(h('p', 'info-foot', 'De app is geen officieel kanaal voor waarschuwingen: volg bij gevaarlijk weer ook het KNMI en de berichten van de overheid.'));
+  c.appendChild(h('p', 'info-foot', 'Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; de app verzamelt geen gegevens over jou. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden. Zoek je een plaats, dan gaat wat je intypt ook naar PDOK. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet). Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.'));
+  const about = h('p', 'info-foot');
+  about.innerHTML = `Versie ${APP_VERSION} · <a href="${SITE}/privacy" target="_blank" rel="noopener">Privacyverklaring</a> · <a href="${SITE}/support" target="_blank" rel="noopener">Hulp en contact</a>`;
+  c.appendChild(about);
 }
 
 /* ---------------- Wind ---------------- */
@@ -3536,7 +3552,7 @@ const SKY_DEMO = {
   mist: { alt: 10, cloud: 0.7, fog: true, wind: 3 }, storm: { alt: 25, cloud: 0.75, wind: 85 },
 };
 const SKY_DIM = { overview: 0, info: 0.5 }; // how far the sky is dimmed behind a page: not on Overzicht, most behind the text of Info, 0.4 elsewhere
-let skyDemo = SKY_DEMO[new URLSearchParams(location.search).get('weer')] || null;
+let skyDemo = SKY_DEMO[devParam('weer')] || null; // v61: only on this computer (QA-2)
 /* what the sky has to show now: measured where there is a reading, else the model's current hour */
 function skyScene(now = new Date()) {
   const { lat, lon } = state.loc, o = state.obs;
@@ -4260,7 +4276,7 @@ function locate(manual, coarse = false) {
   }, err => {
     here.busy = false;
     if (err.code !== 1 && !coarse) { locate(manual, true); return; } // no exact fix in time (indoors): the quick, coarse one
-    if (manual) toast(err.code === 1 ? 'Geen toestemming voor je locatie. Sta die toe bij de instellingen van je browser.' : 'Je locatie is nu niet te bepalen');
+    if (manual) toast(err.code === 1 ? (NATIVE ? 'Geen toestemming voor je locatie. Sta die toe in Instellingen op je iPhone, bij Regen.' : 'Geen toestemming voor je locatie. Sta die toe bij de instellingen van je browser.') : 'Je locatie is nu niet te bepalen');
   }, { enableHighAccuracy: !coarse, timeout: 10000, maximumAge: 120000 });
 }
 /* the button in the location sheet says whether the place follows you */
@@ -4353,7 +4369,7 @@ window.Regen = api;
    They get the internals they test from here; returns a promise of the results. */
 function runTests() {
   const internals = {
-    $, API_BASE, API_PROD, apiBaseFrom, testRain, TEST_RAIN, applyMeasured, serverUrl, forecastUrl, ensembleUrl, ecmwfUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, isLocalHost, DEV, NATIVE, APP_VERSION, testRain, TEST_RAIN, applyMeasured, serverUrl, forecastUrl, ensembleUrl, ecmwfUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, BAND_NAME, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
@@ -4384,10 +4400,10 @@ api.runTests = runTests;
 /* ======================================================================
    7. Boot
    ====================================================================== */
-const params = new URLSearchParams(location.search);
-if (params.get('theme')) document.documentElement.setAttribute('data-theme', params.get('theme'));
+const theme = devParam('theme'); // v61: ?theme= and ?test=1 only on this computer (QA-2)
+if (theme) document.documentElement.setAttribute('data-theme', theme);
 render();
 load();
-if (params.get('test') === '1') { geoSync(); setTimeout(runTests, 0); } else hereBoot(); // the self-tests do not ask where you are
+if (devParam('test') === '1') { geoSync(); setTimeout(runTests, 0); } else hereBoot(); // the self-tests do not ask where you are
 
 })();

@@ -1,0 +1,10 @@
+{
+  "appId": "nl.regenapp.app",
+  "appName": "Regen",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#1f5fb4",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

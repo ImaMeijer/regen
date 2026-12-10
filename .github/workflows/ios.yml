@@ -1,0 +1,135 @@
+# De iOS-app (Capacitor om de web-app heen), gebouwd op een Mac van GitHub: zonder eigen Mac, gratis zolang de repo
+# openbaar is. Bij elke push die de app raakt: alleen bouwen voor de simulator, zonder ondertekenen, als controle.
+# Met de hand (Actions → iOS-app → Run workflow, "Naar TestFlight" aan): ondertekenen en naar App Store Connect
+# sturen; na een kwartier verwerken staat de build in TestFlight.
+# Nodig voor TestFlight, als secrets van de repo (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID        de Team ID (developer.apple.com → Membership details)
+#   APPSTORE_KEY_ID      de Key ID van de App Store Connect API-sleutel
+#   APPSTORE_ISSUER_ID   de Issuer ID (bovenaan dezelfde pagina in App Store Connect)
+#   APPSTORE_KEY_P8      de inhoud van het bestand AuthKey_<Key ID>.p8, met de regels BEGIN en END erbij
+# En in App Store Connect een app met dezelfde bundle-ID als appId in capacitor.config.json.
+name: iOS-app
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'ios/**'
+      - 'index.html'
+      - 'app.js'
+      - 'app.css'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/kopieer-web.mjs'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: 'Ondertekenen en naar TestFlight sturen'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bouwen:
+    name: Bouwen${{ inputs.testflight && ' en naar TestFlight' || ' (simulator)' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      PROJECT: ios/App/App.xcodeproj
+      SCHEME: App
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+
+      - name: Capacitor installeren en de web-app in het Xcode-project zetten
+        run: |
+          npm ci --no-fund --no-audit
+          npm run ios
+
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          echo "$(xcodebuild -version | head -1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bouwen voor de simulator (controle, zonder ondertekenen)
+        if: ${{ !inputs.testflight }}
+        run: |
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 40
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: Sleutel voor App Store Connect klaarzetten
+        if: ${{ inputs.testflight }}
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in KEY_ID ISSUER_ID KEY_P8 TEAM_ID; do
+            if [ -z "${!v}" ]; then echo "::error::Secret voor $v ontbreekt (zie bovenaan ios.yml)"; exit 1; fi
+          done
+          key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s\n' "$KEY_P8" > "$key"
+          chmod 600 "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Archiveren en ondertekenen
+        if: ${{ inputs.testflight }}
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # het buildnummer is het runnummer van deze workflow: loopt altijd op, zoals App Store Connect wil
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Regen.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+            archive | tail -n 40
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: Naar App Store Connect (TestFlight)
+        if: ${{ inputs.testflight }}
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Regen.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" | tail -n 40
+          test "${PIPESTATUS[0]}" -eq 0
+          echo "Build ${{ github.run_number }} is naar App Store Connect gestuurd; na het verwerken staat hij in TestFlight." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sleutel opruimen
+        if: ${{ always() && inputs.testflight }}
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

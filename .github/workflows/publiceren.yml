@@ -59,9 +59,12 @@ jobs:
       - name: Site samenstellen
         run: |
           mkdir _site
-          cp index.html app.css app.js tests.js manifest.json icon.svg sw.js README.md LICENSE _site/
+          # QA-2: tests.js en README.md gaan niet meer mee (de zelftests draaien hierboven uit de repo zelf)
+          cp index.html app.css app.js manifest.json icon.svg sw.js LICENSE _site/
           versie=$(sed -n "s/^const CACHE = 'regen-v\([0-9]*\)';.*/\1/p" sw.js)
           if [ -z "$versie" ]; then echo "::error file=sw.js::const CACHE = 'regen-vNN'; niet gevonden"; exit 1; fi
+          # QA-3: Info toont APP_VERSION uit app.js; dat moet hetzelfde nummer zijn
+          if ! grep -q "^const APP_VERSION = $versie;" app.js; then echo "::error file=app.js::APP_VERSION is niet $versie (zoals CACHE in sw.js)"; exit 1; fi
           sed -i "s/^const CACHE = 'regen-v$versie';/const CACHE = 'regen-v$versie-${GITHUB_SHA::7}';/" _site/sw.js
           grep -q "regen-v$versie-${GITHUB_SHA::7}" _site/sw.js
           echo "VERSIE=$versie" >> "$GITHUB_ENV"

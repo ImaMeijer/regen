@@ -4,7 +4,7 @@
 window.RegenTests = function runTests(R) {
   'use strict';
   const {
-    $, API_BASE, API_PROD, apiBaseFrom, testRain, TEST_RAIN, applyMeasured, serverUrl, forecastUrl, ensembleUrl, ecmwfUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
+    $, API_BASE, API_PROD, apiBaseFrom, isLocalHost, DEV, NATIVE, APP_VERSION, testRain, TEST_RAIN, applyMeasured, serverUrl, forecastUrl, ensembleUrl, ecmwfUrl, ensDays, b, beaufort, BEAUFORT, blendRain, card, catmullRomPath, certainty,
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, BAND_NAME, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
@@ -1510,6 +1510,14 @@ window.RegenTests = function runTests(R) {
       ok(!/zeker/.test(hint.textContent) && hint.title.startsWith('8 van de 10'), 'geen woord, wel de getallen');
       state.ens = null; eq(certainty({ day: new Date(2026, 10, 9) }), null, 'zonder ensemble geen woord');
     } finally { state.ens = saved.e; state.forecast = saved.f; }
+  });
+
+  test('v61 (QA-2): testschakelaars alleen op deze computer, niet op de site of in de iOS-app', () => {
+    ok(DEV, 'de zelftests draaien op 127.0.0.1');
+    ok(!NATIVE, 'en in een browser, niet in de iOS-app');
+    ok(isLocalHost('localhost') && isLocalHost('127.0.0.1') && isLocalHost('192.168.1.20') && isLocalHost('10.0.0.5'));
+    ok(!isLocalHost('imameijer.github.io') && !isLocalHost('regenapp.nl') && !isLocalHost('192.168.1.20.example.com'));
+    ok(Number.isInteger(APP_VERSION) && APP_VERSION >= 61, 'een versienummer voor Info');
   });
 
   test('backend v41: schakelaar alleen voor deze computer en het thuisnetwerk', () => {
