@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 63;
+const APP_VERSION = 64;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -1830,8 +1830,8 @@ function render() {
     : placeTitle ? [state.loc.admin, when, TEST_RAIN ? 'testregen' : null].filter(Boolean).join(' · ') || ' '
     : state.updated ? `${state.loc.name}${state.loc.admin ? ', ' + state.loc.admin : ''} · ${when}` : state.loc.name;
   $('subtitle').hidden = !!MAP_TABS[state.tab]; // a map fills the page: the place stands under it
-  // v63: on Wind and on Regen the button in the corner opens the map (while the maps are on); Info is one page back
-  const mapTab = KAARTEN ? MAP_OF[state.tab] : null, mapBtn = mapButton();
+  // v63: on Wind and on Regen the button in the corner opens the map; Info is one page back
+  const mapTab = MAP_OF[state.tab] || null, mapBtn = mapButton();
   mapBtn.hidden = !mapTab;
   if (mapTab) { mapBtn.dataset.tab = mapTab; mapBtn.setAttribute('aria-label', `${TABS[mapTab]} openen`); mapBtn.title = TABS[mapTab]; }
   const infoBtn = $('infoBtn'); if (infoBtn) infoBtn.hidden = state.tab === 'info' || !!mapTab;
@@ -3484,9 +3484,9 @@ function renderInfo(c) {
   src.appendChild(lic);
   c.appendChild(src);
 
-  if (KAARTEN) sec('Windkaart en regenkaart', [
-    '<b>Windkaart</b> (via Wind): de wind van HARMONIE over heel Nederland, van nu tot ruim 2 dagen vooruit. De kleur is de windkracht en loopt door: een harde 5 Bft heeft een andere kleur dan een zachte. De witte sporen stromen met de wind mee; hoe harder de wind, hoe langer en sneller het spoor. De knop <b>Luchtdruk</b> tekent de isobaren, de lijnen van gelijke druk op zeeniveau: om de 1 hPa, of om de 2 of 5 als er veel op de kaart staan.',
-    '<b>Regenkaart</b> (via Regen): drie bronnen op één tijdbalk. Eerst de gemeten radar van de afgelopen 2 uur, dan dezelfde radar 2 uur vooruit gerekend, en daarna de neerslag van HARMONIE per uur. De streep onder de balk zegt welke het is: doorgetrokken is gemeten, streepjes zijn de radar vooruit, stippen het model. Een uur van HARMONIE is het gemiddelde over dat hele uur; een bui is daar breder en zwakker dan op de radar.',
+  sec('Windkaart en regenkaart', [
+    '<b>Windkaart</b> (de knop Kaart op Wind): de wind van HARMONIE over heel Nederland, van nu tot ruim 2 dagen vooruit. De kleur is de windkracht en loopt door: een harde 5 Bft heeft een andere kleur dan een zachte. De witte sporen stromen met de wind mee; hoe harder de wind, hoe langer en sneller het spoor. De knop <b>Luchtdruk</b> tekent de isobaren, de lijnen van gelijke druk op zeeniveau: om de 1 hPa, of om de 2 of 5 als er veel op de kaart staan.',
+    '<b>Regenkaart</b> (de knop Kaart op Regen): drie bronnen op één tijdbalk. Eerst de gemeten radar van de afgelopen 2 uur, dan dezelfde radar 2 uur vooruit gerekend, en daarna de neerslag van HARMONIE per uur. De kaart speelt de radar vanzelf af, van 2 uur terug tot 2 uur vooruit, steeds opnieuw; sleep de balk naar HARMONIE om verder vooruit te kijken. De streep onder de balk zegt welke het is: doorgetrokken is gemeten, streepjes zijn de radar vooruit, stippen het model. Een uur van HARMONIE is het gemiddelde over dat hele uur; een bui is daar breder en zwakker dan op de radar.',
     'Tik op een kaart om de stip te verzetten; onder de kaart staat wat er op die plek gebeurt. Op je eigen plaats is de wind hetzelfde getal als op Wind; elders is het het gemiddelde over 4 km. Knijp om in te zoomen of tik twee keer; de staafjes en de lijn in de tijdbalk zijn de regen en de wind op de stip.',
     'De ondergrond: de kust en de grenzen van Nederland komen van het <a href="https://www.cbs.nl/nl-nl/dossier/nederland-regionaal/geografische-data" target="_blank" rel="noopener">CBS en het Kadaster</a> (CC BY 4.0, via PDOK), die van de buurlanden van <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (publiek domein). De app heeft de lijnen vereenvoudigd.',
   ]);
@@ -3504,19 +3504,8 @@ function renderInfo(c) {
 /* ---------------- The maps (v62) ----------------
    The wind map and the rain map. Their code is in kaarten.js, the outline of the country in kaart.js and their styles
    in kaarten.css; all three are fetched when a map is first opened, so a visit without a map does not pay for them.
-   Hidden until tried on a real phone: ?kaarten=1 in the address shows the two entries (the button in the corner of
-   Wind and of Regen) in this browser from then on, ?kaarten=0 hides them again. Unlike the test switches of v61 (devParam) this one works on the
-   live site too, on purpose: it is how the maps are tried on a phone before everyone gets them. Never inside the iOS
-   app, which has no address to type in. The switch goes when the maps are on for everyone. */
-const KAARTEN = (() => {
-  try {
-    if (location.protocol === 'capacitor:') return false;
-    const q = new URLSearchParams(location.search).get('kaarten');
-    if (q === '1') localStorage.setItem('regen.kaarten', '1');
-    if (q === '0') localStorage.removeItem('regen.kaarten');
-    return localStorage.getItem('regen.kaarten') === '1';
-  } catch (e) { return false; }
-})();
+   Since v64 they are on for everyone, also inside the iOS app. In v62 and v63 they were hidden behind ?kaarten=1 in
+   the address, to try them on a phone first; that switch is gone. */
 const MAP_TABS = { windmap: 'wind', rainmap: 'rain' };
 const MAP_OF = { wind: 'windmap', rain: 'rainmap' }; // the page whose corner button opens which map
 let kaartenReady = null;
@@ -4494,7 +4483,7 @@ function runTests() {
     placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,
     snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY
   };
-  Object.assign(internals, { KAARTEN, MAP_TABS, MAP_OF, loadKaarten, placeWindAt, mapButton, renderMap, mapClose, SUBPAGES, TABS });
+  Object.assign(internals, { MAP_TABS, MAP_OF, loadKaarten, placeWindAt, mapButton, renderMap, mapClose, SUBPAGES, TABS });
   // the maps are tested too: their files come first (without them the tests of the maps say so)
   return loadKaarten().then(({ K, kaart }) => { internals.Kaarten = K; internals.KAART = kaart; }, () => {}).then(() => new Promise((resolve, reject) => {
     const s = document.createElement('script');

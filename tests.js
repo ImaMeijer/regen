@@ -1747,10 +1747,19 @@ window.RegenTests = function runTests(R) {
     ok(R.SUBPAGES.has('windmap') && R.SUBPAGES.has('rainmap'));
     eq(R.TABS.windmap, 'Windkaart'); eq(R.TABS.rainmap, 'Regenkaart');
     eq(R.MAP_TABS.windmap, 'wind'); eq(R.MAP_TABS.rainmap, 'rain');
-    eq(typeof R.KAARTEN, 'boolean', 'de schakelaar ?kaarten=1');
+    ok(!('KAARTEN' in R), 'v64: geen schakelaar meer, de kaarten staan voor iedereen aan');
     eq(R.MAP_OF.wind, 'windmap'); eq(R.MAP_OF.rain, 'rainmap');
     const b = R.mapButton();
     ok(b.id === 'mapBtn' && b.type === 'button' && b === R.mapButton() && b.previousElementSibling === $('infoBtn'), 'één knop, naast de infoknop');
+    // v64: op Wind en op Regen staat de knop er altijd, op de plek van de infoknop; op de andere pagina's de infoknop
+    const was = state.tab;
+    try {
+      state.tab = 'wind'; render(); ok(!b.hidden && $('infoBtn').hidden, 'Wind: de knop Kaart'); eq(b.dataset.tab, 'windmap'); eq(b.getAttribute('aria-label'), 'Windkaart openen');
+      state.tab = 'rain'; render(); ok(!b.hidden && $('infoBtn').hidden, 'Regen: de knop Kaart'); eq(b.dataset.tab, 'rainmap'); eq(b.getAttribute('aria-label'), 'Regenkaart openen');
+      state.tab = 'hours'; render(); ok(b.hidden && !$('infoBtn').hidden, 'Per uur: de infoknop');
+      state.tab = 'info'; render(); ok(b.hidden && $('infoBtn').hidden, 'Info: geen van beide');
+      ok([...$('content').querySelectorAll('h2, h3, summary')].some(e => /Windkaart en regenkaart/.test(e.textContent)), 'Info legt de kaarten uit');
+    } finally { state.tab = was; render(); }
   });
   test('windkaart: Beaufort en kompas zijn die van de app, en de kleur loopt door binnen één windkracht', () => {
     for (let k = 0; k <= 130; k++) eq(KK.Wind.beaufort(k), beaufort(k), `beaufort(${k})`);

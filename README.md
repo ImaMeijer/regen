@@ -5,6 +5,7 @@ Smartphone-prototype van een buienapp op basis van fijnmazige weermodellen. Geen
 - `index.html` – schermopbouw, locatiepaneel
 - `app.css` – ontwerp (licht en donker, telefoonkader op desktop)
 - `app.js` – datalaag, grafiekmotor, pagina's
+- `kaarten.js`, `kaart.js`, `kaarten.css` – de windkaart en de regenkaart, met de ondergrond; pas opgehaald als iemand een kaart opent
 - `tests.js` – zelftests, alleen geladen met `?test=1`
 - `sw.js`, `manifest.json`, `icon.svg` – app-schil voor het beginscherm
 - `.github/` – zelftests en publiceren via GitHub Actions
@@ -891,3 +892,12 @@ Na de eerste proef op een telefoon: de radar oogde "flitserig, pixelig en lage k
 - **De kaartknop rechtsboven.** Op Wind en op Regen staat de knop "Kaart" in de hoek, op de plek van de infoknop (Info is één pagina terug). De rij van versie 62 duwde de hele pagina omlaag en is weg.
 - De legenda is een blok per klasse met eronder waar de klasse begint.
 - Cache v63. Zelftests: 125. Backend: 93 tests.
+
+## Versie 64: de kaarten voor iedereen
+
+Op verzoek van Ima (10 december 2026), na haar oordeel over versie 63 op de telefoon: "Ziet er goed uit. Je mag dit nu de main maken".
+
+- **De schakelaar is weg.** De windkaart en de regenkaart stonden in versie 62 en 63 verborgen achter `?kaarten=1` in het adres. Nu staat de knop "Kaart" bij iedereen rechtsboven op Wind en op Regen. `KAARTEN` en de sleutel `regen.kaarten` bestaan niet meer in de code; `?kaarten=1` in het adres doet niets meer.
+- **Info** legt de kaarten nu bij iedereen uit (de sectie "Windkaart en regenkaart"), met erbij dat de regenkaart de radar vanzelf afspeelt.
+- **De iOS-app** krijgt de kaarten ook: `scripts/kopieer-web.mjs` zet `kaart.js`, `kaarten.js` en `kaarten.css` mee in `dist/`, en de workflow `iOS-app` bouwt ook als een van die drie verandert. In de iOS-app zelf zijn de kaarten nog niet bekeken.
+- Cache v64. Zelftests: 125 (de kaartentest kijkt nu of de knop zonder schakelaar op Wind en Regen staat en op de andere pagina's de infoknop).
