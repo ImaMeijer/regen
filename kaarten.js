@@ -911,7 +911,6 @@ const RegenKaarten = (() => {
     // De intensiteit als "trede": 0 = droog, trede v is ZERO * 10^((v - 1) / PER_DECADE) mm/u (zo staat hij ook in de bytes
     // van de radar). 0,1 mm/u is trede 16, 1 mm/u 66, 10 mm/u 116, 100 mm/u 166.
     const ZERO = 0.05, PER_DECADE = 50;
-    const V_LO = 16, V_HI = 166; // de legenda: van 0,1 tot 100 mm/u
     const rateOf = v => (v < 0.5 ? 0 : ZERO * Math.pow(10, (v - 1) / PER_DECADE));
     const stepOf = mmh => (mmh < ZERO ? 0 : 1 + PER_DECADE * Math.log10(mmh / ZERO));
     function rainWords(mmh) { // de woorden van het KNMI voor de intensiteit
@@ -922,29 +921,42 @@ const RegenKaarten = (() => {
       return (mmh < 9.95 ? mmh.toFixed(1) : String(Math.round(mmh))).replace('.', ',');
     }
 
-    // De kleuren van de radar van het KNMI (gekozen op 10 december 2026): groen land, blauwe zee, neerslag van lichtgrijs
-    // via donkergrijs naar zalm en rood. `rain`: ankers [mm/u, r, g, b, dekking]; ertussen loopt de kleur door.
+    // De kleuren van de radar van het KNMI (gekozen op 10 december 2026): groen land, blauwe zee, en de neerslag in
+    // klassen met een scherpe rand, van doorschijnend wit via grijs naar zalm en rood. Klassen, geen verloop: zo
+    // tekent het KNMI zijn radar, en een bui houdt een heldere vorm. [vanaf mm/u, r, g, b, dekking]
     const LOOK = {
       sea: '#3f8fbe', land: '#a5cc80', abroad: '#74a953', line: 'rgba(38,74,28,0.55)', thin: 'rgba(38,74,28,0.28)', coast: 'rgba(24,52,74,0.6)',
       label: ['rgba(20,32,18,0.95)', 'rgba(255,255,255,0.75)'],
-      rain: [[0.05, 255, 255, 255, 0.0], [0.1, 250, 251, 251, 0.62], [0.4, 226, 229, 231, 0.86], [1, 176, 182, 187, 0.93], [2.5, 112, 119, 125, 0.96],
-        [5, 62, 68, 74, 0.97], [8, 232, 139, 122, 0.98], [20, 216, 74, 60, 1], [50, 160, 28, 28, 1], [100, 110, 24, 90, 1]],
+      rain: [[0.1, 255, 255, 255, 0.6], [0.5, 220, 224, 226, 0.9], [1, 171, 178, 182, 0.95], [2, 113, 120, 126, 0.97], [5, 236, 148, 131, 1],
+        [10, 223, 95, 76, 1], [20, 201, 48, 42, 1], [50, 143, 26, 34, 1], [100, 101, 26, 88, 1]],
     };
-    function lutOf(anchors) { // per trede 0..255 de kleur als ABGR (de bytes van ImageData) en als rgba-tekst
-      const lut = new Uint32Array(256), css = [];
-      const la = anchors.map(a => Math.log10(a[0]));
-      for (let v = 0; v < 256; v++) {
-        const x = Math.log10(Math.max(1e-6, rateOf(v)));
-        let k = 0;
-        while (k < anchors.length - 2 && x > la[k + 1]) k++;
-        const f = clamp((x - la[k]) / (la[k + 1] - la[k]), 0, 1), a = anchors[k], b = anchors[k + 1];
-        const r = Math.round(lerp(a[1], b[1], f)), g = Math.round(lerp(a[2], b[2], f)), bl = Math.round(lerp(a[3], b[3], f));
-        // onder trede 1 is het droog; de eerste treden komen op, zodat een bui een zachte rand heeft
-        const al = v < 1 ? 0 : lerp(a[4], b[4], f) * clamp(v / 5, 0, 1);
-        lut[v] = (Math.round(al * 255) << 24) | (bl << 16) | (g << 8) | r;
-        css.push(`rgba(${r},${g},${bl},${al.toFixed(3)})`);
+    const LUT_K = 4; // steps of the table per step of intensity: a class edge lies within a quarter of a step (0,6 %)
+    function lutOf(classes) { // per kwart trede de kleur als ABGR (de bytes van ImageData); droog is doorzichtig
+      const lut = new Uint32Array(256 * LUT_K + 1), from = classes.map(c => stepOf(c[0]));
+      for (let i = 0; i < lut.length; i++) {
+        const v = i / LUT_K;
+        let k = -1;
+        while (k < classes.length - 1 && v >= from[k + 1]) k++;
+        if (k < 0) continue;
+        const c = classes[k];
+        lut[i] = (Math.round(c[4] * 255) << 24) | (c[3] << 16) | (c[2] << 8) | c[1];
       }
-      return { lut, css };
+      return lut;
+    }
+    const classOf = (classes, mmh) => { let k = -1; while (k < classes.length - 1 && mmh >= classes[k + 1][0]) k++; return k; };
+    const classCss = (classes, mmh, alpha) => {
+      const k = classOf(classes, mmh);
+      if (k < 0) return 'rgba(0,0,0,0)';
+      const c = classes[k];
+      return `rgba(${c[1]},${c[2]},${c[3]},${alpha != null ? alpha : c[4]})`;
+    };
+    /* where an intensity stands on the legend, 0..1: the classes are blocks of equal width, and within a block the
+       intensity runs on evenly (by its logarithm) */
+    function legendPos(classes, mmh) {
+      const k = classOf(classes, mmh), n = classes.length;
+      if (k < 0) return 0;
+      const lo = classes[k][0], hi = k < n - 1 ? classes[k + 1][0] : lo * 3;
+      return (k + clamp(Math.log(mmh / lo) / Math.log(hi / lo), 0, 1)) / n;
     }
 
     /* ---------------------------------------------------------------- de bestanden */
@@ -957,7 +969,29 @@ const RegenKaarten = (() => {
       if (data.length !== times.length * cells) throw new Error('het radarbestand is niet compleet');
       let missing = 0;
       for (let i = 0; i < data.length; i++) if (data[i] === head.missing) { data[i] = 0; missing++; } // geen meting tekent als droog
-      return { head, data, cells, nx: head.nx, ny: head.ny, times, nObs: head.observed.length, missing: missing / data.length };
+      // motion: hoe de buien van elk beeld naar het volgende schuiven (van de server); soft: elk beeld zoals het
+      // getekend wordt (softFrame), pas gemaakt als het aan de beurt is
+      const motion = Array.isArray(head.motion) && head.motion.length === times.length - 1 ? head.motion : null;
+      return { head, data, cells, nx: head.nx, ny: head.ny, times, nObs: head.observed.length, missing: missing / data.length, motion,
+        soft: new Uint8Array(data.length), softDone: new Uint8Array(times.length), tmp: new Uint16Array(cells) };
+    }
+    /* The image as it is drawn: every cell with a little of its eight neighbours (1 2 1 / 2 4 2 / 1 2 1). One wet
+       cell among dry ones (clutter) goes, and the edge of a class becomes a line instead of a staircase of
+       kilometre blocks. What is read out under the map and in the time bar stays the measurement itself. */
+    function softFrame(F, k) {
+      if (F.softDone[k]) return;
+      const nx = F.nx, ny = F.ny, o = k * F.cells, src = F.data, dst = F.soft, tmp = F.tmp;
+      for (let j = 0; j < ny; j++) {
+        const r = o + j * nx, q = j * nx;
+        tmp[q] = 3 * src[r] + src[r + 1];
+        for (let i = 1; i < nx - 1; i++) tmp[q + i] = src[r + i - 1] + 2 * src[r + i] + src[r + i + 1];
+        tmp[q + nx - 1] = src[r + nx - 2] + 3 * src[r + nx - 1];
+      }
+      for (let j = 0; j < ny; j++) {
+        const up = (j > 0 ? j - 1 : 0) * nx, mid = j * nx, dn = (j < ny - 1 ? j + 1 : j) * nx, r = o + mid;
+        for (let i = 0; i < nx; i++) dst[r + i] = (tmp[up + i] + 2 * tmp[mid + i] + tmp[dn + i] + 8) >> 4;
+      }
+      F.softDone[k] = 1;
     }
     function parseModel(buf) { // 'RGF1': mm in het uur vóór elk tijdstip (HARMONIE), omgezet naar treden
       const b = new Uint8Array(buf);
@@ -1008,7 +1042,7 @@ const RegenKaarten = (() => {
     function create(host, opts) {
       const o = Object.assign({ place: { lat: 52.091, lon: 5.122, name: 'Utrecht' }, kaart: null }, opts);
       const look = LOOK;
-      const pal = lutOf(look.rain);
+      const LUT = lutOf(look.rain);
       const still = o.still != null ? !!o.still : !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
       host.classList.add('wk', 'rk', 'wk-empty');
       host.innerHTML = TPL;
@@ -1062,7 +1096,9 @@ const RegenKaarten = (() => {
       let F = null, M = null;                 // the radar (measured + nowcast) and the model
       let nowMs = 0, tObs0 = 0, tObs1 = 0, tRadEnd = 0, tEnd = 0, mFirst = 0, mCentre = [];
       let t = 0, tAnim = null, playing = false, segs = [];
-      let pcv = null, pimg = null, p32 = null, tabR = null, tabM = null, PW = 360, PH = 400, fieldAlpha = 0, fieldT0 = 0;
+      let loop = !still, holdUntil = 0;       // the radar plays round and round until someone takes the time bar
+      let pcv = null, pctx = null, pimg = null, p32 = null, GX = null, GY = null, WX = null, WY = null, XI = null, XF = null;
+      let fieldAlpha = 0, fieldT0 = 0, lastMove = 0, paintedAt = 0, sharpTimer = 0, budget = 420e3; // budget: points painted per frame while something moves
       let pin = null, pinIsPlace = true, pinV = 0;
       let dirtyView = true, dirtyTime = true, raf = 0, last = 0, visible = true, onScreen = true, cost = 2;
 
@@ -1088,14 +1124,8 @@ const RegenKaarten = (() => {
       const worldAt = (px, py, v = shown) => ({ x: v.x + (px - W / 2) / v.z, y: v.y + (py - H / 2) / v.z });
 
       /* ---------- de gegevens op de kaart ---------- */
-      function tableFor(g) { // per punt van het kleurvlak: welke cel van dit rooster, en hoe ver naar de volgende
-        const xi = new Int32Array(PW), xf = new Float32Array(PW), yj = new Int32Array(PH), yf = new Float32Array(PH), h = g.head;
-        for (let p = 0; p < PW; p++) { const v = clamp((box[2] + (p + 0.5) / PW * (box[3] - box[2]) - h.lon0) / h.dlon, 0, g.nx - 1.0001); xi[p] = v | 0; xf[p] = v - (v | 0); }
-        for (let p = 0; p < PH; p++) { const v = clamp((box[1] - (p + 0.5) / PH * (box[1] - box[0]) - h.lat0) / h.dlat, 0, g.ny - 1.0001); yj[p] = v | 0; yf[p] = v - (v | 0); }
-        return { xi, xf, yj, yf };
-      }
       function setData(radar, model, now) {
-        const first = !F, follow = first || Math.abs(t - nowMs) < 1.5 * MIN, was = t;
+        const first = !F, follow = !playing && (first || Math.abs(t - nowMs) < 1.5 * MIN), was = t;
         F = radar; M = model;
         nowMs = now != null ? now : Date.now();
         tObs0 = F.times[0]; tObs1 = F.times[F.nObs - 1]; tRadEnd = F.times[F.times.length - 1];
@@ -1104,14 +1134,11 @@ const RegenKaarten = (() => {
         mCentre = M.times.map(x => x - HOUR / 2);
         tEnd = mCentre[mCentre.length - 1];
         nowMs = clamp(nowMs, tObs1, tRadEnd - 10 * MIN);
-        // het kleurvlak: twee punten per kilometer. De intensiteit wordt tussen de radarpunten gemengd en dan pas gekleurd,
-        // zodat de rand van een bui scherp blijft als je inzoomt
-        PW = F.nx >= 300 ? F.nx * 2 : 360; PH = Math.round(PW * F.ny / F.nx);
-        pcv = document.createElement('canvas'); pcv.width = PW; pcv.height = PH;
-        pimg = pcv.getContext('2d').createImageData(PW, PH); p32 = new Uint32Array(pimg.data.buffer);
-        tabR = tableFor(F); tabM = tableFor(M);
         t = follow ? nowMs : clamp(was, tObs0, tEnd); // newer images: stay at the moment that was shown
-        if (first) { fieldT0 = performance.now(); fieldAlpha = still ? 1 : 0; }
+        if (first) {
+          fieldT0 = performance.now(); fieldAlpha = still ? 1 : 0;
+          if (loop) { playing = true; t = tObs0; playEnd = tRadEnd; holdUntil = 0; playBtn.setAttribute('aria-pressed', 'true'); playBtn.setAttribute('aria-label', 'Pauzeren'); }
+        } else if (playing && loop) playEnd = tRadEnd;
         if (!pin) pin = { x: clamp(wx(o.place.lon), B.x0, B.x1), y: clamp(wy(o.place.lat), B.y0, B.y1) };
         host.classList.remove('wk-empty'); pinWords(); layout(); msg.hidden = true;
         dirtyTime = dirtyView = true; kick();
@@ -1119,7 +1146,7 @@ const RegenKaarten = (() => {
       /* Time goes on while the map is open: "nu" moves along, and the map with it as long as it shows now. */
       function setNow(ms) {
         if (!F) return;
-        const follow = Math.abs(t - nowMs) < 1.5 * MIN;
+        const follow = !playing && Math.abs(t - nowMs) < 1.5 * MIN;
         nowMs = clamp(ms, tObs1, tRadEnd - 10 * MIN);
         if (follow) t = nowMs;
         layout(); dirtyTime = true; kick();
@@ -1136,25 +1163,69 @@ const RegenKaarten = (() => {
           let k = 0;
           while (k < T.length - 2 && x >= T[k + 1]) k++;
           const f = clamp((x - T[k]) / (T[k + 1] - T[k]), 0, 1);
-          return { g: F, tab: tabR, a: k, b: k + 1, f, kind: x <= tObs1 + MIN ? 'gemeten' : 'radar' };
+          return { g: F, a: k, b: k + 1, f, kind: x <= tObs1 + MIN ? 'gemeten' : 'radar' };
         }
         let k = mFirst;
         while (k < mCentre.length - 2 && x >= mCentre[k + 1]) k++;
         const f = x <= mCentre[k] ? 0 : clamp((x - mCentre[k]) / (mCentre[k + 1] - mCentre[k]), 0, 1);
-        return { g: M, tab: tabM, a: k, b: Math.min(M.times.length - 1, k + 1), f, kind: 'model' };
+        return { g: M, a: k, b: Math.min(M.times.length - 1, k + 1), f, kind: 'model' };
       }
-      function paint() {
-        const fr = framesAt(t), g = fr.g, nx = g.nx, n = g.cells, d = g.data, A = fr.a * n, Bo = fr.b * n, f = fr.f, { xi, xf, yj, yf } = fr.tab, lut = pal.lut;
-        for (let py = 0, q = 0; py < PH; py++) {
-          const r0 = yj[py] * nx, r1 = r0 + nx, fy = yf[py], gy = 1 - fy;
-          for (let px = 0; px < PW; px++, q++) {
-            const i = xi[px], fx = xf[px], gx = 1 - fx, c0 = r0 + i, c1 = r1 + i;
-            let v = (d[A + c0] * gx + d[A + c0 + 1] * fx) * gy + (d[A + c1] * gx + d[A + c1 + 1] * fx) * fy;
-            if (f > 0) v += ((d[Bo + c0] * gx + d[Bo + c0 + 1] * fx) * gy + (d[Bo + c1] * gx + d[Bo + c1 + 1] * fx) * fy - v) * f;
-            p32[q] = lut[(v + 0.5) | 0];
+      /* The rain as a picture of exactly what is in view, `ps` points per CSS pixel: every point of the screen looks
+         up its own place in the data, so the edge of a shower is as sharp as the screen, also zoomed in.
+         Between two radar images the showers do not fade from one place to the next: the older image is moved along
+         with the flow to this moment, the newer one moved back to it, and those two are mixed. How the flow goes
+         comes with the data (motion: a shift for each quarter of the map, running on smoothly in between). */
+      function paint(ps) {
+        const pw = Math.max(2, Math.round(W * ps)), ph = Math.max(2, Math.round(H * ps));
+        if (!pcv || pcv.width !== pw || pcv.height !== ph) {
+          pcv = pcv || document.createElement('canvas'); pcv.width = pw; pcv.height = ph;
+          pctx = pcv.getContext('2d'); pimg = pctx.createImageData(pw, ph); p32 = new Uint32Array(pimg.data.buffer);
+          GX = new Float32Array(pw); GY = new Float32Array(ph); WX = new Float32Array(pw); WY = new Float32Array(ph);
+          XI = new Int32Array(pw); XF = new Float32Array(pw);
+        }
+        const fr = framesAt(t), g = fr.g, h = g.head, nx = g.nx, n = g.cells, z = shown.z, radar = g === F;
+        let d = g.data;
+        if (radar) { softFrame(F, fr.a); if (fr.f > 0) softFrame(F, fr.b); d = F.soft; }
+        const xmax = nx - 1.0001, ymax = g.ny - 1.0001, bw = B.x1 - B.x0, bh = B.y1 - B.y0;
+        for (let x = 0; x < pw; x++) { // per column: where in the data, and how far from west to east over the map
+          const X = shown.x + ((x + 0.5) / ps - W / 2) / z, gx = clamp((box[2] + X / KX - h.lon0) / h.dlon, 0, xmax);
+          GX[x] = gx; XI[x] = gx | 0; XF[x] = gx - (gx | 0); WX[x] = clamp((X / bw - 0.25) * 2, 0, 1);
+        }
+        for (let y = 0; y < ph; y++) {
+          const Y = shown.y + ((y + 0.5) / ps - H / 2) / z;
+          GY[y] = clamp((box[1] - Y / KY - h.lat0) / h.dlat, 0, ymax); WY[y] = clamp((1 - Y / bh - 0.25) * 2, 0, 1);
+        }
+        const A = fr.a * n, Bo = fr.b * n, f = fr.f, g1 = 1 - f, lut = LUT;
+        const mv = radar && f > 0 && F.motion ? F.motion[fr.a] : null;
+        if (mv && mv.some(q => q[0] || q[1])) {
+          for (let y = 0, q = 0; y < ph; y++) {
+            const gy0 = GY[y], wy = WY[y];
+            const axL = mv[0][0] + (mv[2][0] - mv[0][0]) * wy, axR = mv[1][0] + (mv[3][0] - mv[1][0]) * wy;
+            const ayL = mv[0][1] + (mv[2][1] - mv[0][1]) * wy, ayR = mv[1][1] + (mv[3][1] - mv[1][1]) * wy;
+            for (let x = 0; x < pw; x++, q++) {
+              const wx = WX[x], dx = axL + (axR - axL) * wx, dy = ayL + (ayR - ayL) * wx, gx0 = GX[x];
+              let xa = gx0 - f * dx, ya = gy0 - f * dy, xb = gx0 + g1 * dx, yb = gy0 + g1 * dy;
+              xa = xa < 0 ? 0 : xa > xmax ? xmax : xa; ya = ya < 0 ? 0 : ya > ymax ? ymax : ya;
+              xb = xb < 0 ? 0 : xb > xmax ? xmax : xb; yb = yb < 0 ? 0 : yb > ymax ? ymax : yb;
+              const ia = xa | 0, ja = ya | 0, fa = xa - ia, ea = ya - ja, ca = A + ja * nx + ia;
+              const ib = xb | 0, jb = yb | 0, fb = xb - ib, eb = yb - jb, cb = Bo + jb * nx + ib;
+              const va = (d[ca] * (1 - fa) + d[ca + 1] * fa) * (1 - ea) + (d[ca + nx] * (1 - fa) + d[ca + nx + 1] * fa) * ea;
+              const vb = (d[cb] * (1 - fb) + d[cb + 1] * fb) * (1 - eb) + (d[cb + nx] * (1 - fb) + d[cb + nx + 1] * fb) * eb;
+              p32[q] = lut[((va * g1 + vb * f) * LUT_K + 0.5) | 0];
+            }
+          }
+        } else {
+          for (let y = 0, q = 0; y < ph; y++) {
+            const gy = GY[y], j = gy | 0, fy = gy - j, ey = 1 - fy, r0 = j * nx, r1 = r0 + nx;
+            for (let x = 0; x < pw; x++, q++) {
+              const i = XI[x], fx = XF[x], ex = 1 - fx, c0 = r0 + i, c1 = r1 + i;
+              let v = (d[A + c0] * ex + d[A + c0 + 1] * fx) * ey + (d[A + c1] * ex + d[A + c1 + 1] * fx) * fy;
+              if (f > 0) v += ((d[Bo + c0] * ex + d[Bo + c0 + 1] * fx) * ey + (d[Bo + c1] * ex + d[Bo + c1 + 1] * fx) * fy - v) * f;
+              p32[q] = lut[(v * LUT_K + 0.5) | 0];
+            }
           }
         }
-        pcv.getContext('2d').putImageData(pimg, 0, 0);
+        pctx.putImageData(pimg, 0, 0);
       }
       function stepAt(g, k, X, Y) { // de trede op een plek in beeld k van rooster g
         const h = g.head, gx = clamp((box[2] + X / KX - h.lon0) / h.dlon, 0, g.nx - 1.0001), gy = clamp((box[1] - Y / KY - h.lat0) / h.dlat, 0, g.ny - 1.0001);
@@ -1183,7 +1254,7 @@ const RegenKaarten = (() => {
           c.setTransform(dpr, 0, 0, dpr, 0, 0);
           c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
           c.globalAlpha = fieldAlpha;
-          c.drawImage(pcv, tx, ty, B.x1 * z, B.y1 * z);
+          c.drawImage(pcv, 0, 0, W, H); // painted for exactly this view
           c.globalAlpha = 1;
           c.setTransform(dpr * z, 0, 0, dpr * z, dpr * tx, dpr * ty);
         }
@@ -1237,10 +1308,10 @@ const RegenKaarten = (() => {
         if (!F || !pin) { pinEl.hidden = mark.hidden = true; return; }
         pinV = stepNow(pin.x, pin.y);
         const mmh = rateOf(pinV), x = sx(pin.x), y = sy(pin.y), inside = x > -6 && y > -6 && x < W + 6 && y < H + 6;
-        pinEl.hidden = !inside; mark.hidden = mmh < ZERO;
+        pinEl.hidden = !inside; mark.hidden = mmh < look.rain[0][0];
         const text = mmh < ZERO ? 'Droog' : `${fmtRate(mmh)} mm/u · ${rainWords(mmh).toLowerCase()}`;
         if (text !== valText) valEl.textContent = valText = text;
-        mark.style.left = `${clamp((pinV - V_LO) / (V_HI - V_LO), 0, 1) * 100}%`;
+        mark.style.left = `${(legendPos(look.rain, mmh) * 100).toFixed(1)}%`;
         if (inside) pinEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       }
       function pinWords() {
@@ -1318,19 +1389,18 @@ const RegenKaarten = (() => {
         for (const [a, b, v] of bars) {
           if (b <= t0 || a >= t1 || v < 1) continue;
           const x0 = xOf(Math.max(a, t0)), x1 = xOf(Math.min(b, t1)), bh2 = Math.max(2.5, (h - 2) * clamp(rateOf(v) / topR, 0, 1));
-          const col = pal.css[Math.round(clamp(v, 16, 255))].replace(/[\d.]+\)$/, '1)');
-          c.fillStyle = v < 60 ? 'rgba(206,211,216,1)' : col; // lichte regen: één lichtgrijs, goed te zien op het donkere glas van de pagina
+          c.fillStyle = classCss(look.rain, Math.max(0.1, rateOf(v)), 1); // de kleur van zijn klasse, dekkend
           c.fillRect(x0 + 0.3, h - bh2, Math.max(1, x1 - x0 - 0.6), bh2);
         }
       }
-      function drawRamp() {
-        const w = ramp.clientWidth, h = ramp.clientHeight, k = Math.min(window.devicePixelRatio || 1, 3);
+      function drawRamp() { // de legenda: een blok per klasse, met eronder waar de klasse begint
+        const w = ramp.clientWidth, h = ramp.clientHeight, k = Math.min(window.devicePixelRatio || 1, 3), cls = look.rain;
         if (!w) return;
         ramp.width = Math.round(w * k); ramp.height = Math.round(h * k);
         const c = ramp.getContext('2d');
         c.fillStyle = look.land; c.fillRect(0, 0, ramp.width, ramp.height);
-        for (let x = 0; x < ramp.width; x++) { c.fillStyle = pal.css[Math.round(V_LO + (x + 0.5) / ramp.width * (V_HI - V_LO))]; c.fillRect(x, 0, 1, ramp.height); }
-        if (!nums.childElementCount) for (const r of [0.1, 0.3, 1, 3, 10, 30, 100]) { const e = document.createElement('span'); e.textContent = String(r).replace('.', ','); e.style.left = `${(stepOf(r) - V_LO) / (V_HI - V_LO) * 100}%`; if (r === 0.1) e.className = 'first'; if (r === 100) e.className = 'last'; nums.appendChild(e); }
+        cls.forEach((q, i) => { c.fillStyle = `rgba(${q[1]},${q[2]},${q[3]},${q[4]})`; c.fillRect(Math.round(i / cls.length * ramp.width), 0, Math.ceil(ramp.width / cls.length), ramp.height); });
+        if (!nums.childElementCount) cls.forEach((q, i) => { const e = document.createElement('span'); e.textContent = String(q[0]).replace('.', ','); e.style.left = `${i / cls.length * 100}%`; if (!i) e.className = 'first'; nums.appendChild(e); });
       }
       let lastLabel = '';
       function updateTime() {
@@ -1356,20 +1426,22 @@ const RegenKaarten = (() => {
         else { tAnim = null; t = x; }
         dirtyTime = true; kick();
       }
-      /* Afspelen loopt door het stuk waar de balk in staat: de radar (gemeten en vooruit) of het model. Vanaf "nu"
-         begint het 2 uur terug, zodat je ziet waar de buien vandaan komen. */
+      /* Afspelen. De radar (2 uur gemeten, 2 uur vooruit) loopt in een lus: aan het einde staat het beeld even stil en
+         begint het opnieuw. Dat begint vanzelf als de kaart opent. Staat de balk in HARMONIE, dan loopt het model één
+         keer tot het einde. */
       let playEnd = 0;
+      const RADAR_RATE = 24 * MIN, MODEL_RATE = 3.5 * HOUR, HOLD = 1100; // per seconde, en hoe lang het laatste beeld blijft staan
       function setPlaying(on) {
         if (on) {
-          const first = segs[0].t0, lastT = segs[segs.length - 1].t1, radEnd = Math.min(tRadEnd, lastT);
-          if (Math.abs(t - nowMs) < 1.5 * MIN && first < nowMs) t = first;
-          else if (t >= lastT - MIN) t = first;
-          playEnd = t < radEnd - MIN ? radEnd : lastT;
-          dirtyTime = true;
+          const lastT = segs[segs.length - 1].t1;
+          if (t >= lastT - MIN) t = segs[0].t0; // at the very end: from the start again
+          loop = t < tRadEnd - MIN;
+          playEnd = loop ? tRadEnd : lastT;
+          holdUntil = 0; dirtyTime = true;
         }
         playing = on;
         playBtn.setAttribute('aria-pressed', String(on)); playBtn.setAttribute('aria-label', on ? 'Pauzeren' : 'Afspelen');
-        if (!on) setTime(snap(t), true);
+        if (!on) { holdUntil = 0; setTime(snap(t), true); }
         kick();
       }
       playBtn.addEventListener('click', () => setPlaying(!playing));
@@ -1534,11 +1606,28 @@ const RegenKaarten = (() => {
             t = lerp(tAnim.from, tAnim.to, e); dirtyTime = true;
             if (e >= 1) tAnim = null;
           } else if (playing) {
-            t += dt * (t < tRadEnd ? 40 * MIN : 3.5 * HOUR); dirtyTime = true; // de radar: 2 uur in 3 tellen; het model: 3,5 uur per tel
-            if (t >= playEnd) { t = playEnd; setPlaying(false); }
+            if (holdUntil) { // the last image stands for a moment, then the loop starts again
+              if (now >= holdUntil) { holdUntil = 0; t = segs[0].t0; dirtyTime = true; }
+            } else {
+              t += dt * (t < tRadEnd ? RADAR_RATE : MODEL_RATE); dirtyTime = true;
+              if (t >= playEnd) { t = playEnd; if (loop) holdUntil = now + HOLD; else setPlaying(false); }
+            }
           }
-          if (dirtyTime) { paint(); updateTime(); }
-          if (dirtyTime || dirtyView) { drawBase(); updatePin(); }
+          if (dirtyView) lastMove = now;
+          const busy = playing || !!anim || !!tAnim || fieldAlpha < 1 || now - lastMove < 140; // something moves: fewer points, sharp again at rest
+          if (dirtyTime || dirtyView) {
+            const area = Math.max(1, W * H), ps = busy ? Math.min(dpr, Math.sqrt(budget / area)) : Math.min(dpr, Math.sqrt(1.9e6 / area));
+            const p0 = performance.now();
+            paint(ps); paintedAt = ps;
+            if (busy) { // an old phone: fewer points rather than a stutter; a fast one gets them back
+              const ms = performance.now() - p0;
+              if (ms > 11 && budget > 150e3) budget *= 0.8; else if (ms < 5 && budget < 420e3) budget = Math.min(420e3, budget * 1.1);
+            }
+            clearTimeout(sharpTimer);
+            if (busy && !playing) sharpTimer = setTimeout(() => { dirtyTime = true; kick(); }, 180);
+            if (dirtyTime) updateTime();
+            drawBase(); updatePin();
+          }
           if (dirtyView) { drawTop(); fitBtn.hidden = shown.z < zMin() * 1.04; }
           dirtyTime = dirtyView = false;
           cost = cost * 0.9 + (performance.now() - now0) * 0.1;
@@ -1563,19 +1652,19 @@ const RegenKaarten = (() => {
       const onVis = () => { visible = !document.hidden; if (visible) kick(); };
       document.addEventListener('visibilitychange', onVis);
 
-      function destroy() { cancelAnimationFrame(raf); raf = -1; ro.disconnect(); ro2.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', onVis); }
+      function destroy() { cancelAnimationFrame(raf); raf = -1; clearTimeout(sharpTimer); ro.disconnect(); ro2.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', onVis); }
       return {
         setData, setNow, setPlace, setTime, setPlaying, toPlace,
         setMessage(text, retry) {
           msg.hidden = !text; msg.textContent = text || '';
           if (text && retry) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Opnieuw proberen'; b.addEventListener('click', retry); msg.appendChild(b); }
         },
-        peek: () => ({ t, nowMs, tObs0, tObs1, tRadEnd, tEnd, kind: F ? framesAt(t).kind : null, playing, segs: segs.map(s => s.kind), value: valText, mmh: +rateOf(pinV).toFixed(2), zoom: +(shown.z / zMin()).toFixed(2), cost: +cost.toFixed(2), pinIsPlace, anim: !!anim, label: timeEl.textContent, sub: relEl.textContent }),
+        peek: () => ({ t, nowMs, tObs0, tObs1, tRadEnd, tEnd, kind: F ? framesAt(t).kind : null, playing, loop, paintedAt: +paintedAt.toFixed(2), moves: !!(F && F.motion), segs: segs.map(s => s.kind), value: valText, mmh: +rateOf(pinV).toFixed(2), zoom: +(shown.z / zMin()).toFixed(2), cost: +cost.toFixed(2), pinIsPlace, anim: !!anim, label: timeEl.textContent, sub: relEl.textContent }),
         destroy,
       };
     }
 
-    return { create, parseRadar, parseModel, rateOf, stepOf, rainWords, fmtRate, lutOf, LOOK };
+    return { create, parseRadar, parseModel, softFrame, rateOf, stepOf, rainWords, fmtRate, lutOf, legendPos, classCss, LOOK, LUT_K };
   })();
 
   /* ====================================================================== de pagina's: ophalen en verversen */

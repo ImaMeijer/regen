@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 62;
+const APP_VERSION = 63;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -1830,7 +1830,11 @@ function render() {
     : placeTitle ? [state.loc.admin, when, TEST_RAIN ? 'testregen' : null].filter(Boolean).join(' · ') || ' '
     : state.updated ? `${state.loc.name}${state.loc.admin ? ', ' + state.loc.admin : ''} · ${when}` : state.loc.name;
   $('subtitle').hidden = !!MAP_TABS[state.tab]; // a map fills the page: the place stands under it
-  const infoBtn = $('infoBtn'); if (infoBtn) infoBtn.hidden = state.tab === 'info';
+  // v63: on Wind and on Regen the button in the corner opens the map (while the maps are on); Info is one page back
+  const mapTab = KAARTEN ? MAP_OF[state.tab] : null, mapBtn = mapButton();
+  mapBtn.hidden = !mapTab;
+  if (mapTab) { mapBtn.dataset.tab = mapTab; mapBtn.setAttribute('aria-label', `${TABS[mapTab]} openen`); mapBtn.title = TABS[mapTab]; }
+  const infoBtn = $('infoBtn'); if (infoBtn) infoBtn.hidden = state.tab === 'info' || !!mapTab;
   // sunrise and sunset are cells in the hourly strip now; the full line with twilight only where the hours are
   const sunline = SUNLINE_TABS.has(state.tab);
   $('sunline').hidden = !sunline;
@@ -2093,7 +2097,6 @@ function renderRain(c) {
   }
   ht.appendChild(big); if (sub) ht.appendChild(sub); ht.appendChild(hint); hero.appendChild(ht);
   c.appendChild(hero);
-  if (KAARTEN) c.appendChild(mapLink('rainmap', 'Regenkaart', 'De radar van 2 uur terug tot 2 uur vooruit, en daarna HARMONIE'));
 
   // nowcast card
   const k1 = card('Komende 2 uur', []);
@@ -3501,8 +3504,8 @@ function renderInfo(c) {
 /* ---------------- The maps (v62) ----------------
    The wind map and the rain map. Their code is in kaarten.js, the outline of the country in kaart.js and their styles
    in kaarten.css; all three are fetched when a map is first opened, so a visit without a map does not pay for them.
-   Hidden until tried on a real phone: ?kaarten=1 in the address shows the two entries (on Wind and on Regen) in this
-   browser from then on, ?kaarten=0 hides them again. Unlike the test switches of v61 (devParam) this one works on the
+   Hidden until tried on a real phone: ?kaarten=1 in the address shows the two entries (the button in the corner of
+   Wind and of Regen) in this browser from then on, ?kaarten=0 hides them again. Unlike the test switches of v61 (devParam) this one works on the
    live site too, on purpose: it is how the maps are tried on a phone before everyone gets them. Never inside the iOS
    app, which has no address to type in. The switch goes when the maps are on for everyone. */
 const KAARTEN = (() => {
@@ -3515,6 +3518,7 @@ const KAARTEN = (() => {
   } catch (e) { return false; }
 })();
 const MAP_TABS = { windmap: 'wind', rainmap: 'rain' };
+const MAP_OF = { wind: 'windmap', rain: 'rainmap' }; // the page whose corner button opens which map
 let kaartenReady = null;
 function loadKaarten() {
   if (!kaartenReady) {
@@ -3546,13 +3550,16 @@ function placeWindAt(ms) {
   const v = -a.wind_speed_10m * Math.cos(a.wind_direction_10m * rad) * (1 - f) - b.wind_speed_10m * Math.cos(b.wind_direction_10m * rad) * f;
   return { kmh: a.wind_speed_10m + (b.wind_speed_10m - a.wind_speed_10m) * f, dir: (Math.atan2(-u, -v) / rad + 360) % 360 };
 }
-/* the row on Wind and on Regen that opens a map */
-function mapLink(tab, title, text) {
-  const b = h('button', 'map-link'); b.type = 'button';
-  b.innerHTML = '<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.2l5-2 5 2 5-2v11.6l-5 2-5-2-5 2zM7.5 3.2v11.6M12.5 5.2v11.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-  const words = h('span', 'w'); words.appendChild(h('span', 't', title)); words.appendChild(h('span', 'h', text)); b.appendChild(words);
-  b.insertAdjacentHTML('beforeend', '<svg class="ico chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
-  b.addEventListener('click', () => openPage(tab));
+/* The button in the corner of Wind and of Regen that opens the map, in the place of the info button (v63). It was a
+   row on the page first (v62), but a row pushes everything under it down. Made once, next to the info button. */
+function mapButton() {
+  let b = $('mapBtn');
+  if (!b) {
+    b = h('button', 'info-btn map-btn'); b.id = 'mapBtn'; b.type = 'button'; b.hidden = true;
+    b.innerHTML = '<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.2l5-2 5 2 5-2v11.6l-5 2-5-2-5 2zM7.5 3.2v11.6M12.5 5.2v11.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Kaart</span>';
+    b.addEventListener('click', () => { if (b.dataset.tab) openPage(b.dataset.tab); });
+    const info = $('infoBtn'); info.parentNode.insertBefore(b, info.nextSibling);
+  }
   return b;
 }
 /* The map that is open: its element is kept and put back when the page is drawn again (new data, the minute), so
@@ -3600,7 +3607,6 @@ function renderWind(c, now = new Date()) {
     heroBlock(c, windIcon, `Nu · ${fmtTime(r0.t)} · verwacht`, `${fmtNum(r0.wind_speed_10m, 0)} km/u`, `${beaufort(r0.wind_speed_10m)} Bft uit ${compass(r0.wind_direction_10m)} · stoten ${fmtNum(r0.wind_gusts_10m, 0)} km/u`);
   }
 
-  if (KAARTEN) c.appendChild(mapLink('windmap', 'Windkaart', 'De wind over heel Nederland, tot ruim 2 dagen vooruit'));
   const k1 = card(spanTitle(), []);
   c.appendChild(k1.el);
   // v56 (Ima): no chart any more. The coming hours as a strip of little trees and wind marks (windStrip), and under it
@@ -4488,7 +4494,7 @@ function runTests() {
     placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,
     snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY
   };
-  Object.assign(internals, { KAARTEN, MAP_TABS, loadKaarten, placeWindAt, mapLink, renderMap, mapClose, SUBPAGES, TABS });
+  Object.assign(internals, { KAARTEN, MAP_TABS, MAP_OF, loadKaarten, placeWindAt, mapButton, renderMap, mapClose, SUBPAGES, TABS });
   // the maps are tested too: their files come first (without them the tests of the maps say so)
   return loadKaarten().then(({ K, kaart }) => { internals.Kaarten = K; internals.KAART = kaart; }, () => {}).then(() => new Promise((resolve, reject) => {
     const s = document.createElement('script');

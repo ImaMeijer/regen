@@ -1748,8 +1748,9 @@ window.RegenTests = function runTests(R) {
     eq(R.TABS.windmap, 'Windkaart'); eq(R.TABS.rainmap, 'Regenkaart');
     eq(R.MAP_TABS.windmap, 'wind'); eq(R.MAP_TABS.rainmap, 'rain');
     eq(typeof R.KAARTEN, 'boolean', 'de schakelaar ?kaarten=1');
-    const b = R.mapLink('windmap', 'Windkaart', 'tekst');
-    ok(b.classList.contains('map-link') && /Windkaart/.test(b.textContent) && b.type === 'button');
+    eq(R.MAP_OF.wind, 'windmap'); eq(R.MAP_OF.rain, 'rainmap');
+    const b = R.mapButton();
+    ok(b.id === 'mapBtn' && b.type === 'button' && b === R.mapButton() && b.previousElementSibling === $('infoBtn'), 'één knop, naast de infoknop');
   });
   test('windkaart: Beaufort en kompas zijn die van de app, en de kleur loopt door binnen één windkracht', () => {
     for (let k = 0; k <= 130; k++) eq(KK.Wind.beaufort(k), beaufort(k), `beaufort(${k})`);
@@ -1796,8 +1797,13 @@ window.RegenTests = function runTests(R) {
     near(stepOf(0.1), 16.05, 0.01); eq(stepOf(0.04), 0); near(rateOf(stepOf(3.3)), 3.3, 1e-9);
     eq(rainWords(0), 'Droog'); eq(rainWords(0.5), 'Lichte regen'); eq(rainWords(2), 'Matige regen'); eq(rainWords(5), 'Zware regen'); eq(rainWords(12), 'Zeer zware regen');
     eq(fmtRate(0), '0'); eq(fmtRate(0.34), '0,3'); eq(fmtRate(3.3), '3,3'); eq(fmtRate(12.4), '12');
-    const lut = KK.Regen.lutOf(KK.Regen.LOOK.rain);
-    eq(lut.lut[0] >>> 24, 0, 'droog is doorzichtig'); ok((lut.lut[66] >>> 24) > 200, '1 mm/u dekt'); ok(lut.css[166] !== lut.css[116]);
+    // klassen met een scherpe rand, zoals de radar van het KNMI: binnen een klasse één kleur, op de grens een andere
+    const cls = KK.Regen.LOOK.rain, lut = KK.Regen.lutOf(cls), at = mmh => lut[Math.round(stepOf(mmh) * KK.Regen.LUT_K)];
+    eq(lut[0] >>> 24, 0, 'droog is doorzichtig'); eq(at(0.09) >>> 24, 0, 'onder 0,1 mm/u ook');
+    ok((at(1.5) >>> 24) > 200, '1,5 mm/u dekt'); eq(at(1.1), at(1.9), 'één klasse, één kleur'); ok(at(1.9) !== at(2.1), 'en bij 2 mm/u de volgende');
+    eq(cls.map(c => c[0]).join(), '0.1,0.5,1,2,5,10,20,50,100');
+    eq(KK.Regen.classCss(cls, 7, 1), 'rgba(236,148,131,1)'); eq(KK.Regen.classCss(cls, 0.01), 'rgba(0,0,0,0)');
+    near(KK.Regen.legendPos(cls, 0.1), 0, 1e-9); near(KK.Regen.legendPos(cls, 1), 2 / 9, 1e-9); near(KK.Regen.legendPos(cls, Math.sqrt(2)), 2.5 / 9, 1e-9);
   });
   test('regenkaart: radar en model uit de bytes', () => {
     const n = GRID.nx * GRID.ny, frames = new Uint8Array(3 * n);
@@ -1806,6 +1812,14 @@ window.RegenTests = function runTests(R) {
       observed: ['2026-12-10T19:40Z', '2026-12-10T19:45Z'], nowcast: ['2026-12-10T19:50Z'] }, frames));
     eq(F.nObs, 2); eq(F.times.length, 3); eq(F.times[2] - F.times[1], 300e3);
     eq(F.data[4], 0, 'geen meting tekent als droog'); eq(F.data[3], 116); eq(F.data[2 * n + 5], 6);
+    eq(F.motion, null, 'een bestand zonder beweging: de kaart mengt alleen');
+    // het beeld zoals het getekend wordt: elke cel met een beetje van zijn buren; het tweede beeld is overal 66 en blijft dat
+    KK.Regen.softFrame(F, 1); eq([...F.soft.slice(n, 2 * n)].join(), '66,66,66,66,66,66');
+    KK.Regen.softFrame(F, 0); eq(F.soft[0], 25, 'een droge cel naast natte wordt iets nat: (3 x 0 + 16) x 3 + (3 x 116 + 0), gedeeld door 16'); eq(F.soft[3], 66, 'en een natte naast droge zwakker');
+    eq(F.data[0], 0, 'de meting zelf verandert niet');
+    const moved = KK.Regen.parseRadar(bytesOf('RGR1', { ...GRID, zero: 0.05, per_decade: 50, missing: 255, observed: ['2026-12-10T19:40Z', '2026-12-10T19:45Z'], nowcast: ['2026-12-10T19:50Z'],
+      motion: [[[4, -3], [4, -3], [4, -3], [4, -3]], [[4, -3], [4, -3], [4, -3], [4, -3]]] }, frames));
+    eq(moved.motion.length, 2, 'één verschuiving per paar beelden');
     const mm = new Int16Array(2 * n); mm.set([0, 5, 50, 500, -32768, 2], 0); // stappen van 0,02 mm: 0 / 0,1 / 1 / 10 mm, geen waarde, 0,04 mm
     const M = KK.Regen.parseModel(bytesOf('RGF1', { ...GRID, times: ['2026-12-10T21:00Z', '2026-12-10T22:00Z'], scale: 0.02, missing: -32768 }, mm));
     eq(M.times.length, 2); eq([...M.data.slice(0, 6)].join(), '0,16,66,116,0,0', 'mm in het uur wordt dezelfde trede als bij de radar');
@@ -1826,6 +1840,7 @@ window.RegenTests = function runTests(R) {
       const model = KK.Regen.parseModel(bytesOf('RGF1', { ...GRID, times: ['2026-12-10T20:00Z', '2026-12-10T21:00Z', '2026-12-10T22:00Z'], scale: 0.02, missing: -32768 }, new Int16Array(3 * n).fill(50)));
       rain.setData(radar, model, Date.parse('2026-12-10T19:47Z'));
       const p = rain.peek(); eq(p.kind, 'radar'); eq(p.segs.join(), 'gemeten,radar,model'); eq(p.tObs1, Date.parse('2026-12-10T19:45Z'));
+      ok(!p.playing, 'bij "minder beweging" speelt de kaart niet vanzelf');
       eq(host.querySelector('.wk-cap').textContent, 'Neerslag in Utrecht');
       rain.setTime(Date.parse('2026-12-10T19:41Z'), false); eq(rain.peek().kind, 'gemeten');
       rain.setTime(Date.parse('2026-12-10T21:20Z'), false); eq(rain.peek().kind, 'model');

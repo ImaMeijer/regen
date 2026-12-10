@@ -742,15 +742,12 @@ main.ov .card.hours .hour-strip { padding-top: 6px; }
 .alert-orange { --alert: #ff9f0a; }
 .alert-red { --alert: #ff453a; }
 
-/* ---------- the row that opens a map (Wind, Regen); the maps themselves are in kaarten.css ---------- */
-.map-link {
-  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
-  background: var(--card); border-radius: var(--r-card); padding: var(--sp-3); margin-top: var(--gap-card); min-height: var(--hit);
+/* ---------- the button in the corner of Wind and Regen that opens the map (in the place of the info button);
+   the maps themselves are in kaarten.css ---------- */
+.info-btn.map-btn {
+  width: auto; height: 34px; padding: 0 12px 0 9px; gap: 6px; right: 0;
+  font-size: var(--t-sub); font-weight: 600; background: var(--tint-wash);
 }
-.map-link:active { background: var(--tint-wash); }
-.map-link > .ico { width: 22px; height: 22px; fill: none; color: var(--label-2); }
-.map-link .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.map-link .t { font-size: var(--t-body); font-weight: 600; letter-spacing: -0.01em; }
-.map-link .h { font-size: var(--t-foot); color: var(--label-2); }
-.map-link .chev { width: 14px; height: 14px; fill: none; color: var(--label-3); }
+.info-btn.map-btn:active { background: rgba(255, 255, 255, 0.28); }
+.info-btn.map-btn .ico { width: 18px; height: 18px; fill: none; }
 .wk-wait { margin: var(--sp-6) 0; text-align: center; font-size: var(--t-sub); color: var(--label-2); }
