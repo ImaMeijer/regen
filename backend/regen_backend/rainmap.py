@@ -8,6 +8,11 @@ and the outline of the country: every cell of the map takes the radar pixel unde
 A byte is the intensity: 0 = dry (below ZERO mm/h), 255 = no measurement, else mm/h = ZERO * 10^((byte - 1) /
 PER_DECADE): 0,1 mm/h is 16, 1 mm/h 66, 10 mm/h 116, 100 mm/h 166. A step is 4,7 %, finer than a colour scale shows.
 
+Between two images the showers move, tonight's ones five kilometres in five minutes: more than a shower's core is
+wide. A map that only mixes two images lets a shower fade out in one place and come up in the next. So the map also
+gets, for every pair of images that follow each other, how the pattern moved (`motion`): then it can shift both images
+to the moment in between before it mixes them.
+
 `RainMap` keeps the newest KEEP measured images (two hours and the image at their start), in memory and in one file,
 so a restart has them at once. history.History hands it every measured image; the nowcast comes from the store when
 the map is asked for (`body`)."""
@@ -60,6 +65,61 @@ def to_bytes(rate: np.ndarray) -> np.ndarray:
     return np.where(ok, out, MISSING).astype(np.uint8)
 
 
+MOTION_MAX = 14          # cells in one step: a pattern does not move faster than this (170 km/h in five minutes)
+MOTION_MIN_WET = 0.01    # a part of the map needs this share of wet cells to say how it moves
+MOTION_MIN_PEAK = 0.35   # and the two images have to look alike this much (correlation at the best shift)
+
+
+def _shift(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
+    """How the pattern of `a` lies in `b`: (cells to the east, cells to the north, how alike 0..1). The peak of the
+    cross-correlation within MOTION_MAX cells, with a parabola through its neighbours for the part of a cell."""
+    a = a - a.mean()
+    b = b - b.mean()
+    norm = float(np.sqrt((a * a).sum() * (b * b).sum()))
+    if norm <= 0:
+        return 0.0, 0.0, 0.0
+    w = MOTION_MAX
+    c = np.fft.irfft2(np.conj(np.fft.rfft2(a)) * np.fft.rfft2(b), s=a.shape)
+    c = np.roll(np.roll(c, w, 0), w, 1)[:2 * w + 1, :2 * w + 1]
+    j, i = np.unravel_index(int(np.argmax(c)), c.shape)
+
+    def part(m, p0, q):
+        d = m - 2 * p0 + q
+        return 0.0 if d == 0 else float(np.clip(0.5 * (m - q) / d, -0.5, 0.5))
+
+    dy = j - w + (part(c[j - 1, i], c[j, i], c[j + 1, i]) if 0 < j < 2 * w else 0.0)
+    dx = i - w + (part(c[j, i - 1], c[j, i], c[j, i + 1]) if 0 < i < 2 * w else 0.0)
+    return float(dx), float(dy), float(c[j, i] / norm)
+
+
+def motion(a: np.ndarray, b: np.ndarray) -> list[list[float]]:
+    """How the showers moved from image a to image b (bytes of the map): four shifts [cells east, cells north], for
+    the south-west, south-east, north-west and north-east quarter of the map. The map lets the shift run on smoothly
+    between the middles of the quarters, so a flow that turns over the country is followed. A quarter with hardly
+    any rain, or where the two images do not look alike, takes the shift of the whole map; when that is not clear
+    either the shift is zero and the map only mixes."""
+    fa = np.where(a == MISSING, 0, a).astype(np.float32)
+    fb = np.where(b == MISSING, 0, b).astype(np.float32)
+    wet = float(((fa > 0) | (fb > 0)).mean())
+    # one shower on a dry map still shows how it moves; a few loose wet cells (clutter) do not
+    gx, gy, peak = _shift(fa, fb) if wet >= MOTION_MIN_WET / 20 else (0.0, 0.0, 0.0)
+    if peak < MOTION_MIN_PEAK:
+        gx = gy = 0.0
+    out = []
+    hy, hx = NY // 2, NX // 2
+    for rows in (slice(0, hy), slice(hy, NY)):
+        for cols in (slice(0, hx), slice(hx, NX)):
+            qa, qb = fa[rows, cols], fb[rows, cols]
+            dx, dy = gx, gy
+            if peak >= MOTION_MIN_PEAK and float(((qa > 0) | (qb > 0)).mean()) >= MOTION_MIN_WET:
+                qx, qy, qp = _shift(qa, qb)
+                # a quarter may differ from the whole, but not wildly: a wrong match would tear the picture
+                if qp >= MOTION_MIN_PEAK and abs(qx - gx) <= 4 and abs(qy - gy) <= 4:
+                    dx, dy = qx, qy
+            out.append([round(dx, 2), round(dy, 2)])
+    return out
+
+
 def iso(t: dt.datetime) -> str:
     return t.astimezone(UTC).strftime('%Y-%m-%dT%H:%MZ')
 
@@ -73,6 +133,7 @@ class RainMap:
         self.frames: dict[dt.datetime, np.ndarray] = {}   # end of the five minutes -> (NY, NX) uint8
         self._index: tuple | None = None                  # (what the grid is, rows, cols, inside)
         self._nowcast: tuple | None = None                # (key, times, frames) of the nowcast made last
+        self._motion: dict[tuple, list] = {}              # (what the two images are) -> motion, made once per pair
         self._load()
 
     def _load(self) -> None:
@@ -149,13 +210,25 @@ class RainMap:
             if key == have:
                 return key, None
             ntimes, nframes = self._nowcast_frames(nowcast, ends[-1])
+            # how the showers move from every image to the next: once per pair, kept while the pair is there
+            names = [('m', e) for e in ends] + [('n', nowcast.issued, t) for t in ntimes]
+            frames = [self.frames[e] for e in ends] + nframes
+            pairs = list(zip(names, names[1:]))
+            self._motion = {k: v for k, v in self._motion.items() if k in set(pairs)}
+            for k, (pair, fa, fb) in enumerate(zip(pairs, frames, frames[1:])):
+                if pair not in self._motion:
+                    self._motion[pair] = motion(fa, fb)
             head = {
                 'version': 1, 'nx': NX, 'ny': NY,
                 'lat0': round(NL_BOX[0] + 0.5 * (NL_BOX[1] - NL_BOX[0]) / NY, 6), 'lon0': round(NL_BOX[2] + 0.5 * (NL_BOX[3] - NL_BOX[2]) / NX, 6),
                 'dlat': round((NL_BOX[1] - NL_BOX[0]) / NY, 6), 'dlon': round((NL_BOX[3] - NL_BOX[2]) / NX, 6),
                 'zero': ZERO, 'per_decade': PER_DECADE, 'missing': MISSING, 'unit': 'mm/h', 'step_minutes': 5,
                 'observed': [iso(e) for e in ends], 'nowcast': [iso(t) for t in ntimes],
-                'nowcast_issued': iso(nowcast.issued) if nowcast else None, 'attribution': ATTRIBUTION,
+                'nowcast_issued': iso(nowcast.issued) if nowcast else None,
+                # per pair of images that follow each other (measured, then nowcast): [[east, north] x 4] in cells, for
+                # the quarters SW, SE, NW, NE (see `motion`)
+                'motion': [self._motion[p] for p in pairs],
+                'attribution': ATTRIBUTION,
             }
             hb = json.dumps(head, separators=(',', ':')).encode()
             return key, MAGIC + len(hb).to_bytes(4, 'little') + hb + b''.join(self.frames[e].tobytes() for e in ends) + b''.join(f.tobytes() for f in nframes)

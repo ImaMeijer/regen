@@ -139,6 +139,11 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
   zijn 6,9 MB, met gzip ±1 MB op een buiige avond. De server bewaart de 25 gemeten beelden in het geheugen en in
   `regenkaart/gemeten.npz`, zodat een herstart ze meteen heeft; ontbreekt er een van de laatste 2 uur, dan haalt het
   aanvullen na een start hem opnieuw op. `ETag` en `304`; `503` zolang er geen beeld is.
+  In de kop staat ook `motion`: voor elk paar opeenvolgende beelden hoe de buien verschoven zijn, als vier verschuivingen
+  `[cellen oost, cellen noord]` voor het zuidwestelijke, zuidoostelijke, noordwestelijke en noordoostelijke kwart van de
+  kaart (de piek van de kruiscorrelatie, per paar één keer uitgerekend). De kaart schuift daarmee beide beelden naar het
+  moment ertussen voordat ze mengt, zodat een bui verschuift in plaats van hier uit te doven en daar op te komen. Een
+  kwart met nauwelijks regen neemt de verschuiving van de hele kaart; lijken de beelden niet op elkaar, dan is ze nul.
 - Alle zeven: `Cache-Control: max-age=300`; `503` zolang er nog geen run is, `404` buiten Nederland (de kaartvelden niet). `/health`
   toont onder `models` per model de nieuwste run en de leeftijd, en telt ze sinds app-versie 53 mee voor `ok` (zie API).
 

@@ -104,6 +104,40 @@ def test_the_nowcast_follows_the_newest_measurement(tmp):
     assert key2 != key and parts(raw2)[0]['nowcast'][0] == '2026-12-03T12:20Z', 'a new measurement takes the place of a nowcast image'
 
 
+def test_motion_is_how_the_pattern_moved():
+    rng = np.random.default_rng(7)
+    a = np.zeros((rm.NY, rm.NX), np.uint8)
+    for _ in range(60):   # showers of a few km, all over the map
+        j, i, r = rng.integers(20, rm.NY - 20), rng.integers(20, rm.NX - 20), rng.integers(3, 9)
+        a[j - r:j + r, i - r:i + r] = rng.integers(20, 120)
+    b = np.roll(np.roll(a, -3, axis=0), 4, axis=1)   # 4 cells to the east, 3 to the south
+    m = rm.motion(a, b)
+    assert len(m) == 4 and all(abs(dx - 4) < 0.2 and abs(dy + 3) < 0.2 for dx, dy in m), m
+    assert rm.motion(a, a) == [[0.0, 0.0]] * 4
+    dry = np.zeros_like(a)
+    assert rm.motion(dry, dry) == [[0.0, 0.0]] * 4, 'nothing to follow: no shift'
+    assert rm.motion(a, rng.integers(0, 2, a.shape).astype(np.uint8) * 50) == [[0.0, 0.0]] * 4, 'two images that are not alike: only mixing'
+    # rain only in the south-west: the dry quarters take the shift of the whole map
+    sw = np.zeros_like(a)
+    sw[:rm.NY // 2, :rm.NX // 2] = a[:rm.NY // 2, :rm.NX // 2]
+    m = rm.motion(sw, np.roll(sw, 2, axis=1))
+    assert all(abs(dx - 2) < 0.3 and abs(dy) < 0.3 for dx, dy in m), m
+
+
+def test_the_map_says_how_each_image_moves_to_the_next(tmp):
+    m = rm.RainMap(str(tmp / 'regenkaart'))
+    r, c = AMSTERDAM_CELL
+    blob = lambda dc: {(r + j, c + dc + i): 100 for j in range(-6, 7) for i in range(-6, 7)}   # noqa: E731
+    for k in range(3):   # a shower of 13 km that goes 2 km to the east every five minutes
+        m.add(measured(tmp, T0 + MIN5 * k, blob(2 * k)))
+    now = read_nowcast(write_radar(str(tmp / 'RAD_NL25_RAC_FM_m.h5'), [(knmi_stamp(T0 + MIN5 * (2 + k)), blob(4 + 2 * k)) for k in range(3)]))
+    head, a = parts(m.body(now)[1])
+    assert len(head['observed']) == 3 and len(head['nowcast']) == 2
+    assert len(head['motion']) == 4, 'one per pair of images: measured to measured, measured to nowcast, nowcast to nowcast'
+    for pair in head['motion']:
+        assert len(pair) == 4 and all(abs(dx - 2) < 0.35 and abs(dy) < 0.6 for dx, dy in pair), head['motion']
+
+
 def test_history_hands_the_images_on_and_asks_again_for_what_the_map_misses(tmp, monkeypatch):
     h = History(str(tmp))
     now = dt.datetime.now(UTC).replace(second=0, microsecond=0)
