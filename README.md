@@ -912,3 +912,11 @@ Ima vroeg (10 december 2026): "weet je trouwens zeker dat de luchtdruklijnen uit
 - **Geen druk bij deze run** (of niet op te halen): geen lijnen, en de knop zegt "Geen luchtdruk" in plaats van aan te staan boven een kaart zonder lijnen. De kaart probeert het na 5 minuten opnieuw.
 - Info zegt erbij dat de lijnen uit dezelfde berekening komen als de wind, en dat de wind vlak boven de grond de lijnen niet precies volgt (wrijving).
 - Cache v65. Zelftests: 125 (de kaartentest kijkt of de druk van een andere run niet getekend wordt). Backend: 95 tests.
+
+## Versie 66: de lijn blijft staan, en "verder vooruit" op de regenkaart
+
+Op verzoek van Ima (12 december 2026), na de eerste build in TestFlight, voor de winkel:
+
+- **De lijn in de grafieken blijft staan.** Wie over een grafiek veegt en loslaat, ziet de stippellijn, de uitlezing in de tegel en de lijnen van de grafieken die meebewegen staan op het gekozen uur. Tot versie 65 sprong alles 1,8 seconde na het loslaten terug naar nu. Nu gebeurt dat pas als je de pagina verlaat (een nieuwe pagina tekent haar grafieken opnieuw), bij het verversen, of met Escape. Een aanraking die scrollen blijkt (`pointercancel`) zet de lijn terug waar hij voor die aanraking stond. Met een muis blijft het zweven: van de grafiek af is terug naar nu. Hetzelfde geldt voor de windstrook op Wind; daar gaat een uur dat met het toetsenbord gekozen is nog wel terug als de focus weggaat.
+- **Regenkaart: "verder vooruit" in plaats van "HARMONIE".** Het derde stuk van de tijdbalk heet nu *verder vooruit*, naast *gemeten* en *radar vooruit*; een modelnaam zegt de gebruiker niets. Staat de balk daar, dan zegt de regel eronder "verwachting van het weermodel · gemiddeld over dit uur". Info noemt HARMONIE nog wel, als het model achter *verder vooruit*.
+- Cache v66.

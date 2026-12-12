@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 65;
+const APP_VERSION = 66;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -781,21 +781,21 @@ function windStrip(host, spec) {
   }
   host._scrubTo = t => { if (t == null) clear(); else showAtTime(t, true); };
   const showAt = clientX => { const r = svg.getBoundingClientRect(); showAtTime(tAt(clamp((clientX - r.left) * (W / r.width), PAD, W - PAD)), false); };
-  let clearTimer = null;
-  hit.addEventListener('pointermove', e => { clearTimeout(clearTimer); showAt(e.clientX); });
-  hit.addEventListener('pointerdown', e => { clearTimeout(clearTimer); showAt(e.clientX); });
+  // v66: as the charts, the hour stays chosen after the finger lets go, until you leave the page
+  let before = -1, byKey = false;
+  hit.addEventListener('pointermove', e => { byKey = false; showAt(e.clientX); });
+  hit.addEventListener('pointerdown', e => { byKey = false; before = sel; showAt(e.clientX); });
   hit.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') clear(); });
-  hit.addEventListener('pointerup', () => { clearTimeout(clearTimer); clearTimer = setTimeout(clear, 1800); });
-  hit.addEventListener('pointercancel', clear);
+  hit.addEventListener('pointercancel', () => { if (before < 0) clear(); else showAtTime(hours[before].t.getTime(), false); });
   // the keyboard: left and right walk the hours, Escape or leaving the strip goes back to now
   host.tabIndex = 0; host.setAttribute('role', 'group'); host.setAttribute('aria-label', spec.aria || '');
   host.onkeydown = e => {
     if (e.key === 'Escape') { clear(); return; }
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    e.preventDefault();
+    e.preventDefault(); byKey = true;
     showAtTime(hours[clamp(sel + (e.key === 'ArrowRight' ? 1 : -1), 0, hours.length - 1)].t.getTime(), false);
   };
-  host.onblur = clear;
+  host.onblur = () => { if (byKey) clear(); }; // a finger's choice stays when the focus moves on
   host.appendChild(svg);
   return { svg, every, box };
 }
@@ -1060,7 +1060,7 @@ function drawChart(host, spec) {
   svg.appendChild(dots);
   const hit = svgEl('rect', { class: 'hit', x: m.left, y: m.top - 16, width: pw, height: ph + 16 + 24 });
   svg.appendChild(hit);
-  let lifted = null;
+  let lifted = null, held = null; // held: the moment the line stands on (ms), null at rest
   if (spec.group) host.dataset.group = spec.group; else delete host.dataset.group;
 
   const lineSeries = spec.series.filter(s => s.kind === 'line');
@@ -1068,6 +1068,7 @@ function drawChart(host, spec) {
 
   /* show the readout for time t (ms). silent = only move the marker (used by linked charts). */
   function showAtTime(t, silent) {
+    held = t;
     const tip = tooltipEl();
     if (!silent) tip.textContent = '';
     let anchorX, anchorY = m.top, labelT, point = null;
@@ -1138,11 +1139,14 @@ function drawChart(host, spec) {
   function showAt(clientX) {
     const rect = svg.getBoundingClientRect();
     const px = (clientX - rect.left) * (W / rect.width);
-    const t = xInv(clamp(px, m.left, m.left + pw));
+    showTime(xInv(clamp(px, m.left, m.left + pw)));
+  }
+  function showTime(t) {
     showAtTime(t, false);
     if (spec.group) for (const other of document.querySelectorAll(`.chart[data-group="${spec.group}"]`)) if (other !== host && other._scrubTo) other._scrubTo(t);
   }
   function clearLocal() {
+    held = null;
     hideTooltip(); heroRest(heroEl(host)); dots.textContent = ''; resetMarker();
     if (lifted) { lifted.classList.remove('lift'); lifted = null; }
     if (spec.onScrub) spec.onScrub(null);
@@ -1152,12 +1156,14 @@ function drawChart(host, spec) {
     if (spec.group) for (const other of document.querySelectorAll(`.chart[data-group="${spec.group}"]`)) if (other !== host && other._scrubTo) other._scrubTo(null);
   }
   host._scrubTo = t => { if (t == null) clearLocal(); else showAtTime(t, true); };
-  let clearTimer = null;
-  hit.addEventListener('pointermove', e => { clearTimeout(clearTimer); showAt(e.clientX); });
-  hit.addEventListener('pointerdown', e => { clearTimeout(clearTimer); showAt(e.clientX); });
+  /* v66 (Ima, 12 December): the line stays where the finger let go, until you leave the page (a new page draws
+     its charts anew). Until v65 it went back to now 1,8 s after lifting the finger. A touch that turns out to be
+     scrolling (pointercancel) puts the line back where it stood before that touch. A mouse still only hovers. */
+  let before = null;
+  hit.addEventListener('pointermove', e => { showAt(e.clientX); });
+  hit.addEventListener('pointerdown', e => { before = held; showAt(e.clientX); });
   hit.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') clear(); });
-  hit.addEventListener('pointerup', () => { clearTimeout(clearTimer); clearTimer = setTimeout(clear, 1800); });
-  hit.addEventListener('pointercancel', clear);
+  hit.addEventListener('pointercancel', () => { if (before == null) clear(); else showTime(before); });
   host.appendChild(svg);
   return { svg, scale: sc };
 }
@@ -3486,7 +3492,7 @@ function renderInfo(c) {
 
   sec('Windkaart en regenkaart', [
     '<b>Windkaart</b> (de knop Kaart op Wind): de wind van HARMONIE over heel Nederland, van nu tot ruim 2 dagen vooruit. De kleur is de windkracht en loopt door: een harde 5 Bft heeft een andere kleur dan een zachte. De witte sporen stromen met de wind mee; hoe harder de wind, hoe langer en sneller het spoor. De knop <b>Luchtdruk</b> tekent de isobaren, de lijnen van gelijke druk op zeeniveau: om de 1 hPa, of om de 2 of 5 als er veel op de kaart staan. De lijnen komen altijd uit dezelfde berekening van HARMONIE als de wind eronder; is die druk er niet, dan zegt de knop "Geen luchtdruk". Vlak boven de grond volgt de wind de lijnen niet precies: door de wrijving buigt hij iets naar de lage druk toe.',
-    '<b>Regenkaart</b> (de knop Kaart op Regen): drie bronnen op één tijdbalk. Eerst de gemeten radar van de afgelopen 2 uur, dan dezelfde radar 2 uur vooruit gerekend, en daarna de neerslag van HARMONIE per uur. De kaart speelt de radar vanzelf af, van 2 uur terug tot 2 uur vooruit, steeds opnieuw; sleep de balk naar HARMONIE om verder vooruit te kijken. De streep onder de balk zegt welke het is: doorgetrokken is gemeten, streepjes zijn de radar vooruit, stippen het model. Een uur van HARMONIE is het gemiddelde over dat hele uur; een bui is daar breder en zwakker dan op de radar.',
+    '<b>Regenkaart</b> (de knop Kaart op Regen): drie bronnen op één tijdbalk. Eerst de gemeten radar van de afgelopen 2 uur, dan dezelfde radar 2 uur vooruit gerekend, en daarna, onder <i>verder vooruit</i>, de neerslag per uur van het weermodel HARMONIE, tot ongeveer twee dagen vooruit. De kaart speelt de radar vanzelf af, van 2 uur terug tot 2 uur vooruit, steeds opnieuw; sleep de balk naar <i>verder vooruit</i> om verder te kijken. De streep onder de balk zegt welke het is: doorgetrokken is gemeten, streepjes zijn de radar vooruit, stippen het model. Een uur van HARMONIE is het gemiddelde over dat hele uur; een bui is daar breder en zwakker dan op de radar.',
     'Tik op een kaart om de stip te verzetten; onder de kaart staat wat er op die plek gebeurt. Op je eigen plaats is de wind hetzelfde getal als op Wind; elders is het het gemiddelde over 4 km. Knijp om in te zoomen of tik twee keer; de staafjes en de lijn in de tijdbalk zijn de regen en de wind op de stip.',
     'De ondergrond: de kust en de grenzen van Nederland komen van het <a href="https://www.cbs.nl/nl-nl/dossier/nederland-regionaal/geografische-data" target="_blank" rel="noopener">CBS en het Kadaster</a> (CC BY 4.0, via PDOK), die van de buurlanden van <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (publiek domein). De app heeft de lijnen vereenvoudigd.',
   ]);

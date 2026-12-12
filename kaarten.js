@@ -1358,7 +1358,7 @@ const RegenKaarten = (() => {
         // de namen van de stukken, de dagen in het modelstuk en het streepje van nu
         zonesEl.textContent = '';
         const w = scrub.clientWidth, add = (cls, left, text, width) => { const e = document.createElement('span'); e.className = cls; e.style.left = `${left.toFixed(1)}px`; if (width != null) e.style.width = `${width.toFixed(1)}px`; e.textContent = text; zonesEl.appendChild(e); return e; };
-        const names = { gemeten: 'gemeten', radar: 'radar vooruit', model: 'HARMONIE' };
+        const names = { gemeten: 'gemeten', radar: 'radar vooruit', model: 'verder vooruit' }; // v66: geen modelnaam op de balk (Ima)
         for (const s of segs) add(`zone ${s.kind}`, s.x0 * w, names[s.kind], (s.x1 - s.x0) * w);
         add('nu', xOf(nowMs), 'nu');
         const seg = segs.find(s => s.kind === 'model');
@@ -1424,7 +1424,7 @@ const RegenKaarten = (() => {
         if (atNow) { label = 'Nu'; sub = `${DAYS[new Date(nowMs).getDay()].toLowerCase()} ${clock(nowMs)} · radar van ${clock(tObs1)}`; }
         else if (fr.kind === 'model') {
           const k = fr.f > 0.5 ? fr.b : fr.a, end = M.times[k];
-          label = `${dayWord(end - 1, nowMs)} ${clock(end - HOUR)}–${clock(end)}`; sub = 'HARMONIE · gemiddeld over dit uur';
+          label = `${dayWord(end - 1, nowMs)} ${clock(end - HOUR)}–${clock(end)}`; sub = 'verwachting van het weermodel · gemiddeld over dit uur';
         } else {
           const ms = Math.round(t / (5 * MIN)) * 5 * MIN, mins = Math.round((ms - nowMs) / MIN);
           label = `${dayWord(ms, nowMs)} ${clock(ms)}`;
