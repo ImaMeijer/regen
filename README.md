@@ -920,3 +920,11 @@ Op verzoek van Ima (12 december 2026), na de eerste build in TestFlight, voor de
 - **De lijn in de grafieken blijft staan.** Wie over een grafiek veegt en loslaat, ziet de stippellijn, de uitlezing in de tegel en de lijnen van de grafieken die meebewegen staan op het gekozen uur. Tot versie 65 sprong alles 1,8 seconde na het loslaten terug naar nu. Nu gebeurt dat pas als je de pagina verlaat (een nieuwe pagina tekent haar grafieken opnieuw), bij het verversen, of met Escape. Een aanraking die scrollen blijkt (`pointercancel`) zet de lijn terug waar hij voor die aanraking stond. Met een muis blijft het zweven: van de grafiek af is terug naar nu. Hetzelfde geldt voor de windstrook op Wind; daar gaat een uur dat met het toetsenbord gekozen is nog wel terug als de focus weggaat.
 - **Regenkaart: "verder vooruit" in plaats van "HARMONIE".** Het derde stuk van de tijdbalk heet nu *verder vooruit*, naast *gemeten* en *radar vooruit*; een modelnaam zegt de gebruiker niets. Staat de balk daar, dan zegt de regel eronder "verwachting van het weermodel · gemiddeld over dit uur". Info noemt HARMONIE nog wel, als het model achter *verder vooruit*.
 - Cache v66.
+
+## Versie 67: een nieuw icoon, de boom in de regen bij nacht
+
+Op verzoek van Ima (12 december 2026), vlak voor het insturen bij Apple: het wolkje was niet eigen genoeg. Het nieuwe icoon is de boom van Wind (`makeTree`, van iets boven gezien, dezelfde vorm en kleuren) in de regen bij nacht: een donkerblauwe lucht (#1d3354 naar #0a1426), lichtblauwe regenstrepen en spatkringen op de grond, zoals de boom op Wind er bij regen uitziet. Gekozen uit vier ontwerpen (blauw met witte regen, nacht, wolk boven de boom, lichtblauw).
+
+- `icon.svg` en `website/icon.svg`: het nieuwe icoon met ronde hoeken (beginscherm, favicon, de kop van regenapp.nl).
+- `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png`: hetzelfde, 1024 × 1024, vierkant en zonder transparantie (iOS rondt zelf af).
+- Cache v67.
