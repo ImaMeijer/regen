@@ -12,9 +12,9 @@ Per run one small file, <data>/onderzoek/<kind>/<YYYYMM>/<YYYYMMDDHH>.npz (kind:
         (ensemble only), crop, file.
 
 The model worker writes it right after a run is processed (models.ModelWorker.keep_rain); a failure here never stops
-the processing. Nothing here is ever pruned. Measured on the run of 3 December 2026, 13 UTC (rain on a sixth of the
-box): 76 kB for the deterministic run, and about 450 kB for an ensemble file (estimated from that run, six members).
-Less on a dry day; at most about 5 GB a year together."""
+the processing. Nothing here is ever pruned. Measured: 76 kB for the deterministic run of 3 December 2026, 13 UTC
+(rain on a sixth of the box); on the server on 14 December (rain on three quarters of the box) 84 kB a run on average
+and 800 kB an ensemble file. If every day were that wet it would be 8 GB a year together; less in practice."""
 from __future__ import annotations
 
 import datetime as dt

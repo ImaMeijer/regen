@@ -103,9 +103,11 @@ prioriteit, eigen MQTT-client-id, geheugen tot 2,5 GB). Het schrijft naar `model
   van een mm in het uur vóór elke stap (65535 = geen waarde), (stap, rij, kolom) voor de run en (lid, stap, rij,
   kolom) voor het ensemble; `meta` is JSON met run, stappen, leden en uitsnede. Lezen met `research.load_rain`. Voor
   het onderzoek naar een betere regenverwachting voor de komende twee uur: de runopslag bewaart een run 30 uur en het
-  KNMI het ensemble ±4,5 dag, dus wat niet meteen bewaard wordt is weg. Gemeten op de run van 3 december 13 UTC: 76 kB
-  per run, ±450 kB per ensemblebestand (geschat); samen hoogstens ±5 GB per jaar. Staat niet in de reservekopie. Een
-  fout bij het bewaren stopt de verwerking van de run niet.
+  KNMI het ensemble ±4,5 dag, dus wat niet meteen bewaard wordt is weg. Gemeten op de server op 14 december (regen op
+  driekwart van het gebied): gemiddeld 84 kB per run en 800 kB per ensemblebestand; was elke dag zo nat, dan is dat
+  samen ±8 GB per jaar, in de praktijk minder (50 GB vrij). Staat niet in de reservekopie. Een fout bij het bewaren
+  stopt de verwerking van de run niet. Bij het uitrollen op 14 december zijn de runs die er nog stonden met de hand
+  bewaard: de reeks begint bij de run van 13 december 03 UTC, het ensemble bij 14 december 02 UTC.
 
 Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij Open-Meteo las:
 
