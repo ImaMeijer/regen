@@ -21,6 +21,44 @@ volmaakt. **FSS** op de kaart (Fractions Skill Score): 1 is gelijk aan de meting
 naast de verwachting valt telt bij een venster van 5 km niet dubbel fout. **Nat oppervlak**: het oppervlak boven een
 drempel in de verwachting gedeeld door het gemeten oppervlak; 1 is evenveel.
 
+## De steekproef (gekozen 14 december 2026)
+
+200 radardagen in `verificatie/nowcast/steekproef.csv`, gekozen met `meet_nowcast.py kies` uit de uurmetingen van de
+KNMI-stations (uurgegevens, 33 stations met een regenmeter), dus zonder naar een verwachting of naar de radar te
+kijken. Een radardag loopt van 08:00 tot 08:00 UTC.
+
+**Soort dag**, uit de stationsuren van die dag:
+
+- **droog:** minder dan 2 % van de stationsuren nat (minstens 0,1 mm);
+- **buiig:** anders, als van de natte stationsuren minstens de helft hoogstens een half uur regen had, of als er
+  op minstens 3 stationsuren onweer was;
+- **aaneengesloten:** de rest.
+
+Op de twee dagen van de proefmeting klopt dat: 1 december (front) heeft 21 % korte natte uren, 10 december (buien)
+59 %. Het weercodeveld (WW) is in de uurgegevens leeg, daarom deze omweg.
+
+**Gelaagd**, met een vast zaadje (20261214): per halfjaar (zomer april tot en met september, winter oktober tot en met
+maart) 100 dagen, waarvan 10 droog en 90 nat, gelijk verdeeld over buiig en aaneengesloten. In de zomer waren er maar
+34 aaneengesloten dagen; die zitten er allemaal in, en de zomer heeft daarom 56 buiige dagen.
+
+| | buiig | aaneengesloten | droog | samen |
+|---|---|---|---|---|
+| zomer | 56 | 34 | 10 | 100 |
+| winter | 45 | 45 | 10 | 100 |
+
+Uit 611 dagen (8 april 2025, de eerste dag van de menging, tot en met 11 december 2026, de laatste met volledige
+uurgegevens). 1 en 10 december 2026 zijn uitgesloten: die zijn bij het beproeven al bekeken. Op 36 dagen komt de
+regen op uit een droge ochtend.
+
+**Drie delen in de tijd.** Leren: tot en met 31 december 2025 (91 dagen). Kiezen: 1 januari tot en met 31 mei 2026
+(50 dagen). Toetsen: vanaf 1 juni 2026 (59 dagen). Elk deel heeft zomer en winter. De toetsperiode blijft dicht tot
+de methoden vastliggen: `score` laat haar weg, behalve met `--toets`. De dagen worden in die volgorde opgehaald:
+eerst leren en kiezen, in willekeurige volgorde, dan toetsen.
+
+**Ophalen.** Elke nacht tussen 22:00 en 07:00 met de geplande Windows-taak "Regen - regenverwachting ophalen" op de
+laptop van Ima (loopt af op 31 december 2026). Hoogstens één verzoek per 8 seconden aan de API, zodat de server
+ruim genoeg overhoudt van de 1.000 per uur. Een dag duurt ±7 minuten; de hele steekproef ±3 nachten.
+
 ## Proefmeting van 14 december 2026: twee dagen
 
 Bedoeld om het script te beproeven. Twee dagen in december zeggen niets over de zomer en weinig over het gemiddelde.
@@ -95,6 +133,16 @@ Bedoeld om het script te beproeven. Twee dagen in december zeggen niets over de 
 
 ### Bij het bouwen gevonden
 
-Het proefproduct van het KNMI veranderde tussen 1 en 10 december 2026 van vorm: eerst `precip_intensity` in mm/u met
-`lat` en `lon`, daarna `precip_accum` in mm per 5 minuten met `latitude` en `longitude`, op hetzelfde rooster. Het
-script leest beide. Een dag kost ±95 verzoeken en ±1,8 GB aan bestanden en duurt 4 tot 5 minuten.
+De bestanden van het KNMI veranderden in de loop van de tijd. Het script leest alle vormen en zet alles op hetzelfde
+rooster (nagekeken: 10 december geeft met de nieuwe code precies dezelfde getallen):
+
+- **Menging, 2025** (gezien 8 april en 15 juli): `precip_intensity` in mm/u op het radarrooster (765 × 700 cellen
+  van 1 km, poolstereografisch).
+- **Menging, 1 december 2026:** `precip_intensity` in mm/u op een rooster in lengte en breedte (780 × 780).
+- **Menging, 10 december 2026:** `precip_accum` in mm per 5 minuten op dat rooster.
+- **Radar en radarverwachting, 2025:** de grootheid heet `ACCUMULATION_[MM]` in plaats van `PRECIP_[MM]`, en de maat
+  van de aarde in de projectie staat in km (`+a=6378.14`) in plaats van in meter met `+units=km`. De lezer van de
+  server deelt die door 1000, waardoor elk punt buiten het rooster viel; het script vangt dat op. De server leest
+  alleen nieuwe bestanden en heeft er geen last van.
+
+Een dag kost ±48 verzoeken aan de API en ±1,8 GB aan bestanden (die na het uitlezen weggaan).

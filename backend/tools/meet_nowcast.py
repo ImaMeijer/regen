@@ -2,8 +2,13 @@
 
 Fase 1 van het onderzoek naar een betere regenverwachting voor de komende twee uur (14 december 2026).
 
-    python -I backend/tools/meet_nowcast.py haal 2026-12-10 [meer dagen]   # ophalen en uitlezen
-    python -I backend/tools/meet_nowcast.py score [dagen]                  # tellen; zonder dagen: alles wat er is
+    python -I backend/tools/meet_nowcast.py kies                           # de steekproef kiezen (één keer)
+    python -I backend/tools/meet_nowcast.py nacht --venster 22:00-07:00    # de steekproef ophalen, zolang het venster duurt
+    python -I backend/tools/meet_nowcast.py haal 2026-12-10 [meer dagen]   # losse dagen ophalen en uitlezen
+    python -I backend/tools/meet_nowcast.py score [--toets] [dagen]        # tellen; zonder dagen: de steekproef
+
+De steekproef (`verificatie/nowcast/steekproef.csv`, in git) is gekozen uit de uurmetingen van de KNMI-stations, dus
+zonder naar een verwachting te kijken; zie `kies`. De dagen van de toetsperiode tellen pas mee met --toets.
 
 Een radardag loopt van 08:05 UTC tot 08:00 UTC de dag erna, zoals de dagbestanden van het KNMI
 (`nl_rdr_data_rtcor_5m_tar`). Per dag 23 uitgiften, elk heel uur van 08:00 tot en met 06:00; elke verwachting wordt
@@ -44,7 +49,8 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 from regen_backend.config import settings  # noqa: E402
 from regen_backend.harmonie import NL_BOX  # noqa: E402
 from regen_backend.knmi import KnmiError, OpenDataClient, is_throttle  # noqa: E402
-from regen_backend.radar import read_nowcast, read_rtcor  # noqa: E402
+from regen_backend.geo import PolarStereographic, parse_proj4  # noqa: E402
+from regen_backend.radar import Nowcast, _calibration, _text, parse_knmi_time, read_grid  # noqa: E402
 
 UTC = dt.timezone.utc
 LEADS = list(range(5, 125, 5))                    # minuten vooruit
@@ -53,6 +59,8 @@ THRESHOLDS = [0.1, 1.0, 5.0]                      # mm/u
 SCALES = [1, 5, 15, 45]                           # breedte van het venster in cellen (±km)
 METHODS = ['blijft', 'radar', 'lid', 'gemidd']
 PAUSE = 1.5                                       # seconden tussen twee bestanden
+REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
+SAMPLE = os.path.join(REPO, 'verificatie', 'nowcast', 'steekproef.csv')
 
 
 def out_dir() -> str:
@@ -86,6 +94,30 @@ def fetch(client: OpenDataClient, dataset: str, version: str, name: str, folder:
     raise KnmiError(f'{name} niet opgehaald')
 
 
+# Het rooster in lengte en breedte van de mengverwachting sinds ergens tussen juli 2025 en december 2026 (780 x 780
+# cellen); het gemeenschappelijke rooster is het deel daarvan binnen NL_BOX, ook voor de dagen waarop de menging nog op
+# het radarrooster stond.
+BLEND_LAT = 48.9955 + 0.009 * np.arange(780)
+BLEND_LON = -0.00725 + 0.0145 * np.arange(780)
+
+
+class PacedClient(OpenDataClient):
+    """Hoogstens één verzoek aan de API per `gap` seconden: de sleutel is dezelfde als die van de server (1.000 per
+    uur samen), en de server heeft er ±50 per uur nodig. De downloads zelf gaan naar een ander adres en tellen niet."""
+
+    def __init__(self, api_key: str, gap: float = 8.0, **kw):
+        super().__init__(api_key, **kw)
+        self.gap, self._last = gap, 0.0
+
+    def _get(self, url: str, auth: bool = True) -> bytes:
+        if auth:
+            wait = self._last + self.gap - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self._last = time.monotonic()
+        return super()._get(url, auth)
+
+
 class Common:
     """Het gemeenschappelijke rooster: de cellen van de mengverwachting binnen NL_BOX, en per cel het radarpunt."""
 
@@ -106,8 +138,9 @@ class Common:
         self.shape = self.rows.shape
 
     def from_radar(self, field: np.ndarray) -> np.ndarray:
-        """Een veld op het radarrooster (NaN = geen meting) naar het gemeenschappelijke rooster."""
-        return np.where(self.inside, field[self.rows, self.cols], np.nan).astype(np.float32)
+        """Een veld op het radarrooster (NaN = geen meting) naar het gemeenschappelijke rooster; ook een stapel
+        velden (..., rij, kolom)."""
+        return np.where(self.inside, field[..., self.rows, self.cols], np.nan).astype(np.float32)
 
     def cell(self, lat: float, lon: float) -> tuple[int, int]:
         return int(np.abs(self.lat - lat).argmin()), int(np.abs(self.lon - lon).argmin())
@@ -133,6 +166,44 @@ def fss_sums(fc: np.ndarray, ob: np.ndarray, valid: np.ndarray) -> np.ndarray:
     return out
 
 
+# De grootheid heette tot ergens in 2025-2026 ACCUMULATION_[MM] en daarna PRECIP_[MM]: dezelfde som over 5 minuten in mm,
+# hetzelfde rooster en dezelfde ijking (nagekeken op 8 april en 15 juli 2025). radar.py van de server kent alleen de
+# nieuwe naam; de oude bestanden komen alleen hier voor.
+UNITS = {'PRECIP_[MM]', 'ACCUMULATION_[MM]'}
+
+
+def grid_of(f):
+    """radar.read_grid, ook voor de bestanden van 2025: daar staan +a en +b van de projectie in km (+a=6378.14) en niet
+    in meter met +units=km, zodat read_grid ze nog eens door 1000 deelt en elk punt buiten het rooster valt."""
+    g = read_grid(f)
+    if g.proj.a < 100:
+        p = parse_proj4(_text(f['geographic']['map_projection'].attrs['projection_proj4_params']))
+        g.proj = PolarStereographic(float(p['a']), float(p['b']), float(p['lat_ts']), float(p.get('lon_0', 0)))
+    return g
+
+
+def image_mm(img) -> np.ndarray:
+    """Een beeld als mm per 5 minuten, NaN waar geen meting is."""
+    unit = _text(img.attrs['image_geo_parameter'])
+    if unit not in UNITS:
+        raise ValueError(f'onverwachte grootheid {unit}')
+    gain, offset, bad = _calibration(img)
+    raw = img['image_data'][:]
+    mm = raw.astype(np.float32) * gain + offset
+    mm[np.isin(raw, list(bad))] = np.nan
+    return mm
+
+
+def read_forecast(path: str) -> Nowcast:
+    """radar_forecast 2.0, met beide namen van de grootheid (zoals radar.read_nowcast)."""
+    with h5py.File(path, 'r') as f:
+        grid = grid_of(f)
+        n = int(np.asarray(f['overview'].attrs['number_image_groups']).ravel()[0])
+        imgs = [(parse_knmi_time(_text(f[f'image{k}'].attrs['image_datetime_valid'])), image_mm(f[f'image{k}'])) for k in range(1, n + 1)]
+    imgs.sort(key=lambda x: x[0])
+    return Nowcast(imgs[0][0], [t for t, _ in imgs], np.stack([m for _, m in imgs]), grid, os.path.basename(path))
+
+
 def read_day_radar(tar_path: str):
     """{einde: veld in mm/u op het radarrooster (NaN = geen meting)} uit een dagbestand, en het radarrooster."""
     fields, grid = {}, None
@@ -140,11 +211,12 @@ def read_day_radar(tar_path: str):
         for ti in tf:
             if not ti.isfile() or not ti.name.endswith('.h5'):
                 continue
-            img = read_rtcor(io.BytesIO(tf.extractfile(ti).read()), os.path.basename(ti.name))
-            grid = img.grid
-            mmh = img.centi_mm.astype(np.float32) * 0.12
-            mmh[img.bad] = np.nan
-            fields[img.end] = mmh
+            with h5py.File(io.BytesIO(tf.extractfile(ti).read()), 'r') as f:
+                grid = grid_of(f)
+                end = parse_knmi_time(_text(f['overview'].attrs['product_datetime_end']))
+                mmh = image_mm(f['image1']) * 12
+            # zoals radar.read_rtcor: meer dan 50 mm in 5 minuten is geen regen maar een storing
+            fields[end] = np.where(mmh > 600, 600, mmh).astype(np.float32)
     return fields, grid
 
 
@@ -175,7 +247,9 @@ def haal(day: dt.date, client: OpenDataClient, keep_raw: bool = False, hours: li
     fss = np.full((n_i, len(METHODS), len(MAP_LEADS), len(THRESHOLDS), len(SCALES), 3), np.nan)
     area = np.full((n_i, len(METHODS) + 1, len(MAP_LEADS), len(THRESHOLDS)), np.nan)   # laatste: gemeten
     ok = np.zeros(n_i, bool)
-    common, cells = None, None
+    common = Common(BLEND_LAT, BLEND_LON, rgrid)
+    cells = [common.cell(s[2], s[3]) for s in sts]
+    r0, r1, c0, c1 = common.rows.min(), common.rows.max() + 1, common.cols.min(), common.cols.max() + 1
 
     def at(field):   # (cel, hoogste van 3 x 3) op elk station
         return (np.array([field[j, i] for j, i in cells], np.float32),
@@ -192,17 +266,26 @@ def haal(day: dt.date, client: OpenDataClient, keep_raw: bool = False, hours: li
         except Exception as e:  # noqa: BLE001
             print(f'  {stamp}: overgeslagen ({e})', flush=True)
             continue
-        fm = read_nowcast(fm_path)
+        fm = read_forecast(fm_path)
         with h5py.File(ens_path, 'r') as f:
-            # Het proefproduct veranderde tussen 1 en 10 december 2026 van vorm: eerst `precip_intensity` in mm/u met
-            # `lat` en `lon`, daarna `precip_accum` in mm per 5 minuten met `latitude` en `longitude`. Zelfde rooster.
-            if common is None:
-                common = Common(f['latitude' if 'latitude' in f else 'lat'][:], f['longitude' if 'longitude' in f else 'lon'][:], rgrid)
-                cells = [common.cell(s[2], s[3]) for s in sts]
+            # Het proefproduct had drie vormen. In 2025 (gezien 8 april en 15 juli): `precip_intensity` in mm/u op het
+            # radarrooster (x en y, 765 x 700). Op 1 december 2026: `precip_intensity` in mm/u op het rooster in lengte en
+            # breedte (`lat`, `lon`). Op 10 december 2026: `precip_accum` in mm per 5 minuten op dat rooster
+            # (`latitude`, `longitude`).
             acc, per_hour = (f['precip_accum'], 12.0) if 'precip_accum' in f else (f['precip_intensity'], 1.0)
             fill = int(np.asarray(acc.attrs['_FillValue']).ravel()[0])
             scale = float(np.asarray(acc.attrs['scale_factor']).ravel()[0]) * per_hour
-            rawm = acc[:, :n_l, common.js, common.isl]
+            if 'x' in f and acc.shape[-2:] == (rgrid.nrows, rgrid.ncols):
+                x, y = f['x'][:2] / 1000, f['y'][:2] / 1000   # km, middens van de cellen
+                if abs(x[0] / rgrid.px - rgrid.col_offset - 0.5) > 0.05 or abs(y[0] / rgrid.py - rgrid.row_offset - 0.5) > 0.05:
+                    raise ValueError(f'{ens_path}: radarrooster van de menging wijkt af ({x}, {y})')
+                part = acc[:, :n_l, r0:r1, c0:c1]
+                rawm = np.where(common.inside, part[..., common.rows - r0, common.cols - c0], fill)
+            else:
+                lat, lon = f['latitude' if 'latitude' in f else 'lat'][:], f['longitude' if 'longitude' in f else 'lon'][:]
+                if lat.shape != BLEND_LAT.shape or np.abs(lat - BLEND_LAT).max() > 1e-4 or np.abs(lon - BLEND_LON).max() > 1e-4:
+                    raise ValueError(f'{ens_path}: rooster in lengte en breedte wijkt af')
+                rawm = acc[:, :n_l, common.js, common.isl]
             members = np.where(rawm == fill, np.nan, rawm.astype(np.float32) * scale)   # mm/u
             tsec = f['time'][:n_l]
         if fm.issued != issue or list(tsec) != [m * 60 for m in LEADS] or fm.valid[1] != issue + dt.timedelta(minutes=5):
@@ -265,6 +348,9 @@ def table(counts: dict) -> str:
 
 def score(paths: list[str]) -> None:
     days = [np.load(p) for p in paths]
+    days = [d for d in days if d['ok'].any()]
+    if not days:
+        sys.exit('geen uitgiften om te tellen')
     cat = lambda key, axis=0: np.concatenate([d[key][d['ok']] for d in days], axis)  # noqa: E731
     o_pt, o_box, f_pt, f_box, l_box, b_pt = (cat(k) for k in ('o_pt', 'o_box', 'f_pt', 'f_box', 'l_box', 'b_pt'))
     p_pt, p_box = cat('p_pt'), cat('p_box')
@@ -333,19 +419,228 @@ def score(paths: list[str]) -> None:
                   + f'   {a[-1, li, t] / max(n_img, 1):10.0f}')
 
 
+# ---------------------------------------------------------------- de steekproef kiezen
+FIRST_DAY = dt.date(2025, 4, 8)          # de eerste dag van de mengverwachting
+SEEN = {dt.date(2026, 12, 1), dt.date(2026, 12, 10)}   # bekeken bij het beproeven van dit script: niet in de steekproef
+LEARN_END, CHOOSE_END = dt.date(2025, 12, 31), dt.date(2026, 5, 31)   # daarna de toetsperiode
+PER_SEASON, DRY_PER_SEASON = 100, 10
+WET_SHARE, SHORT_SHARE, THUNDER_HOURS = 0.02, 0.5, 3
+SEED = 20261214
+UURGEGEVENS = 'https://www.daggegevens.knmi.nl/klimatologie/uurgegevens'
+
+
+def part_of(day: dt.date) -> str:
+    return 'leer' if day <= LEARN_END else 'keuze' if day <= CHOOSE_END else 'toets'
+
+
+def hourly_obs(last_day: dt.date) -> dict:
+    """{einde van het uur (UTC, naief): {station: (RH, DR, O)}} uit de uurgegevens van het KNMI, per maand bewaard in
+    backend/data/onderzoek/uurgegevens. RH in 0,1 mm (-1 = minder dan 0,05 mm), DR in 0,1 uur, O = onweer (0/1)."""
+    import json
+    import urllib.parse
+    import urllib.request
+    folder = os.path.join(settings().data_dir, 'onderzoek', 'uurgegevens')
+    os.makedirs(folder, exist_ok=True)
+    out = {}
+    m = FIRST_DAY.replace(day=1)
+    while m <= last_day:
+        nxt = (m.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        path = os.path.join(folder, f'{m:%Y%m}.json')
+        if not os.path.exists(path):
+            body = urllib.parse.urlencode({'stns': 'ALL', 'start': f'{m:%Y%m%d}01', 'end': f'{nxt - dt.timedelta(days=1):%Y%m%d}24',
+                                           'vars': 'RH:DR:O:R', 'fmt': 'json'}).encode()
+            req = urllib.request.Request(UURGEGEVENS, data=body, headers={'User-Agent': 'regen-onderzoek/0.1'})
+            with urllib.request.urlopen(req, timeout=300) as r, open(path + '.part', 'wb') as f:
+                f.write(r.read())
+            os.replace(path + '.part', path)
+            time.sleep(2)
+        with open(path, encoding='utf-8') as f:
+            for r in json.load(f):
+                if r.get('RH') is not None:
+                    end = dt.datetime.fromisoformat(r['date'][:10]) + dt.timedelta(hours=r['hour'])
+                    out.setdefault(end, {})[r['station_code']] = (r['RH'], r.get('DR'), r.get('O'))
+        m = nxt
+    return out
+
+
+def day_features(obs: dict, day: dt.date) -> dict | None:
+    """Kenmerken van een radardag (uren die eindigen op 09 UTC van de dag tot en met 08 UTC de dag erna); None als er
+    een uur is met minder dan 25 stations.
+    nat     aandeel natte stationsuren (minstens 0,1 mm)
+    kort    van de natte stationsuren het aandeel met hoogstens een half uur regen: hoog bij buien, laag bij
+            aaneengesloten regen (1 december 2026, een front: 0,21; 10 december 2026, buien: 0,59)
+    onweer  aantal stationsuren met onweer
+    begin   droog in de eerste 4 uur (minder dan 0,5 % nat) en daarna minstens 3 % nat: regen die opkomt"""
+    hours = [dt.datetime(day.year, day.month, day.day, 8) + dt.timedelta(hours=h) for h in range(1, 25)]
+    if any(len(obs.get(h, {})) < 25 for h in hours):
+        return None
+    vals = [v for h in hours for v in obs[h].values()]
+    wet = [v for v in vals if v[0] >= 1]
+    per_hour = [np.mean([v[0] >= 1 for v in obs[h].values()]) for h in hours]
+    return {'nat': len(wet) / len(vals), 'kort': float(np.mean([v[1] is not None and v[1] <= 5 for v in wet])) if wet else 0.0,
+            'onweer': sum(1 for v in vals if v[2] == 1),
+            'begin': bool(np.mean(per_hour[:4]) < 0.005 and np.mean(per_hour[4:]) >= 0.03)}
+
+
+def kind_of(f: dict) -> str:
+    if f['nat'] < WET_SHARE:
+        return 'droog'
+    return 'buiig' if f['kort'] >= SHORT_SHARE or f['onweer'] >= THUNDER_HOURS else 'aaneengesloten'
+
+
+def kies(again: bool = False) -> None:
+    """Kies de steekproef, gelaagd naar halfjaar (zomer april-september) en soort dag, met een vast zaadje, en schrijf
+    hem naar verificatie/nowcast/steekproef.csv. Per halfjaar 100 dagen: 10 droge en 90 natte, gelijk verdeeld over
+    buiig en aaneengesloten; heeft een soort te weinig dagen, dan krijgt de andere de rest. De dagen van de leer- en
+    keuzeperiode komen eerst (in willekeurige volgorde), dan die van de toetsperiode."""
+    if os.path.exists(SAMPLE) and not again:
+        sys.exit(f'{SAMPLE} bestaat al; de steekproef ligt vast (opnieuw kiezen met --opnieuw)')
+    last = dt.date.today() - dt.timedelta(days=1)
+    obs = hourly_obs(last)
+    days = {}
+    d = FIRST_DAY
+    while d < last:
+        f = day_features(obs, d)
+        if f and d not in SEEN:
+            days[d] = {**f, 'soort': kind_of(f), 'seizoen': 'zomer' if 4 <= d.month <= 9 else 'winter', 'deel': part_of(d)}
+        d += dt.timedelta(days=1)
+    rng = np.random.default_rng(SEED)
+    chosen = []
+    for season in ('zomer', 'winter'):
+        pool = {k: sorted(x for x, f in days.items() if f['seizoen'] == season and f['soort'] == k) for k in ('droog', 'buiig', 'aaneengesloten')}
+        n_dry = min(DRY_PER_SEASON, len(pool['droog']))
+        wet = PER_SEASON - n_dry
+        n_a = min(len(pool['aaneengesloten']), wet // 2)
+        n_b = min(len(pool['buiig']), wet - n_a)
+        n_a = min(len(pool['aaneengesloten']), wet - n_b)
+        for k, n in (('droog', n_dry), ('buiig', n_b), ('aaneengesloten', n_a)):
+            idx = rng.choice(len(pool[k]), size=n, replace=False)
+            chosen += [pool[k][i] for i in sorted(idx)]
+        print(f'{season}: {len(pool["droog"])} droog, {len(pool["buiig"])} buiig, {len(pool["aaneengesloten"])} aaneengesloten beschikbaar;'
+              f' gekozen {n_dry}, {n_b}, {n_a}')
+    first = [x for x in chosen if days[x]['deel'] != 'toets']
+    last_ = [x for x in chosen if days[x]['deel'] == 'toets']
+    order = [first[i] for i in rng.permutation(len(first))] + [last_[i] for i in rng.permutation(len(last_))]
+    os.makedirs(os.path.dirname(SAMPLE), exist_ok=True)
+    with open(SAMPLE, 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write('volgorde,dag,deel,seizoen,soort,nat,kort,onweer,begin\n')
+        for i, x in enumerate(order, 1):
+            f = days[x]
+            fh.write(f"{i},{x},{f['deel']},{f['seizoen']},{f['soort']},{f['nat']:.3f},{f['kort']:.2f},{f['onweer']},{int(f['begin'])}\n")
+    parts = {p: sum(days[x]['deel'] == p for x in order) for p in ('leer', 'keuze', 'toets')}
+    print(f'{len(order)} dagen uit {len(days)} ({min(days)} tot en met {max(days)}): {parts}; regen die opkomt: '
+          f'{sum(days[x]["begin"] for x in order)}. Geschreven: {SAMPLE}')
+
+
+def read_sample() -> list[dict]:
+    with open(SAMPLE, encoding='utf-8') as fh:
+        head = fh.readline().strip().split(',')
+        rows = [dict(zip(head, line.strip().split(','))) for line in fh if line.strip()]
+    return sorted(rows, key=lambda r: int(r['volgorde']))
+
+
+# ---------------------------------------------------------------- 's nachts ophalen
+def in_window(window: str, now: dt.datetime) -> dt.datetime | None:
+    """Het einde van het venster (lokale tijd) als `now` erin valt, anders None. '22:00-07:00' loopt over middernacht."""
+    a, b = (dt.time.fromisoformat(x) for x in window.split('-'))
+    today = now.date()
+    for start_day in (today - dt.timedelta(days=1), today):
+        start = dt.datetime.combine(start_day, a)
+        end = dt.datetime.combine(start_day + dt.timedelta(days=1) if b <= a else start_day, b)
+        if start <= now < end:
+            return end
+    return None
+
+
+def nacht(window: str, max_days: int | None = None) -> None:
+    """Haal de dagen van de steekproef op die er nog niet zijn, in de volgorde van de steekproef, zolang het venster
+    duurt. Begint geen dag meer als er minder dan 15 minuten over zijn. Na 3 mislukte pogingen slaat het een dag over;
+    na 2 mislukte dagen op rij stopt het voor die nacht. Logboek: backend/data/onderzoek/nowcast/ophalen.log."""
+    import json
+    os.makedirs(out_dir(), exist_ok=True)
+    log = open(os.path.join(out_dir(), 'ophalen.log'), 'a', encoding='utf-8', buffering=1)
+    sys.stdout = sys.stderr = log
+    stamp = lambda: dt.datetime.now().strftime('%Y-%m-%d %H:%M')  # noqa: E731
+    lock = open(os.path.join(out_dir(), 'ophalen.lock'), 'w')
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print(f'{stamp()} er loopt al een ophaalrun; deze stopt')
+        return
+    end = in_window(window, dt.datetime.now())
+    if end is None:
+        print(f'{stamp()} buiten het venster {window}; niets gedaan')
+        return
+    fails_path = os.path.join(out_dir(), 'mislukt.json')
+    fails = json.load(open(fails_path, encoding='utf-8')) if os.path.exists(fails_path) else {}
+    raw = os.path.join(settings().data_dir, 'onderzoek', 'kdp')
+    for leftover in glob.glob(os.path.join(raw, '*')):   # van een run die halverwege stopte
+        os.remove(leftover)
+    sample = read_sample()
+    todo = [r for r in sample if not os.path.exists(os.path.join(out_dir(), r['dag'] + '.npz')) and fails.get(r['dag'], 0) < 3]
+    print(f'{stamp()} start: {len(sample) - len(todo)} van {len(sample)} dagen zijn er, {len(todo)} te gaan; venster tot {end:%H:%M}', flush=True)
+    client = PacedClient(settings().api_key, timeout=300)
+    done = failed_in_row = 0
+    for r in todo:
+        if dt.datetime.now() > end - dt.timedelta(minutes=15) or (max_days and done >= max_days):
+            break
+        day = dt.date.fromisoformat(r['dag'])
+        print(f'{stamp()} {day} ({r["deel"]}, {r["seizoen"]}, {r["soort"]})', flush=True)
+        try:
+            ok = haal(day, client) is not None
+        except Exception as e:  # noqa: BLE001 - een dag mag de nacht niet stoppen
+            print(f'{stamp()} {day} mislukt: {e!r}', flush=True)
+            ok = False
+        if ok:
+            done += 1
+            failed_in_row = 0
+            fails.pop(r['dag'], None)
+        else:
+            failed_in_row += 1
+            fails[r['dag']] = fails.get(r['dag'], 0) + 1
+            for leftover in glob.glob(os.path.join(raw, '*')):
+                os.remove(leftover)
+        with open(fails_path, 'w', encoding='utf-8') as fh:
+            json.dump(fails, fh)
+        if failed_in_row >= 2:
+            print(f'{stamp()} twee dagen op rij mislukt; stop voor vannacht', flush=True)
+            break
+    left = sum(1 for r in sample if not os.path.exists(os.path.join(out_dir(), r['dag'] + '.npz')))
+    print(f'{stamp()} klaar voor nu: {done} dagen opgehaald, nog {left} van {len(sample)} te gaan', flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['haal', 'score'])
+    ap.add_argument('wat', choices=['kies', 'nacht', 'haal', 'score'])
     ap.add_argument('dagen', nargs='*')
     ap.add_argument('--bewaar', action='store_true', help='de opgehaalde bestanden niet weggooien')
     ap.add_argument('--uren', help='alleen deze uitgifte-uren (UTC), bijvoorbeeld 18,19: een proef, naar de map proef')
+    ap.add_argument('--venster', default='22:00-07:00', help='nacht: alleen binnen deze lokale tijden ophalen')
+    ap.add_argument('--max-dagen', type=int, help='nacht: hoogstens zoveel dagen')
+    ap.add_argument('--opnieuw', action='store_true', help='kies: een bestaande steekproef vervangen')
+    ap.add_argument('--toets', action='store_true', help='score: ook de dagen van de toetsperiode')
     a = ap.parse_args()
-    if a.wat == 'haal':
-        client = OpenDataClient(settings().api_key, timeout=300)
+    if a.wat == 'kies':
+        kies(a.opnieuw)
+    elif a.wat == 'nacht':
+        nacht(a.venster, a.max_dagen)
+    elif a.wat == 'haal':
+        client = PacedClient(settings().api_key, timeout=300)
         for d in a.dagen:
             haal(dt.date.fromisoformat(d), client, a.bewaar, [int(h) for h in a.uren.split(',')] if a.uren else None)
     else:
-        paths = [d if d.endswith('.npz') else os.path.join(out_dir(), d + '.npz') for d in a.dagen] or sorted(glob.glob(os.path.join(out_dir(), '*.npz')))
+        if a.dagen:
+            paths = [d if d.endswith('.npz') else os.path.join(out_dir(), d + '.npz') for d in a.dagen]
+        else:
+            rows = [r for r in read_sample() if a.toets or r['deel'] != 'toets']
+            paths = [os.path.join(out_dir(), r['dag'] + '.npz') for r in rows]
+            paths = [p for p in paths if os.path.exists(p)]
+            print(f'steekproef: {len(paths)} van {len(rows)} dagen opgehaald' + ('' if a.toets else ' (zonder de toetsperiode)'))
         if not paths:
             sys.exit('nog geen dagen opgehaald')
         score(paths)
