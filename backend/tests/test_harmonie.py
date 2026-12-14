@@ -510,3 +510,54 @@ def test_field_route_keeps_the_last_three_runs_asked_for(tmp, monkeypatch):
         assert all(ask(h).status_code == 200 for h in (3, 2, 1)) and len(made) == n, 'the last three are kept'
         assert ask(0).status_code == 200 and len(made) > n, 'the one before those was let go and is made again'
 
+
+
+# ---------------------------------------------------------------- the rain kept for the research (research.py)
+def test_the_rain_of_the_first_hours_is_kept_per_run(tmp, monkeypatch):
+    from regen_backend import research
+    packed = research.pack(np.array([np.nan, 0.004, 0.126, 700.0, -1.0]))
+    assert packed.dtype == np.uint16 and packed.tolist() == [65535, 0, 13, 65534, 0], 'hundredths of a mm, NaN apart'
+    back = research.unpack(packed)
+    assert np.isnan(back[0]) and back[2] == pytest.approx(0.13)
+    data = str(tmp / 'data')
+    store = hm.RunStore(str(tmp / 'harmonie'), dt.timedelta(hours=30))
+    with open(det_run(tmp, steps=6), 'rb') as f:
+        meta = hm.process_deterministic(f, store, 'HARM43_V1_P1_2026120313.tar')
+    path = research.keep_rain(data, 'harmonie', store, meta)
+    assert path.replace('\\', '/').endswith('onderzoek/harmonie/202612/2026120313.npz')
+    with np.load(path) as z:
+        assert z['mm'].dtype == np.uint16 and z['mm'].shape == (5, NJ, NI - 1), 'steps 1 to 5 on the box (12 of 13 columns)'
+    mm, kept = research.load_rain(path)
+    assert kept['steps'] == [1, 2, 3, 4, 5] and kept['run'] == RUN.isoformat() and kept['crop'] == meta['crop']
+    assert kept['kind'] == 'harmonie' and kept['file'] == 'HARM43_V1_P1_2026120313.tar' and 'members' not in kept
+    assert mm[:, AMS[0], AMS[1] - 1].tolist() == pytest.approx([0.0, 0.4, 1.0, 0.0, 0.1]), 'the hour BEFORE each step'
+    monkeypatch.setattr(research, 'KEEP_STEPS', 3)
+    assert research.load_rain(research.keep_rain(data, 'harmonie', store, meta))[1]['steps'] == [1, 2, 3], 'written anew'
+    assert research.keep_rain(data, 'harmonie', store, {**meta, 'steps': 1}) is None, 'a run with step 0 only: nothing'
+    monkeypatch.undo()
+    eps = hm.RunStore(str(tmp / 'eps'), dt.timedelta(hours=7))
+    with open(eps_file(tmp, RUN, (0, 6, 7)), 'rb') as f:
+        emeta = hm.process_ensemble(f, eps)
+    mm, kept = research.load_rain(research.keep_rain(data, 'harmonie_eps', eps, emeta))
+    assert mm.shape == (3, 3, NJ, NI - 1) and kept['members'] == [0, 6, 7] and kept['steps'] == [1, 2, 3]
+    assert mm[0].max() == 0 and (mm[1:] == 0.5).all(), 'the control dry, members 6 and 7 half a mm in every hour'
+    assert not [n for n in os.listdir(os.path.dirname(path)) if n.endswith('.part')]
+
+
+def test_the_worker_keeps_the_rain_and_goes_on_when_that_fails(tmp, monkeypatch):
+    from regen_backend import research
+    s = Settings(api_key='x', notify_key='', mqtt_client_id='x', data_dir=str(tmp / 'data'))
+    runs = [RUN, RUN + dt.timedelta(hours=40)]
+    files = {os.path.basename(p): p for p in [det_run(tmp, r) for r in runs] + [eps_file(tmp, RUN)]}
+    w = ModelWorker(s, client=FakeClient(files), wait=0)
+    assert w.handle(SOURCES[0], 'HARM43_V1_P1_2026120313.tar') and w.handle(SOURCES[1], 'harm43_v1_P2a_2026120313.tar')
+    first = research.rain_path(s.data_dir, 'harmonie', RUN)
+    assert os.path.exists(first) and os.path.exists(research.rain_path(s.data_dir, 'harmonie_eps', RUN))
+    assert w.handle(SOURCES[0], 'HARM43_V1_P1_2026120505.tar')
+    assert [m['name'] for m in w.stores['harmonie'].index(force=True)] == ['2026120505'], 'the run store let the old run go'
+    assert os.path.exists(first) and os.path.exists(research.rain_path(s.data_dir, 'harmonie', runs[1])), 'the rain stays'
+    monkeypatch.setattr(research, 'keep_rain', lambda *a: 1 / 0)
+    late = det_run(tmp, RUN + dt.timedelta(hours=41))
+    w.client.files[os.path.basename(late)] = late
+    assert w.handle(SOURCES[0], os.path.basename(late))['run'] == (RUN + dt.timedelta(hours=41)).isoformat(), \
+        'a failure while keeping the rain never stops the run'

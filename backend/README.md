@@ -97,6 +97,15 @@ prioriteit, eigen MQTT-client-id, geheugen tot 2,5 GB). Het schrijft naar `model
 - **Op de stations bewaard** (`verification.py`, `modelruns.sqlite`, voor F7 en F8): elke HARMONIE-run op elk
   KNMI-landstation per stap (±3.200 rijen per run), en per uur het ensemble op de stations: aantal leden, kans op
   ≥ 0,1 mm, mediaan van de regen en 10/50/90 % van de temperatuur. Samen ±5 GB per jaar.
+- **Neerslag van de eerste uren, voor altijd** (`research.py`, sinds 14 december 2026, keuze van Ima): van elke
+  HARMONIE-run en elk ensemblebestand de neerslag van stap 1 tot en met 8 op het hele uitgesneden gebied, in
+  `onderzoek/harmonie/JJJJMM/JJJJMMDDUU.npz` en `onderzoek/harmonie_eps/…` in de datamap. `mm` is uint16 in honderdsten
+  van een mm in het uur vóór elke stap (65535 = geen waarde), (stap, rij, kolom) voor de run en (lid, stap, rij,
+  kolom) voor het ensemble; `meta` is JSON met run, stappen, leden en uitsnede. Lezen met `research.load_rain`. Voor
+  het onderzoek naar een betere regenverwachting voor de komende twee uur: de runopslag bewaart een run 30 uur en het
+  KNMI het ensemble ±4,5 dag, dus wat niet meteen bewaard wordt is weg. Gemeten op de run van 3 december 13 UTC: 76 kB
+  per run, ±450 kB per ensemblebestand (geschat); samen hoogstens ±5 GB per jaar. Staat niet in de reservekopie. Een
+  fout bij het bewaren stopt de verwerking van de run niet.
 
 Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij Open-Meteo las:
 

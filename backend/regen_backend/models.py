@@ -23,7 +23,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Callable
 
-from . import ecmwf
+from . import ecmwf, research
 from .config import Settings
 from .harmonie import RunStore, process_deterministic, process_ensemble
 from .ingest import filename_from_event
@@ -138,6 +138,7 @@ class ModelWorker:
                 log.info('%s: %s verwerkt in %.0f s (run %s, %d stappen%s)', src.kind, filename, time.monotonic() - t0,
                          meta['run'], meta['steps'], f", leden {meta['members']}" if meta.get('members') else '')
                 self.keep_on_stations(src, meta)
+                self.keep_rain(src, meta)
                 return meta
             except Exception as e:  # noqa: BLE001 - one bad file must not stop the worker
                 log.warning('%s: %s mislukt (poging %d van %d): %s', src.kind, filename, attempt, self.retries, e)
@@ -154,6 +155,16 @@ class ModelWorker:
             log.info('%s: %d rijen op de stations bewaard', src.kind, n)
         except Exception:  # noqa: BLE001
             log.exception('%s: bewaren op de stations mislukt', src.kind)
+
+    def keep_rain(self, src: ModelSource, meta: dict) -> None:
+        """The rain of the first hours of the run on the whole box, kept for good (research.py, for the research into
+        the forecast of the next two hours); never stops the processing."""
+        try:
+            path = research.keep_rain(self.s.data_dir, src.kind, self.stores[src.kind], meta)
+            if path:
+                log.info('%s: neerslag van de eerste uren bewaard (%d kB)', src.kind, os.path.getsize(path) // 1024)
+        except Exception:  # noqa: BLE001
+            log.exception('%s: neerslag bewaren mislukt', src.kind)
 
     def catch_up(self, now: dt.datetime | None = None) -> list[str]:
         """What a start needs: the newest files of each source, and for HARMONIE one run of a day ago."""
