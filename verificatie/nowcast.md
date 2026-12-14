@@ -76,10 +76,11 @@ Bedoeld om het script te beproeven. Twee dagen in december zeggen niets over de 
   beter dan niets doen (0,46 tegen 0,29).
 - **De kaart loopt leeg bij buien.** Op 10 december had de radarverwachting na twee uur nog 65 % van het gemeten
   natte oppervlak en 49 % van het oppervlak boven 5 mm/u: wat wegtrekt of oplost verdwijnt, en er komt niets bij.
-- **De menging van het KNMI was binnen twee uur geen verbetering.** Eén lid scoorde op beide dagen op elke afstand
-  iets lager dan de radarverwachting. Het gemiddelde van de 20 leden scoorde gelijk, en alleen op 10 december na
-  anderhalf uur iets hoger (0,24 tegen 0,20). Dat gemiddelde is een vage kaart: 1,4 keer te veel lichte regen en na
-  een uur nog 9 % van het oppervlak boven 5 mm/u.
+- **De menging van het KNMI was binnen twee uur geen verbetering.** Eén lid scoorde op beide dagen lager dan de
+  radarverwachting, of na anderhalf uur gelijk. Het gemiddelde van de 20 leden scoorde in het eerste half uur iets
+  lager (0,70 en 0,68 tegen 0,72), daarna gelijk, en op 10 december na anderhalf uur iets hoger (0,24 tegen 0,20).
+  Dat gemiddelde is een vage kaart: op 10 december 1,4 keer te veel lichte regen en na een uur nog 9 % van het
+  oppervlak boven 5 mm/u.
 - Als kans (het aandeel natte leden) is de menging wel beter dan één stellige verwachting: de Brier-score voor 95
   tot 120 minuten was 0,19 tegen 0,25 (10 december) en 0,10 tegen 0,15 (1 december); lager is beter. Kansen zijn
   geen doel van het onderzoek (keuze van Ima), dit staat er voor de volledigheid.
