@@ -49,35 +49,37 @@ De taak `regen-aanlooptijd-check` vult dit bestand: per run een regel onder Logb
 - **10 december 2026:** erbij gekomen 7 en 8 december (elk 23 van de 23 runs van beide modellen). De stand telt nu 231 dagen (22 april t/m 8 december, zonder gaten); 9 december is bij het KNMI nog niet compleet. Terugblik klaar, de stap kostte niets. Limiet niet geraakt (32 Open-Meteo-verzoeken, ≈ 288 aanroepen; 4 KNMI-verzoeken). Script niet aangepast.
 - **11 december 2026:** erbij gekomen 9 december (23 van de 23 runs van beide modellen). De stand telt nu 232 dagen (22 april t/m 9 december, zonder gaten); 10 december is bij het KNMI nog niet compleet. Terugblik klaar, de stap kostte niets. Limiet niet geraakt (16 Open-Meteo-verzoeken, ≈ 144 aanroepen; 3 KNMI-verzoeken). Script niet aangepast.
 - **12 december 2026:** erbij gekomen 10 december (HARMONIE 22 van de 23 runs, ICON-D2 23 van de 23; 3348 paren). De stand telt nu 233 dagen (22 april t/m 10 december, zonder gaten); 11 december is bij het KNMI nog niet compleet. Terugblik klaar, de stap kostte niets. Limiet niet geraakt (16 Open-Meteo-verzoeken, ≈ 144 aanroepen; 3 KNMI-verzoeken). Script niet aangepast. De run was gepland om 10:00 maar liep pas om 15:53.
+- **13 december 2026:** erbij gekomen 11 december (HARMONIE 22 van de 23 runs, ICON-D2 23 van de 23; 3240 paren). De stand telt nu 234 dagen (22 april t/m 11 december, zonder gaten); 12 december is bij het KNMI nog niet compleet. Terugblik klaar, de stap kostte niets. Limiet niet geraakt (16 Open-Meteo-verzoeken, ≈ 144 aanroepen; 3 KNMI-verzoeken). Script niet aangepast. De run was gepland om 10:00 maar liep pas om 21:59.
+- **14 december 2026:** geen dagen erbij (12 en 13 december zijn bij het KNMI nog niet compleet); de stand blijft 234 dagen (22 april t/m 11 december, zonder gaten). Terugblik klaar, de stap kostte niets. Limiet niet geraakt (0 Open-Meteo-verzoeken, 4 KNMI-verzoeken). Rapport opnieuw gemaakt en inhoudelijk gelijk aan dat van 13 december, dus Lopende stand ongewijzigd. Script niet aangepast.
 
 ---
 
 ## Lopende stand
 
-_Bijgewerkt op 12 december 2026, 233 dagen (2026-04-22 t/m 2026-12-10)._
+_Bijgewerkt op 13 december 2026, 234 dagen (2026-04-22 t/m 2026-12-11)._
 
 ### Tussenconclusie (2 december 2026)
 
 Over de hele terugblik (22 april t/m 30 november, 223 dagen) is **F7 niet bevestigd** voor wat de app toont: de spin-up-indicator van HARMONIE is 1,02 (BI 0,96 – 1,09) op 4–6 u en 1,01 (BI 0,95 – 1,07) op 7–9 u, ver binnen 15 % van 1, en per maand wisselt de richting (vier maanden boven 1, vier eronder). HARMONIE geeft op elke aanlooptijd ongeveer 10 % te veel regen en ~1,3 keer te veel natte uren; dat is een algemene natte bias, geen spin-up, dus de eerste uren van een run overslaan levert niets op. **ICON-D2 blijft het temperatuurmodel**: op elke aanlooptijd, overdag, 's nachts en in elke maand significant beter dan HARMONIE (verschil MAE 0,34–0,39 °C). De winter ontbreekt nog; die komt in de eindconclusie na 1 maart 2027.
 
-- **Spin-up (F7): niet bevestigd.** HARMONIE-indicator 1,03 (0,98 – 1,10) op 4–6 u en 1,02 (0,97 – 1,08) op 7–9 u; op 1–3 u 1,01 (0,96 – 1,08). Het BI bevat steeds 1 en de afwijking blijft ver binnen 15 %. Eén dag erbij verandert niets aan het oordeel van de tussenconclusie.
-- **Per maand geen vaste kant.** H-ratio 4–6 u gedeeld door 25–48 u: mei 0,81, juni 1,20, juli 0,87, augustus 1,15, september 1,10, oktober 0,98, november 0,93 (april 2,9, maar dat zijn 9 vrij droge dagen). December telt nu tien dagen: H-ratio 1,47 op 1–3 u en 1,56 op 4–6 u tegen 1,22 op 25–48 u, dus op 4–6 u 1,3 keer zoveel regen als een dag later (gisteren 1,5, eergisteren 1,7) en op 1–3 u 1,2 keer (was 1,3). Ook 10 december was nat (ruim 100 gemeten natte uren erbij per aanlooptijdklasse), en weer zakten de ratio's en de verhouding. De uitschieter van begin december krimpt met elke natte dag; met tien dagen is een winterpatroon nog niet te zeggen.
-- **Natte bias van HARMONIE, geen spin-up:** 1,13 (1,06 – 1,21) op 4–6 u en 1,09 (1,02 – 1,17) op 25–48 u, met 1,30–1,36 keer zoveel natte uren als gemeten. ICON-D2 blijft na 6 uur te droog: 0,86 (0,80 – 0,92) op 7–9 u; zijn indicator op 7–9 u is 0,93 (0,88 – 1,00) en sluit 1 net niet uit, op 10–12 u wel (0,89, BI 0,84 – 0,95). ICON-D2 levert in de app geen neerslag.
-- **Temperatuur: ICON-D2 houdt stand.** MAE HARMONIE 1,06–1,36 °C tegen ICON-D2 0,68–1,01 °C; verschil op 4–6 u 0,34 (0,32 – 0,37), op 7–9 u 0,33 (0,31 – 0,36), op 25–48 u 0,35 (0,33 – 0,38). Overdag 0,30 (0,27 – 0,33), 's nachts 0,39 (0,36 – 0,42). In elke volle maand is ICON-D2 beter.
-- **De warme bias van HARMONIE is in december weg:** +0,93 °C in juli, +0,87 in augustus, +0,37 in september, +0,43 in oktober, +0,27 in november, en op 1–10 december +0,00 (ICON-D2 −0,04). De MAE is 0,90 tegen 0,69: ICON-D2 nog 0,21 °C beter, minder dan de 0,44–0,46 van de zomer. Tien dagen is ruis; of HARMONIE in de winter dichterbij komt, is nog niet te zeggen.
+- **Spin-up (F7): niet bevestigd.** HARMONIE-indicator 1,03 (0,97 – 1,10) op 4–6 u en 1,02 (0,97 – 1,08) op 7–9 u; op 1–3 u 1,02 (0,96 – 1,08). Het BI bevat steeds 1 en de afwijking blijft ver binnen 15 %. Eén dag erbij verandert niets aan het oordeel van de tussenconclusie.
+- **Per maand geen vaste kant.** H-ratio 4–6 u gedeeld door 25–48 u: mei 0,81, juni 1,20, juli 0,87, augustus 1,15, september 1,10, oktober 0,98, november 0,93 (april 2,9, maar dat zijn 9 vrij droge dagen). December telt nu elf dagen: H-ratio 1,49 op 1–3 u en 1,57 op 4–6 u tegen 1,23 op 25–48 u, dus op 4–6 u 1,3 keer zoveel regen als een dag later (gisteren ook 1,3) en op 1–3 u 1,2 keer. 11 december was minder nat dan de dagen ervoor (zo'n 50 gemeten natte uren erbij per klasse) en veranderde de verhoudingen nauwelijks. Met elf dagen is een winterpatroon nog niet te zeggen.
+- **Natte bias van HARMONIE, geen spin-up:** 1,13 (1,06 – 1,21) op 4–6 u en 1,09 (1,02 – 1,17) op 25–48 u, met 1,30–1,35 keer zoveel natte uren als gemeten. ICON-D2 blijft na 6 uur te droog: 0,86 (0,80 – 0,92) op 7–9 u; zijn indicator op 7–9 u is 0,94 (0,87 – 1,00) en sluit 1 net niet uit, op 10–12 u wel (0,89, BI 0,84 – 0,95). ICON-D2 levert in de app geen neerslag.
+- **Temperatuur: ICON-D2 houdt stand.** MAE HARMONIE 1,06–1,36 °C tegen ICON-D2 0,68–1,01 °C; verschil op 4–6 u 0,34 (0,32 – 0,36), op 7–9 u 0,33 (0,31 – 0,36), op 25–48 u 0,35 (0,33 – 0,38). Overdag 0,30 (0,27 – 0,32), 's nachts 0,39 (0,36 – 0,42). In elke volle maand is ICON-D2 beter.
+- **De warme bias van HARMONIE is in december bijna weg:** +0,93 °C in juli, +0,87 in augustus, +0,37 in september, +0,43 in oktober, +0,27 in november, en op 1–11 december +0,06 (ICON-D2 −0,01). De MAE is 0,91 tegen 0,69: ICON-D2 nog 0,22 °C beter, minder dan de 0,44–0,46 van de zomer. Elf dagen is ruis; of HARMONIE in de winter dichterbij komt, is nog niet te zeggen.
 
-Periode 2026-04-22 t/m 2026-12-10: 233 dagen, 2097 station-dagen, 9 stations. Paren: elk uur dat beide modellen (zelfde run, zelfde aanlooptijd) en de KNMI-waarneming hebben.
+Periode 2026-04-22 t/m 2026-12-11: 234 dagen, 2106 station-dagen, 9 stations. Paren: elk uur dat beide modellen (zelfde run, zelfde aanlooptijd) en de KNMI-waarneming hebben.
 
 ### Neerslag per aanlooptijd (verwacht ÷ gemeten; 1,00 = zuiver)
 
 | Aanlooptijd | Paren | Gemeten natte uren | HARMONIE ratio (95%-BI) | ICON-D2 ratio (95%-BI) | HARMONIE natte uren ÷ gemeten | ICON-D2 natte uren ÷ gemeten |
 |---|---|---|---|---|---|---|
-| 1–3 u | 49815 | 4581 | 1,11 (1,04 – 1,18) | 0,98 (0,93 – 1,03) | 1,23 | 1,09 |
-| 4–6 u | 49815 | 4576 | 1,13 (1,06 – 1,21) | 0,96 (0,91 – 1,02) | 1,30 | 1,13 |
-| 7–9 u | 49815 | 4562 | 1,12 (1,05 – 1,20) | 0,86 (0,80 – 0,92) | 1,34 | 1,05 |
-| 10–12 u | 49815 | 4579 | 1,10 (1,02 – 1,18) | 0,82 (0,76 – 0,89) | 1,36 | 1,00 |
-| 13–24 u | 199368 | 18198 | 1,08 (1,01 – 1,15) | 0,83 (0,78 – 0,89) | 1,35 | 1,02 |
-| 25–48 u | 398736 | 36484 | 1,09 (1,02 – 1,17) | 0,92 (0,86 – 0,99) | 1,32 | 1,05 |
+| 1–3 u | 50031 | 4631 | 1,11 (1,04 – 1,19) | 0,98 (0,93 – 1,03) | 1,23 | 1,09 |
+| 4–6 u | 50031 | 4626 | 1,13 (1,06 – 1,21) | 0,96 (0,91 – 1,02) | 1,30 | 1,13 |
+| 7–9 u | 50031 | 4612 | 1,12 (1,04 – 1,20) | 0,86 (0,80 – 0,92) | 1,33 | 1,05 |
+| 10–12 u | 50031 | 4629 | 1,10 (1,02 – 1,18) | 0,82 (0,76 – 0,89) | 1,35 | 1,00 |
+| 13–24 u | 200124 | 18371 | 1,08 (1,01 – 1,15) | 0,83 (0,78 – 0,89) | 1,34 | 1,02 |
+| 25–48 u | 400356 | 36861 | 1,09 (1,02 – 1,17) | 0,92 (0,85 – 0,99) | 1,31 | 1,05 |
 
 ### Spin-up-indicator: ratio op korte aanlooptijd ÷ ratio op 25–48 u
 
@@ -85,10 +87,10 @@ Boven 1: het model geeft vlak na de start relatief meer regen dan een dag later;
 
 | Aanlooptijd | HARMONIE (95%-BI) | ICON-D2 (95%-BI) |
 |---|---|---|
-| 1–3 u | 1,01 (0,96 – 1,08) | 1,06 (1,00 – 1,14) |
-| 4–6 u | 1,03 (0,98 – 1,10) | 1,05 (0,98 – 1,12) |
-| 7–9 u | 1,02 (0,97 – 1,08) | 0,93 (0,88 – 1,00) |
-| 10–12 u | 1,00 (0,95 – 1,06) | 0,89 (0,84 – 0,95) |
+| 1–3 u | 1,02 (0,96 – 1,08) | 1,06 (0,99 – 1,14) |
+| 4–6 u | 1,03 (0,97 – 1,10) | 1,05 (0,98 – 1,11) |
+| 7–9 u | 1,02 (0,97 – 1,08) | 0,94 (0,87 – 1,00) |
+| 10–12 u | 1,00 (0,95 – 1,07) | 0,89 (0,84 – 0,95) |
 | 13–24 u | 0,98 (0,95 – 1,02) | 0,90 (0,86 – 0,95) |
 
 ### HARMONIE-neerslag per uur aanlooptijd (ratio verwacht ÷ gemeten)
@@ -96,7 +98,7 @@ Boven 1: het model geeft vlak na de start relatief meer regen dan een dag later;
 | Model | 1 u | 2 u | 3 u | 4 u | 5 u | 6 u | 7 u | 8 u | 9 u | 10 u | 11 u | 12 u |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | HARMONIE | 1,12 | 1,11 | 1,10 | 1,14 | 1,14 | 1,12 | 1,19 | 1,15 | 1,02 | 1,21 | 1,05 | 1,04 |
-| ICON-D2 | 0,96 | 1,03 | 0,95 | 1,02 | 0,93 | 0,93 | 0,87 | 0,85 | 0,86 | 0,82 | 0,88 | 0,78 |
+| ICON-D2 | 0,95 | 1,03 | 0,95 | 1,02 | 0,94 | 0,94 | 0,87 | 0,85 | 0,86 | 0,82 | 0,88 | 0,78 |
 
 Runs zijn er om de 3 uur; aanlooptijd 1, 4, 7 en 10 u is dus steeds het uur na de start van een run om 00, 03, ... UTC +1 u, enzovoort. Per uur is de steekproef een derde van die per klasse.
 
@@ -104,22 +106,22 @@ Runs zijn er om de 3 uur; aanlooptijd 1, 4, 7 en 10 u is dus steeds het uur na d
 
 | Aanlooptijd | Paren | HARMONIE bias | ICON-D2 bias | HARMONIE MAE | ICON-D2 MAE | Verschil MAE H − I (95%-BI) | Oordeel |
 |---|---|---|---|---|---|---|---|
-| 1–3 u | 49815 | 0,49 | −0,07 | 1,06 | 0,68 | 0,38 (0,36 – 0,41) | ICON-D2 beter |
-| 4–6 u | 49815 | 0,52 | −0,10 | 1,12 | 0,78 | 0,34 (0,32 – 0,37) | ICON-D2 beter |
-| 7–9 u | 49815 | 0,55 | −0,11 | 1,16 | 0,82 | 0,33 (0,31 – 0,36) | ICON-D2 beter |
-| 10–12 u | 49815 | 0,57 | −0,09 | 1,19 | 0,85 | 0,34 (0,31 – 0,36) | ICON-D2 beter |
-| 13–24 u | 199368 | 0,59 | −0,06 | 1,24 | 0,89 | 0,34 (0,32 – 0,37) | ICON-D2 beter |
-| 25–48 u | 398736 | 0,62 | −0,02 | 1,36 | 1,01 | 0,35 (0,33 – 0,38) | ICON-D2 beter |
+| 1–3 u | 50031 | 0,49 | −0,07 | 1,06 | 0,68 | 0,38 (0,36 – 0,40) | ICON-D2 beter |
+| 4–6 u | 50031 | 0,52 | −0,10 | 1,12 | 0,78 | 0,34 (0,32 – 0,36) | ICON-D2 beter |
+| 7–9 u | 50031 | 0,55 | −0,10 | 1,16 | 0,82 | 0,33 (0,31 – 0,36) | ICON-D2 beter |
+| 10–12 u | 50031 | 0,57 | −0,09 | 1,18 | 0,85 | 0,34 (0,31 – 0,36) | ICON-D2 beter |
+| 13–24 u | 200124 | 0,60 | −0,05 | 1,24 | 0,89 | 0,34 (0,32 – 0,37) | ICON-D2 beter |
+| 25–48 u | 400356 | 0,62 | −0,02 | 1,36 | 1,01 | 0,35 (0,33 – 0,38) | ICON-D2 beter |
 
 HARMONIE met zijn gemiddelde bias per aanlooptijd eraf (in-sample, dus een bovengrens van wat een vaste correctie oplevert):
 
-1–3 u: RMSE 1,51 → 1,42 (ICON-D2 0,94); 4–6 u: RMSE 1,59 → 1,50 (ICON-D2 1,08); 7–9 u: RMSE 1,64 → 1,54 (ICON-D2 1,13); 10–12 u: RMSE 1,67 → 1,57 (ICON-D2 1,15); 13–24 u: RMSE 1,73 → 1,62 (ICON-D2 1,21); 25–48 u: RMSE 1,89 → 1,78 (ICON-D2 1,36).
+1–3 u: RMSE 1,51 → 1,42 (ICON-D2 0,94); 4–6 u: RMSE 1,59 → 1,50 (ICON-D2 1,08); 7–9 u: RMSE 1,64 → 1,54 (ICON-D2 1,13); 10–12 u: RMSE 1,66 → 1,56 (ICON-D2 1,15); 13–24 u: RMSE 1,72 → 1,62 (ICON-D2 1,21); 25–48 u: RMSE 1,88 → 1,78 (ICON-D2 1,36).
 
 ### Temperatuur overdag en ’s nachts (aanlooptijd 1–48 u)
 
 | Deel | HARMONIE bias | ICON-D2 bias | HARMONIE MAE | ICON-D2 MAE | Verschil H − I (95%-BI) |
 |---|---|---|---|---|---|
-| overdag (7–16 UTC) | 0,37 | −0,23 | 1,20 | 0,90 | 0,30 (0,27 – 0,33) |
+| overdag (7–16 UTC) | 0,37 | −0,22 | 1,20 | 0,90 | 0,30 (0,27 – 0,32) |
 | nacht | 0,75 | 0,08 | 1,33 | 0,94 | 0,39 (0,36 – 0,42) |
 
 ### Per maand
@@ -134,5 +136,5 @@ HARMONIE met zijn gemiddelde bias per aanlooptijd eraf (in-sample, dus een boven
 | 2026-09 | 30 | 1,09 | 1,16 | 1,05 | 0,86 | 1,14 | 0,87 | 0,37 | −0,11 |
 | 2026-10 | 31 | 1,20 | 1,19 | 1,22 | 0,98 | 1,16 | 0,86 | 0,43 | 0,08 |
 | 2026-11 | 30 | 1,03 | 1,09 | 1,17 | 1,01 | 1,07 | 0,89 | 0,27 | 0,06 |
-| 2026-12 | 10 | 1,47 | 1,56 | 1,22 | 1,12 | 0,90 | 0,69 | 0,00 | −0,04 |
+| 2026-12 | 11 | 1,49 | 1,57 | 1,23 | 1,12 | 0,91 | 0,69 | 0,06 | −0,01 |
 
