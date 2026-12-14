@@ -146,3 +146,91 @@ rooster (nagekeken: 10 december geeft met de nieuwe code precies dezelfde getall
   alleen nieuwe bestanden en heeft er geen last van.
 
 Een dag kost ±48 verzoeken aan de API en ±1,8 GB aan bestanden (die na het uitlezen weggaan).
+
+## Eerste tussenstand (14 december 2026): 26 dagen uit de steekproef
+
+Overdag opgehaald op verzoek van Ima, de eerste 26 dagen in de volgorde van de steekproef: 20 uit de leerperiode en 6
+uit de kiesperiode, 14 buiig, 9 aaneengesloten en 3 droog, 14 zomer en 12 winter. De toetsperiode is niet bekeken.
+Samen 594 uitgiften; gemeten nat in 14 % van de vakjes op de stations. Geteld met `meet_nowcast.py score`, ook met
+`--soort buiig` en `--soort aaneengesloten`. Een tussenstand: de dagen van de leerperiode worden later gebruikt om
+te bouwen, dus dit is geen eindtoets.
+
+**CSI op de stations, minstens 0,1 mm/u**
+
+| Minuten vooruit | blijft | radar | lid | gemiddelde | buiig: radar | gemiddelde | aaneengesloten: radar | gemiddelde |
+|---|---|---|---|---|---|---|---|---|
+| 5–30 | 0,61 | 0,79 | 0,79 | 0,80 | 0,70 | 0,72 | 0,83 | 0,83 |
+| 35–60 | 0,45 | 0,61 | 0,62 | 0,64 | 0,47 | 0,52 | 0,67 | 0,70 |
+| 65–90 | 0,39 | 0,51 | 0,53 | 0,55 | 0,35 | 0,40 | 0,59 | 0,63 |
+| 95–120 | 0,34 | 0,44 | 0,46 | 0,49 | 0,28 | 0,33 | 0,52 | 0,57 |
+
+**CSI op de stations, minstens 1 mm/u**
+
+| Minuten vooruit | blijft | radar | lid | gemiddelde | buiig: radar | gemiddelde |
+|---|---|---|---|---|---|---|
+| 5–30 | 0,43 | 0,64 | 0,58 | 0,65 | 0,61 | 0,62 |
+| 35–60 | 0,25 | 0,41 | 0,39 | 0,45 | 0,36 | 0,40 |
+| 65–90 | 0,20 | 0,30 | 0,30 | 0,35 | 0,24 | 0,29 |
+| 95–120 | 0,16 | 0,23 | 0,25 | 0,29 | 0,17 | 0,23 |
+
+**Verschil met de radarverwachting**, CSI op de stations, met een 90 %-interval uit een bootstrap over de 26 dagen
+(hele dagen trekken), en op hoeveel natte dagen (minstens 10 natte vakjes) de methode hoger scoorde:
+
+| Minuten vooruit | lid, 0,1 mm/u | gemiddelde, 0,1 mm/u | lid, 1 mm/u | gemiddelde, 1 mm/u |
+|---|---|---|---|---|
+| 5–30 | +0,00 [−0,00 +0,01] 13/23 | +0,01 [+0,00 +0,02] 18/23 | −0,05 [−0,07 −0,04] 3/20 | +0,02 [+0,01 +0,03] 13/20 |
+| 35–60 | +0,01 [+0,01 +0,02] 14/23 | +0,04 [+0,03 +0,04] 22/23 | −0,02 [−0,04 +0,00] 8/21 | +0,04 [+0,02 +0,05] 15/21 |
+| 65–90 | +0,02 [+0,02 +0,03] 18/23 | +0,04 [+0,04 +0,05] 20/23 | +0,01 [−0,01 +0,02] 9/19 | +0,05 [+0,03 +0,06] 15/19 |
+| 95–120 | +0,02 [+0,01 +0,03] 21/23 | +0,05 [+0,04 +0,05] 22/23 | +0,02 [+0,00 +0,04] 11/20 | +0,06 [+0,03 +0,08] 13/20 |
+
+**FSS op de kaart, venster 5 km**
+
+| Minuten vooruit | 0,1 mm/u: blijft | radar | lid | gemiddelde | 1 mm/u: blijft | radar | lid | gemiddelde |
+|---|---|---|---|---|---|---|---|---|
+| 15 | 0,84 | 0,95 | 0,95 | 0,95 | 0,73 | 0,90 | 0,87 | 0,90 |
+| 30 | 0,74 | 0,88 | 0,89 | 0,89 | 0,60 | 0,80 | 0,77 | 0,81 |
+| 60 | 0,64 | 0,79 | 0,79 | 0,80 | 0,49 | 0,65 | 0,64 | 0,68 |
+| 90 | 0,58 | 0,71 | 0,72 | 0,74 | 0,42 | 0,55 | 0,55 | 0,60 |
+| 120 | 0,52 | 0,65 | 0,66 | 0,68 | 0,36 | 0,48 | 0,49 | 0,54 |
+
+**Nat oppervlak na 120 minuten: verwacht gedeeld door gemeten**
+
+| Drempel | blijft | radar | lid | gemiddelde | buiig: radar | lid | gemiddelde |
+|---|---|---|---|---|---|---|---|
+| 0,1 mm/u | 1,04 | 0,86 | 0,90 | 1,00 | 0,84 | 0,90 | 1,04 |
+| 1 mm/u | 1,07 | 0,78 | 0,90 | 0,95 | 0,76 | 0,86 | 0,90 |
+| 5 mm/u | 1,13 | 0,73 | 0,88 | 0,42 | 0,64 | 0,70 | 0,40 |
+
+### Wat de 26 dagen laten zien
+
+- **De radarverwachting is bijna altijd beter dan niets doen.** Bij 0,1 mm/u scoort ze op elke natte dag hoger, op
+  één dag na in het laatste half uur; na twee uur 0,44 tegen 0,34. Bij 1 mm/u was "blijft" na anderhalf tot twee uur
+  op 5 van de 20 dagen beter. Dat 10 december na anderhalf uur gelijk uitkwam was een uitzondering.
+- **Bij buien zakt ze het snelst weg.** Van 0,70 in het eerste half uur naar 0,28 na anderhalf tot twee uur (bij
+  aaneengesloten regen van 0,83 naar 0,52); bij 1 mm/u van 0,61 naar 0,17. Daar is de meeste winst te halen.
+- **De kaart loopt leeg, vooral de zware regen.** Na twee uur heeft de radarverwachting nog 86 % van het natte
+  oppervlak, 78 % boven 1 mm/u en 73 % boven 5 mm/u; bij buien 64 %. Wat Ima op de radar zag (buien die groeien
+  komen er niet in voor) staat hiermee in getallen.
+- **De menging van het KNMI is op deze dagen een kleine, vaste verbetering.** Het gemiddelde van de 20 leden scoort
+  vanaf een half uur vooruit 0,04 tot 0,05 hoger op de stations, op 20 tot 22 van de 23 natte dagen, en het interval
+  bevat 0 nergens. Na anderhalf tot twee uur is dat 8 tot 11 % hoger bij 0,1 mm/u en 17 tot 26 % bij 1 mm/u. Ook op
+  de kaart iets hoger (FSS +0,02 tot +0,03 na een uur).
+- **Maar het gemiddelde is geen kaart om te tonen.** Het smeert de buien uit: na twee uur nog 42 % van het oppervlak
+  boven 5 mm/u, minder dan de radarverwachting zelf (73 %). Eén lid ziet er wel echt uit en houdt de zware regen
+  beter vast (88 %), maar wint maar 0,02 en is in het eerste half uur bij 1 mm/u slechter (−0,05; 3 van 20 dagen
+  beter).
+- **Dat wijkt af van de twee proefdagen in december,** waar de menging geen verbetering was. Twee dagen kunnen toeval
+  zijn; het proefproduct is tussen 1 en 10 december ook van vorm veranderd. Of de winst ook in de toetsperiode
+  (vanaf juni 2026) staat, blijft open tot die wordt geopend.
+- Als kans is de menging, net als op de proefdagen, duidelijk beter dan een stellige verwachting: Brier-score na 95
+  tot 120 minuten 0,070 tegen 0,098 voor de radarverwachting. Geen doel van het onderzoek, voor de volledigheid.
+
+**Gevolg voor de lat.** Het gemiddelde haalt op deze dagen bijna de voorgestelde lat uit het onderzoeksplan (CSI 10 %
+hoger na een tot twee uur, FSS niet lager, nat oppervlak tussen 0,8 en 1,25 bij 0,1 en 1 mm/u), terwijl het de zware
+regen wegpoetst. Voorstel: ook het oppervlak boven 5 mm/u meetellen, en een eigen methode niet alleen tegen de
+radarverwachting maar ook tegen de menging van het KNMI zetten.
+
+**Wat deze tussenstand niet zegt.** 26 van de 141 dagen buiten de toetsperiode; de natste dagen wegen in de telling
+het zwaarst (14 november 2025 was voor 59 % nat). Zomerse onweersbuien zijn er weinig: de buiige zomerdagen hadden
+meestal maar 1 tot 8 % natte vakjes. De waarheid is de radar, waar de radarverwachting uit vertrekt. HARMONIE alleen is
+nog niet meegenomen.

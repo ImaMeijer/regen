@@ -409,6 +409,7 @@ def score(paths: list[str]) -> None:
         print('  minuten  ' + ''.join(f'{m + " " + "/".join(str(int(s)) for s in scales):<28}' for m in METHODS))
         for li, lead in enumerate(ml):
             print(f'  {int(lead):6d}   ' + ''.join(' '.join(f'{val[m, li, t, s]:5.2f}' for s in range(len(scales))) + '     ' for m in range(len(METHODS))))
+    uncertainty(days)
     a = np.nansum(area, 0)   # (methode + gemeten, minuten, drempel)
     print('\nNat oppervlak op de kaart: verwacht gedeeld door gemeten (1 = evenveel; lager = de kaart loopt leeg)')
     print('  minuten  drempel  ' + ''.join(f'{m:>8}' for m in METHODS) + '   gemeten km2 per beeld')
@@ -614,6 +615,70 @@ def nacht(window: str, max_days: int | None = None) -> None:
     print(f'{stamp()} klaar voor nu: {done} dagen opgehaald, nog {left} van {len(sample)} te gaan', flush=True)
 
 
+def day_counts(d, thr: float) -> np.ndarray:
+    """(methode, vak van minuten, 3): raak, gemist en vals alarm op de stations voor één dag."""
+    ok = d['ok']
+    o = d['o_pt'][ok]
+    n_l = o.shape[1]
+    fc = [np.repeat(d['p_pt'][ok][:, None], n_l, 1), d['f_pt'][ok], d['b_pt'][ok][:, 0], np.nanmean(d['b_pt'][ok], 1)]
+    out = np.zeros((len(METHODS), len(BUCKETS), 3))
+    for b, (lo, hi) in enumerate(BUCKETS):
+        sel = (d['leads'] >= lo) & (d['leads'] <= hi)
+        ob = o[:, sel]
+        for m, f in enumerate(fc):
+            f = f[:, sel]
+            g = np.isfinite(ob) & np.isfinite(f)
+            out[m, b] = [((f >= thr) & (ob >= thr) & g).sum(), ((f < thr) & (ob >= thr) & g).sum(), ((f >= thr) & (ob < thr) & g).sum()]
+    return out
+
+
+def uncertainty(days: list, n_boot: int = 2000) -> None:
+    """Hoe zeker zijn de verschillen met de radarverwachting? De dagen worden met teruglegging opnieuw getrokken
+    (bootstrap over dagen: uitgiften en stations van één dag hangen samen, dagen nauwelijks), en per trekking wordt de
+    score over alle getrokken dagen samen berekend. Daarnaast: op hoeveel dagen was een methode beter."""
+    rng = np.random.default_rng(1)
+    csi = lambda c: c[..., 0] / np.maximum(c.sum(-1), 1)  # noqa: E731
+    n = len(days)
+    for thr in (0.1, 1.0):
+        per = np.stack([day_counts(d, thr) for d in days])            # (dag, methode, vak, 3)
+        wet = per[:, 1, :, :2].sum(-1)                                 # gemeten nat per dag en vak
+        idx = rng.integers(0, n, (n_boot, n))
+        boot = csi(per[idx].sum(1))                                    # (trekking, methode, vak)
+        base = csi(per.sum(0))
+        print(f'\nOnzekerheid, CSI op de stations bij {thr} mm/u: verschil met de radarverwachting, met 90 %-interval '
+              f'(bootstrap over {n} dagen); en op hoeveel natte dagen de methode hoger scoorde dan de radarverwachting')
+        print('  minuten   radar   ' + ''.join(f'{m:<30}' for m in METHODS if m != 'radar'))
+        for b, (lo, hi) in enumerate(BUCKETS):
+            line = f'  {lo:3d}-{hi:3d}   {base[1, b]:5.2f}   '
+            days_wet = wet[:, b] >= 10
+            for m, name in enumerate(METHODS):
+                if name == 'radar':
+                    continue
+                diff = boot[:, m, b] - boot[:, 1, b]
+                lo_, hi_ = np.percentile(diff, [5, 95])
+                daily = csi(per[days_wet, m, b]) - csi(per[days_wet, 1, b])
+                line += f'{base[m, b] - base[1, b]:+5.2f} [{lo_:+.2f} {hi_:+.2f}] {int((daily > 0).sum()):2d}/{int(days_wet.sum()):<2d}   '
+            print(line)
+    fss = np.stack([np.nansum(d['fss'][d['ok']], 0) for d in days])   # (dag, methode, minuten, drempel, schaal, 3)
+    idx = rng.integers(0, n, (n_boot, n))
+    tot = fss[idx].sum(1)
+    val = 1 - tot[..., 0] / (tot[..., 1] + tot[..., 2])
+    base_t = fss.sum(0)
+    base = 1 - base_t[..., 0] / (base_t[..., 1] + base_t[..., 2])
+    ml = days[0]['map_leads']
+    print('\nOnzekerheid, FSS op de kaart bij 0,1 mm/u en 5 km: verschil met de radarverwachting, met 90 %-interval')
+    print('  minuten   radar   ' + ''.join(f'{m:<22}' for m in METHODS if m != 'radar'))
+    for li, lead in enumerate(ml):
+        line = f'  {int(lead):6d}    {base[1, li, 0, 1]:5.2f}   '
+        for m, name in enumerate(METHODS):
+            if name == 'radar':
+                continue
+            diff = val[:, m, li, 0, 1] - val[:, 1, li, 0, 1]
+            lo_, hi_ = np.nanpercentile(diff, [5, 95])
+            line += f'{base[m, li, 0, 1] - base[1, li, 0, 1]:+5.2f} [{lo_:+.2f} {hi_:+.2f}]    '
+        print(line)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('wat', choices=['kies', 'nacht', 'haal', 'score'])
@@ -624,6 +689,8 @@ def main() -> None:
     ap.add_argument('--max-dagen', type=int, help='nacht: hoogstens zoveel dagen')
     ap.add_argument('--opnieuw', action='store_true', help='kies: een bestaande steekproef vervangen')
     ap.add_argument('--toets', action='store_true', help='score: ook de dagen van de toetsperiode')
+    ap.add_argument('--soort', help='score: alleen deze soort dag (buiig, aaneengesloten, droog)')
+    ap.add_argument('--seizoen', help='score: alleen dit halfjaar (zomer, winter)')
     a = ap.parse_args()
     if a.wat == 'kies':
         kies(a.opnieuw)
@@ -637,10 +704,12 @@ def main() -> None:
         if a.dagen:
             paths = [d if d.endswith('.npz') else os.path.join(out_dir(), d + '.npz') for d in a.dagen]
         else:
-            rows = [r for r in read_sample() if a.toets or r['deel'] != 'toets']
+            rows = [r for r in read_sample() if (a.toets or r['deel'] != 'toets') and (not a.soort or r['soort'] == a.soort)
+                    and (not a.seizoen or r['seizoen'] == a.seizoen)]
             paths = [os.path.join(out_dir(), r['dag'] + '.npz') for r in rows]
             paths = [p for p in paths if os.path.exists(p)]
-            print(f'steekproef: {len(paths)} van {len(rows)} dagen opgehaald' + ('' if a.toets else ' (zonder de toetsperiode)'))
+            print(f'steekproef: {len(paths)} van {len(rows)} dagen opgehaald' + ('' if a.toets else ' (zonder de toetsperiode)')
+                  + (f', soort {a.soort}' if a.soort else '') + (f', {a.seizoen}' if a.seizoen else ''))
         if not paths:
             sys.exit('nog geen dagen opgehaald')
         score(paths)
