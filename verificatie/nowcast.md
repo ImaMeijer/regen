@@ -308,3 +308,26 @@ server af is hierheen, legt de groottes ernaast en ruimt hem dan pas op de serve
 
 **Nog niet gedaan in fase A:** de hoogte van de bui (`radar_tar_echotopheight_5min`, dagbestanden van 6 tot 18 MB
 vanaf 2016) en de uurgegevens van de stations voor de trainingsjaren.
+
+## Gereedschap voor fase B (15 december 2026)
+
+Op verzoek van Ima ("Ja, installeer") staan op de laptop pysteps 2.1.0, LightGBM 4.7.0, scikit-learn 1.10.0, scipy
+1.18.1 en scikit-image 0.26.0 (die laatste gebruikt pysteps om buien te herkennen), met wat ze zelf meebrengen (onder
+meer xarray, netCDF4, OpenCV en pyproj; 23 pakketten in totaal). numpy, h5py en pandas zijn niet gewijzigd, en het
+ophalen liep tijdens het installeren door. In `backend/pyproject.toml` staan ze als de groep `onderzoek`; de server
+installeert die groep niet.
+
+Proef op één uitgifte (5 juli 2021 05:55 UTC, uit het radarbestand van 4 juli), alleen om te zien dat alles
+samenwerkt:
+
+- Beweging uit de laatste vier beelden (Lucas-Kanade) in 2 s: mediaan 3 cellen per 5 minuten (36 km/u), van 1,8 tot
+  7,9 over het rooster. Twee uur verplaatsen in 3 tot 4 s. Raakscore vanaf 0,1 mm/u op de kaart na 30, 60 en 120
+  minuten: blijft hangen 0,38, 0,26 en 0,12; verplaatst 0,51, 0,41 en 0,25.
+- Buien herkennen (`pysteps.feature.tstorm`): 4 kernen in 0,8 s.
+- LightGBM: 200 bomen op 150.000 rijen met 20 kenmerken in 0,9 s.
+
+Pysteps 2 werkt anders dan versie 1, waar de meeste voorbeelden en artikelen op geschreven zijn. De hulpfuncties en
+de beweging nemen een xarray-dataset in plaats van een numpy-array (te maken met
+`pysteps.xarray_helpers.convert_input_to_xarray_dataset`); de beweging komt terug als `velocity_x` en `velocity_y` in
+die dataset, en het verplaatsen neemt nog gewoon arrays. In de beschrijving van het beeld mag `transform` niet `None`
+zijn: weglaten. De projectie en de hoeken van de KNMI-radar staan in pysteps zelf (`import_knmi_hdf5`), in meters.
