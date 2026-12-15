@@ -251,3 +251,60 @@ radarverwachting maar ook tegen de menging van het KNMI zetten.
 het zwaarst (14 november 2025 was voor 59 % nat). Zomerse onweersbuien zijn er weinig: de buiige zomerdagen hadden
 meestal maar 1 tot 8 % natte vakjes. De waarheid is de radar, waar de radarverwachting uit vertrekt. HARMONIE alleen is
 nog niet meegenomen.
+
+## Archief voor een eigen model (fase A, gestart 15 december 2026)
+
+Ima wil een eigen model laten leren hoe regen zich op een plek ontwikkelt, uit de radar van de laatste twee uur en
+HARMONIE. Daarvoor is meer nodig dan de steekproef hierboven: die bewaart alleen uitkomsten, geen beelden. Fase A
+bouwt het archief om op te trainen (oktober 2020 tot en met september 2023) en om op te kiezen en te toetsen (2026).
+
+**Wat het KNMI heeft (nagegaan 15 december).** Naast de radar (dagbestanden vanaf 23 december 2018) staat er een
+herberekening van HARMONIE openbaar, `harmonie_arome_cy43_p1_reforecast`: 1 oktober 2020 tot en met 30 september 2023,
+runs om 00, 06, 12 en 18 UTC, een zip van ±650 MB met 61 uren. De runs van elk uur (`harmonie_arome_cy43_p1`) bewaart
+het KNMI pas sinds 7 januari 2026. Een run van nu heeft 49 velden per uur, de herberekening 46; 45 zijn gelijk, op
+hetzelfde rooster (390 × 390 punten). CAPE en CIN zitten er niet in; bliksemmetingen van het KNMI zijn niet openbaar.
+
+**HARMONIE** (`backend/tools/nowcast_harmonie.py`). Een uur is één GRIB-bestand van 10 tot 15 MB in de zip of tar, en
+is er los uit te halen met Range-verzoeken: een herberekende run kost zo ±105 MB (uur 1 tot en met 11) in plaats van
+650, een run van 2026 76 of 164 MB in plaats van ±950. Per run blijft één bestand over met de 43 velden die beide
+reeksen gemeen hebben, op Nederland met ±150 km eromheen (49,4–54,9 N, 1,15–9,45 O), als hele getallen in een vaste
+stap per veld. Neerslag, wolken en de wind, temperatuur en het dauwpunt aan de grond staan op het rooster van het
+model (±2 km); de andere velden (wind en temperatuur tot 300 m, druk, straling, warmte, menglaag, zicht) als
+gemiddelde van 2 × 2 punten. Alles op 2 km was 20 MB per run, waarvan 95 % die andere velden; zo is het 8 tot 10 MB.
+
+- Herberekening: 4.380 runs, uur 1 tot en met 11 (een run is er ±2,5 uur na zijn tijd en de volgende komt 6 uur later).
+- 2026: de 109 dagen van kiezen en toetsen, 2.572 runs: de runs van 05 UTC tot en met 03 UTC de dag erna met uur 2 tot
+  en met 6 (zoals in de app: de run van 3 uur terug), en die van 00, 06, 12 en 18 UTC met uur 1 tot en met 11 (zoals
+  bij het trainen). De eerste dagen van januari 2026 staan niet bij het KNMI.
+
+Het ophalen draait op de server als aparte, tijdelijke dienst (`backend/tools/nowcast-harmonie.service`), los van de
+uitrol van de app. De app gaat voor: laagste voorrang voor processor en schijf, een harde grens van 450 MB geheugen,
+wachten als `/health` niet binnen 5 seconden antwoordt, en wachten als de map groter wordt dan 25 GB of de schijf
+minder dan 20 GB vrij heeft. Proef van zes runs vooraf: 11 seconden per run, 164 MB geheugen op de piek, `/health`
+binnen 8 ms. In het eerste kwartier daarna: 122 MB werkgeheugen (de rest tot de zachte grens van 350 MB is schijfcache
+van de weggeschreven bestanden, die het systeem zelf opruimt), geen enkele keer de harde grens geraakt, en de
+modellendienst verwerkte intussen zijn eigen ensemble-run in 36 seconden. Met 7 seconden rust tussen de runs: 18
+seconden per run, dus ±22 uur voor de herberekening en ±11 uur voor 2026.
+
+**Radar** (`backend/tools/nowcast_archief.py`). Per radardag één bestand: de som per 5 minuten in honderdsten van een
+mm, precies zoals het KNMI hem geeft, op het hele radarrooster (765 × 700 cellen van 1 km): de regen die over twee
+uur boven Nederland is, hangt nu nog boven zee, België of Duitsland. Een dag is 3 tot 17 MB. Van oktober 2020 tot nu
+zijn dat 2.265 dagen; het ophalen kost ±20 seconden per dag. De geplande taak "Regen - archief ophalen" op de laptop
+(elk half uur, alleen aan de stroom, tot 31 januari 2027) haalt de radar op en haalt elke maand HARMONIE die op de
+server af is hierheen, legt de groottes ernaast en ruimt hem dan pas op de server op.
+
+**Gevonden bij het bouwen** (vijf dagen van 2021 tot 2026 nagekeken):
+
+- Tot en met 31 januari 2023 staat in de radarbestanden "geen meting" op 0. Droog en geen meting zijn daar niet te
+  onderscheiden; in het archief is 0 dus altijd droog, en alleen 65535 (buiten het bereik van de radars, ±20 % van
+  het rooster) is "geen meting". Vanaf 1 februari 2023 is "geen meting" 65534 en ligt ±12 % buiten bereik.
+- De ijkformule staat in 2021 met spaties (`GEO = 0.010000 * PV + 0.000000`); de lezer van de server leest dat niet,
+  die van het archief wel. De grootheid heet tot 31 januari 2023 PRECIP_[MM], dan ACCUMULATION_[MM], in december 2026
+  weer PRECIP_[MM].
+- Het rooster is over de jaren hetzelfde op ±20 m na (rij-offset 3649,98 of 3650,0; de aardstraal 6378,14 of 6378,137
+  km).
+- Het dagbestand van 1 februari 2023 is 258 MB in plaats van 10 tot 47: na de wijziging van 31 januari 2023 zijn de
+  bestanden een tijd groter geweest. Bewaard is die dag 7 MB.
+
+**Nog niet gedaan in fase A:** de hoogte van de bui (`radar_tar_echotopheight_5min`, dagbestanden van 6 tot 18 MB
+vanaf 2016) en de uurgegevens van de stations voor de trainingsjaren.

@@ -1,0 +1,39 @@
+# Tijdelijke dienst op de server voor fase A van het onderzoek naar de regenverwachting (15 december 2026): haalt de
+# HARMONIE-uren op die het model nodig heeft (tools/nowcast_harmonie.py). Staat los van de uitrol van de app
+# (deploy.sh raakt hem niet aan) en gaat weg als het ophalen klaar is. Met de hand neergezet:
+#   /opt/regen/onderzoek/nowcast_harmonie.py, /opt/regen/onderzoek/steekproef.csv en
+#   /etc/systemd/system/regen-onderzoek-harmonie.service
+# De app gaat voor: laagste voorrang voor processor en schijf, een harde grens op het geheugen (de server heeft 3,9 GB,
+# waarvan de app op zijn piek ±2,3 GB gebruikt), wachten als /health niet vlot antwoordt, en wachten als de map groter
+# wordt dan 25 GB of de schijf minder dan 20 GB vrij heeft (de laptop haalt afgeronde maanden op en ruimt ze hier op).
+[Unit]
+Description=Onderzoek regenverwachting: HARMONIE-uren ophalen uit de archieven van het KNMI (fase A, tijdelijk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=regen
+Group=regen
+WorkingDirectory=/opt/regen
+EnvironmentFile=/etc/regen/regen.env
+Environment=REGEN_DATA_DIR=/var/lib/regen
+ExecStart=/opt/regen/venv/bin/python /opt/regen/onderzoek/nowcast_harmonie.py alles --dagen /opt/regen/onderzoek/steekproef.csv --eerst 202106,202107 --rem 7 --max-uit 25 --min-vrij 20 --bewaak http://127.0.0.1:8080/health
+# klaar = code 0 en dan blijft hij uit; na een fout (runs mislukt) een kwartier later opnieuw
+Restart=on-failure
+RestartSec=900
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=20
+MemoryHigh=350M
+MemoryMax=450M
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/regen/onderzoek
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
