@@ -5,13 +5,19 @@ HARMONIE-uren die de server ophaalt (tools/nowcast_harmonie.py) hierheen halen.
     python -I backend/tools/nowcast_archief.py radar 20210704     # losse radardagen (een proef)
     python -I backend/tools/nowcast_archief.py stand              # wat er is
 
-Radar. Per radardag (08:05 UTC tot 08:00 UTC de dag erna, het dagbestand `nl_rdr_data_rtcor_5m_tar` van 10 tot 47 MB)
+Radar. Per radardag (08:05 UTC tot 08:00 UTC de dag erna, het dagbestand `nl_rdr_data_rtcor_5m_tar`: 10 tot 47 MB tot
+en met januari 2023, daarna 240 tot 280 MB)
 één bestand <data>/onderzoek/archief/radar/<JJJJ>/<JJJJMMDD>.npz:
 - r:    uint16 (beeld, rij, kolom): de som per 5 minuten in honderdsten van een mm, precies zoals het KNMI hem geeft
         (geen afronding), 65535 = geen meting. Het hele radarrooster (765 x 700 cellen van 1 km), want de regen die over
         twee uur boven Nederland is, hangt nu nog boven zee, België of Duitsland.
-- t:    het einde van elk beeld, seconden sinds 1970 (UTC), oplopend.
-- meta: JSON als tekst: dag, bestand, rooster (projectie en plaats), aantal beelden.
+- t:    het einde van elk beeld, seconden sinds 1970 (UTC), oplopend: de tijd uit de bestandsnaam, altijd op 5 minuten.
+- t0, t1: begin en einde zoals ze in het bestand zelf staan. In de oude jaren ligt t1 bij ongeveer een derde van de
+        beelden tot ruim 5 minuten na t (het beeld kwam later af); sorteren op t1 zet beelden dan soms in de verkeerde
+        volgorde. Versie 1 van dit archief deed dat; die dagen worden opnieuw gehaald.
+- p:    per beeld het nummer van het product in meta['producten'] (bijvoorbeeld RAD_NL25_COR_H1.5_CM of ..._NA).
+- meta: JSON als tekst: versie, dag, bestand, rooster (projectie en plaats), aantal beelden, laat (beelden met t1 meer
+        dan een minuut na t), zonder_ijking (overgeslagen beelden zonder ijkgegevens), producten.
 Een natte dag is 6 tot 17 MB (gemeten), een droge veel minder. De bestanden van het KNMI veranderden van vorm
 (nagekeken op vijf dagen van 2021 tot 2026):
 - tot en met 31 januari 2023 staat "geen meting" op 0: droog en geen meting zijn daar niet te onderscheiden, en 0 is
@@ -37,6 +43,7 @@ import glob
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,7 +61,8 @@ from regen_backend.config import settings  # noqa: E402
 from regen_backend.radar import _num, _text, parse_knmi_time  # noqa: E402
 
 UTC = dt.timezone.utc
-VERSION = 1
+VERSION = 2          # 2: de tijd van een beeld uit de bestandsnaam (zie read_tar); dagen van versie 1 worden opnieuw gehaald
+NAME_TIME = re.compile(r'(\d{12})\.h5$')
 TAR = ('nl_rdr_data_rtcor_5m_tar', '1.0', 'RAD25_OPER_R___TARRRT__L2__')
 MISSING = 65535
 SHAPE = (765, 700)
@@ -135,42 +143,66 @@ def same_grid(g: dict, ref: dict = GRID) -> bool:
     return all(abs(g[k] - ref[k]) <= TOLERANCE[k] for k in TOLERANCE)
 
 
-def read_tar(tar_path: str) -> tuple[np.ndarray, np.ndarray, dict]:
-    """(r, t, meta-delen) van een dagbestand."""
-    images, grid, formula, odd, proj4 = {}, None, None, [], None
+def read_tar(tar_path: str) -> tuple[np.ndarray, dict[str, np.ndarray], dict]:
+    """(r, tijden en product per beeld, meta-delen) van een dagbestand. De tijd van een beeld is die uit de bestandsnaam
+    (het einde van de 5 minuten). De eindtijd in het bestand zelf loopt in de oude jaren bij een derde van de beelden
+    tot ruim 5 minuten achter (15 november 2020: het beeld van 12:50 eindigt om 12:55:23, na dat van 12:55); die tijd
+    als sleutel geeft scheve tijden en soms de verkeerde volgorde."""
+    images, grid, formula, odd, proj4, bare, products = {}, None, None, [], None, [], []
     with tarfile.open(tar_path) as tf:
         for ti in tf:
             if not ti.isfile() or not ti.name.endswith('.h5'):
                 continue
+            m = NAME_TIME.search(ti.name)
+            if not m:
+                raise ValueError(f'{ti.name}: geen tijd in de naam')
+            nominal = int(dt.datetime.strptime(m.group(1), '%Y%m%d%H%M').replace(tzinfo=UTC).timestamp())
             with h5py.File(io.BytesIO(tf.extractfile(ti).read()), 'r') as f:
+                if 'calibration' not in f['image1']:
+                    # een noodproduct zonder ijkgegevens (15 november 2020, 14:45: RAD_NL25_PCP_H1.5_NA over 10 minuten);
+                    # de eenheid staat er niet bij, dus niet gokken: het beeld ontbreekt in de dag
+                    bare.append(ti.name)
+                    continue
                 g = grid_dict(mn.grid_of(f))
                 proj4 = proj4 or _text(f['geographic']['map_projection'].attrs['projection_proj4_params'])
+                start = parse_knmi_time(_text(f['overview'].attrs['product_datetime_start']))
                 end = parse_knmi_time(_text(f['overview'].attrs['product_datetime_end']))
+                product = _text(f['image1'].attrs['image_product_name']) if 'image_product_name' in f['image1'].attrs else ''
                 r, formula = counts(f['image1'])
             if r.shape != SHAPE:
                 raise ValueError(f'{ti.name}: rooster {r.shape}, verwacht {SHAPE}')
+            if nominal in images:
+                raise ValueError(f'{ti.name}: twee beelden voor dezelfde tijd')
             grid = grid or g
             if not same_grid(g):
                 odd.append(ti.name)
-            images[int(end.timestamp())] = r
+            if product not in products:
+                products.append(product)
+            images[nominal] = (r, int(start.timestamp()), int(end.timestamp()), products.index(product))
     if not images:
         raise ValueError('geen beelden in het dagbestand')
     times = sorted(images)
-    return np.stack([images[t] for t in times]), np.array(times, np.int64), {'rooster': grid, 'projectie_knmi': proj4, 'ijkformule': formula, 'afwijkend_rooster': odd}
+    per = {'t': np.array(times, np.int64), 't0': np.array([images[t][1] for t in times], np.int64),
+           't1': np.array([images[t][2] for t in times], np.int64), 'p': np.array([images[t][3] for t in times], np.uint8)}
+    return np.stack([images[t][0] for t in times]), per, {'rooster': grid, 'projectie_knmi': proj4, 'ijkformule': formula,
+                                                          'afwijkend_rooster': odd, 'zonder_ijking': bare, 'producten': products}
 
 
 def save_day(day: dt.date, tar_path: str, name: str) -> str:
-    r, t, extra = read_tar(tar_path)
+    r, per, extra = read_tar(tar_path)
+    t = per['t']
+    late = int((np.abs(per['t1'] - t) > 60).sum())
     start = int(dt.datetime(day.year, day.month, day.day, 8, tzinfo=UTC).timestamp())
     inside = int(((t > start) & (t <= start + 86400)).sum())
-    meta = {'versie': VERSION, 'dag': day.isoformat(), 'bestand': name, 'beelden': int(len(t)), 'binnen_de_dag': inside,
+    meta = {'versie': VERSION, 'dag': day.isoformat(), 'bestand': name, 'beelden': int(len(t)), 'binnen_de_dag': inside, 'laat': late,
             'eenheid': 'honderdsten mm per 5 minuten; 65535 = geen meting', **extra}
     path = day_path(day)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    np.savez_compressed(path + '.part.npz', r=r, t=t, meta=json.dumps(meta))
+    np.savez_compressed(path + '.part.npz', r=r, meta=json.dumps(meta), **per)
     os.replace(path + '.part.npz', path)
     wet = float((r[r != MISSING] >= 1).mean() * 100) if (r != MISSING).any() else 0.0
-    notes = (f', {len(t)} beelden' if len(t) != 288 else '') + (f', {len(extra["afwijkend_rooster"])} met een ander rooster' if extra['afwijkend_rooster'] else '')
+    notes = (f', {len(t)} beelden' if len(t) != 288 else '') + (f', {len(extra["afwijkend_rooster"])} met een ander rooster' if extra['afwijkend_rooster'] else '') \
+        + (f', {len(extra["zonder_ijking"])} zonder ijking overgeslagen' if extra['zonder_ijking'] else '') + (f', {late} laat' if late else '')
     print(f'{stamp()} radar {day}: {os.path.getsize(tar_path) / 1e6:.0f} MB -> {os.path.getsize(path) / 1e6:.1f} MB, nat {wet:.1f} %{notes}', flush=True)
     return path
 
@@ -180,6 +212,24 @@ def load_day(path: str) -> tuple[np.ndarray, np.ndarray, dict]:
     with np.load(path) as z:
         r, t, meta = z['r'], z['t'], json.loads(str(z['meta']))
     return np.where(r == MISSING, np.nan, r.astype(np.float32) / 100), t, meta
+
+
+def load_times(path: str) -> dict[str, np.ndarray]:
+    """t (uit de naam), t0 en t1 (uit het bestand) en p (product) per beeld van een bewaarde dag."""
+    with np.load(path) as z:
+        return {k: z[k] for k in ('t', 't0', 't1', 'p')}
+
+
+def day_done(day: dt.date) -> bool:
+    """Is de dag er, in de huidige versie?"""
+    path = day_path(day)
+    if not os.path.exists(path):
+        return False
+    try:
+        with np.load(path) as z:
+            return json.loads(str(z['meta'])).get('versie', 0) >= VERSION
+    except Exception:  # noqa: BLE001 - een kapot bestand is er niet
+        return False
 
 
 def names_for(client, days: list[dt.date]) -> dict[dt.date, str]:
@@ -311,7 +361,7 @@ def ophalen(everything: bool, max_days: int | None) -> None:
     fails_path = os.path.join(root(), 'radar-mislukt.json')
     fails = json.load(open(fails_path, encoding='utf-8')) if os.path.exists(fails_path) else {}
     days = wanted_days(everything)
-    todo = [d for d in days if not os.path.exists(day_path(d)) and fails.get(d.isoformat(), 0) < 3]
+    todo = [d for d in days if not day_done(d) and fails.get(d.isoformat(), 0) < 3]
     if not todo:
         return
     tmp = os.path.join(settings().data_dir, 'onderzoek', 'kdp-archief')
@@ -342,15 +392,16 @@ def ophalen(everything: bool, max_days: int | None) -> None:
         if time.monotonic() - last_pull > 1800:
             pull_harmonie()
             last_pull = time.monotonic()
-    left = sum(1 for d in days if not os.path.exists(day_path(d)))
+    left = sum(1 for d in days if not day_done(d))
     print(f'{stamp()} klaar voor nu: {done} radardagen opgehaald, nog {left} te gaan', flush=True)
 
 
 def stand() -> None:
     days = wanted_days(True)
-    have = [d for d in days if os.path.exists(day_path(d))]
+    have = [d for d in days if day_done(d)]
+    old = sum(1 for d in days if os.path.exists(day_path(d))) - len(have)
     size = sum(os.path.getsize(day_path(d)) for d in have)
-    print(f'radar: {len(have)} dagen, {size / 1e9:.1f} GB')
+    print(f'radar: {len(have)} dagen, {size / 1e9:.1f} GB' + (f' (en {old} dagen van een oudere versie, die opnieuw gehaald worden)' if old else ''))
     for y in sorted({d.year for d in days}):
         n, m = sum(1 for d in have if d.year == y), sum(1 for d in days if d.year == y)
         print(f'   {y}: {n} van {m}')

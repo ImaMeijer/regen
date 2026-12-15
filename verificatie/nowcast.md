@@ -331,3 +331,30 @@ de beweging nemen een xarray-dataset in plaats van een numpy-array (te maken met
 `pysteps.xarray_helpers.convert_input_to_xarray_dataset`); de beweging komt terug als `velocity_x` en `velocity_y` in
 die dataset, en het verplaatsen neemt nog gewoon arrays. In de beschrijving van het beeld mag `transform` niet `None`
 zijn: weglaten. De projectie en de hoeken van de KNMI-radar staan in pysteps zelf (`import_knmi_hdf5`), in meters.
+
+## Hersteld in het radararchief (15 december 2026, 22:20): de tijd van een beeld
+
+Bij het nakijken van de stand bleek één dag mislukt (15 november 2020) en, erger, de tijd per beeld in de oude jaren
+niet te kloppen.
+
+- **De tijd.** Versie 1 van het archief nam als tijd van een beeld de eindtijd uit het bestand
+  (`product_datetime_end`). In 2020 tot en met 2022 loopt die bij een kwart tot een derde van de beelden achter op de
+  tijd in de bestandsnaam, tot ruim 5 minuten: op 4 juli 2021 bij 66 van de 288 beelden (hoogstens 258 s), en op 15
+  november 2020 eindigt het beeld van 12:50 om 12:55:23, na dat van 12:55, waardoor die twee in de verkeerde volgorde
+  stonden. In 2023 en 2024 scheelt het bij elk beeld een paar seconden (19 augustus 2023 en 15 juni 2024: hoogstens
+  4 s). Vanaf 2025 zijn naam en eindtijd gelijk (12 april, 15 juli en 10 oktober 2025, 24 maart en 13 december 2026:
+  geen enkel verschil). Van de 1.053 dagen die er stonden hadden er 1.052 tijden die niet op 5 minuten vielen.
+- **Versie 2** neemt de tijd uit de bestandsnaam (altijd op 5 minuten) en bewaart begin en einde uit het bestand
+  ernaast (`t0`, `t1`), plus het product per beeld (`p`). Alle dagen van versie 1 worden opnieuw gehaald, juni en juli
+  2021 eerst; dat kost ±6 uur extra.
+- **De steekproef verandert niet.** `meet_nowcast.py` leest de tijd ook uit het bestand, maar de steekproef begint in
+  april 2025 en daar is die tijd gelijk aan de naam. De tussenstand blijft staan.
+- **15 november 2020** mislukte op het beeld van 14:45: een noodproduct zonder ijkgegevens (`RAD_NL25_PCP_H1.5_NA`,
+  over 10 minuten). De eenheid staat er niet bij, dus zo'n beeld wordt overgeslagen en in `meta` genoemd
+  (`zonder_ijking`); de dag heeft 287 beelden.
+- **Controle.** 13 december 2026 opnieuw gehaald geeft dezelfde beelden en tijden als versie 1. 4 juli 2021 geeft
+  dezelfde beelden in dezelfde volgorde, nu met tijden op 5 minuten; de proef hierboven verandert dus niet.
+- **Het product per beeld.** In 2020 en 2021 meestal `RAD_NL25_COR_H1.5_CM` en soms `..._NA` (3 van 288 op 4 juli
+  2021, 11 van 287 op 15 november 2020); vanaf 2023 `RAD_NL25_COR_NA`. Wat CM en NA betekenen is niet nagezocht.
+- **Grootte van de dagbestanden.** In augustus 2023 en juni 2024 nog 270 tot 280 MB per dag; 13 december 2026 is
+  27 MB.
