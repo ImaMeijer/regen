@@ -9,7 +9,8 @@ Fase 1 van het onderzoek naar een betere regenverwachting voor de komende twee u
     python -I backend/tools/meet_nowcast.py score [--toets] [dagen]        # tellen; zonder dagen: de steekproef
 
 De steekproef (`verificatie/nowcast/steekproef.csv`, in git) is gekozen uit de uurmetingen van de KNMI-stations, dus
-zonder naar een verwachting te kijken; zie `kies`. De dagen van de toetsperiode tellen pas mee met --toets.
+zonder naar een verwachting te kijken; zie `kies`. De dagen van de toetsperiode tellen pas mee met --toets, en dat
+werkt pas als de lat vastligt in verificatie/nowcast/lat.md.
 
 Een radardag loopt van 08:05 UTC tot 08:00 UTC de dag erna, zoals de dagbestanden van het KNMI
 (`nl_rdr_data_rtcor_5m_tar`). Per dag 23 uitgiften, elk heel uur van 08:00 tot en met 06:00; elke verwachting wordt
@@ -773,6 +774,17 @@ def uncertainty(days: list, n_boot: int = 2000) -> None:
         print(line)
 
 
+LAT = os.path.join(REPO, 'verificatie', 'nowcast', 'lat.md')
+
+
+def open_test_period() -> None:
+    """De toetsperiode gaat pas open als vastligt wanneer een methode wint. Zonder dat bestand kiezen we de lat
+    achteraf op wat haalbaar lijkt (kritische beoordeling van 15 december 2026, punt K8)."""
+    if not os.path.exists(LAT):
+        sys.exit('De toetsperiode blijft dicht. Leg eerst vast wanneer een methode wint, in verificatie/nowcast/lat.md '
+                 '(een besluit van Ima). Daarna telt --toets de toetsdagen mee.')
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('wat', choices=['kies', 'nacht', 'ophalen', 'haal', 'score'])
@@ -795,8 +807,17 @@ def main() -> None:
         for d in a.dagen:
             haal(dt.date.fromisoformat(d), client, a.bewaar, [int(h) for h in a.uren.split(',')] if a.uren else None)
     else:
+        if a.toets:
+            open_test_period()
         if a.dagen:
             paths = [d if d.endswith('.npz') else os.path.join(out_dir(), d + '.npz') for d in a.dagen]
+            for q in paths:      # ook een toetsdag bij naam vraagt om --toets en een vastgelegde lat
+                try:
+                    closed = part_of(dt.date.fromisoformat(os.path.basename(q)[:10])) == 'toets'
+                except ValueError:
+                    closed = False
+                if closed and not a.toets:
+                    sys.exit(f'{os.path.basename(q)[:10]} ligt in de toetsperiode: die telt alleen mee met --toets.')
         else:
             rows = [r for r in read_sample() if (a.toets or r['deel'] != 'toets') and (not a.soort or r['soort'] == a.soort)
                     and (not a.seizoen or r['seizoen'] == a.seizoen)]

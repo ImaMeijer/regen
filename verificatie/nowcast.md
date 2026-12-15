@@ -358,3 +358,159 @@ niet te kloppen.
   2021, 11 van 287 op 15 november 2020); vanaf 2023 `RAD_NL25_COR_NA`. Wat CM en NA betekenen is niet nagezocht.
 - **Grootte van de dagbestanden.** In augustus 2023 en juni 2024 nog 270 tot 280 MB per dag; 13 december 2026 is
   27 MB.
+
+## Fase B (15 en 16 december 2026): nakijken, beweging en bronpunt, kenmerken
+
+Uitgevoerd in de nacht van 15 op 16 december, na de kritische beoordeling in de vault (Regenapp - Onderzoek
+regenverwachting twee uur, kritische beoordeling 15 december 2026). De punten K5, K8, K10, K11, K18 en K23 daaruit
+zijn hier opgepakt.
+
+### De vaste controle van het archief (`backend/tools/nowcast_controle.py`)
+
+Elke radardag en elke HARMONIE-run krijgt een regel in `controle-radar.csv` of `controle-harmonie.csv` in de map van
+het archief; wat afwijkt staat in de kolom `let_op`.
+
+**Radar, juni en juli 2021 (61 dagen, 17.562 beelden).**
+
+- Alle dagen in versie 2, tijden op 5 minuten. Eén dag mist 6 beelden (26 juli); de andere zijn compleet.
+- Uitschieters: op 21 van de 61 dagen cellen boven 50 mm in 5 minuten, tot 96,9 mm. Wie de radar leest, kapt af op
+  600 mm/u (`nowcast_kern.Radar.mmh`), zoals de server doet.
+- Het bereik wisselt: op 9 dagen is het deel zonder meting een tijd 35 tot 85 % in plaats van 20 %. Een radar die
+  uitvalt is in 2021 dus wel te zien, aan een groter gebied "buiten beeld". Een beeld telt alleen mee als het deel
+  zonder meting hoogstens 3 procentpunt boven het laagste van die dag ligt (`Radar.usable`).
+- 17 % van de beelden kwam laat af (eindtijd in het bestand meer dan een minuut na de naam).
+- Eén beeld is verdacht leeg (1 juni 11:00: bijna droog tussen twee natte beelden).
+
+**HARMONIE, alle 604 runs van 2021 die er op 15 december stonden.** Alle uren (1 tot en met 11), alle 43 velden,
+vormen en waarden binnen de grenzen. In 2 runs (18 juni 18 UTC en 23 juni 06 UTC) daalt de som van de neerslag en van
+de zon op een paar duizend cellen van het ene uur op het andere (tot 5,8 mm). Nagekeken tegen het bestand van het
+KNMI: het zit in de bron, niet in onze opslag (grootste verschil tussen bron en opslag 0,005 mm, de afronding). Het
+uur ervoor en erna komen daar kennelijk uit twee doorrekeningen. Uurwaarden uit de som worden daarom nooit negatief
+gemaakt (`nowcast_kenmerken.hour_fields`). Een stap van één kwantum op en neer komt overal voor en is afronding.
+
+### De kern: beweging, verplaatsen en bronpunt (`backend/tools/nowcast_kern.py`)
+
+De beweging komt uit pysteps (Lucas-Kanade op de laatste vier beelden). De verplaatsing per stap is het schema van
+pysteps (semi-Lagrangiaans, middelpunt van elke stap), uitgeschreven om hem per stap te kunnen bewaren. Het bronpunt
+B van een cel is de plek waar de regen die over n stappen boven die cel is, nu hangt. `zelftest`:
+
+- rooster: heen (eigen formule) en terug (pyproj) binnen 0,2 m; De Bilt ligt in cel rij 427, kolom 369;
+- een vlek met 2 cellen per stap oost en 1 zuid ligt na 12 stappen precies 24 cellen oostelijker en 12 zuidelijker;
+- bij een draaiende beweging ligt het bronpunt na 24 stappen binnen 0,01 cel van de exacte baan;
+- pysteps vindt een opgelegde beweging van 3,00 oost en 1,00 noord terug als 3,00 en 1,00.
+
+### Onze eigen verplaatsing tegen de radarverwachting van het KNMI (`backend/tools/nowcast_eigen.py`)
+
+Op 43 dagen van de steekproef (16 uit leren, alle 27 uit kiezen die er waren, 23 buiig, 15 aaneengesloten, 5 droog;
+903 uitgiften; de toetsperiode doet niet mee), met dezelfde stations, kaart en maten als `meet_nowcast.py`. De radar
+van die dagen komt uit het archief.
+
+**Het archief klopt met de steekproef.** De gemeten waarden op de stations uit het archief (versie 2) zijn op alle
+1.126.944 vakjes gelijk aan die uit de steekproef: geen enkel verschil. Dat toetst de tijden en het rooster van het
+archief voor 2025 en 2026.
+
+**Onze verplaatsing is even goed als die van het KNMI.** Raakscore (CSI) op de stations, alleen waar elke methode een
+verwachting heeft; tussen haakjes verwacht gedeeld door gemeten:
+
+| minuten | radarverwachting KNMI | eigen verplaatsing | verschil, 90 %-interval |
+|---|---|---|---|
+| 5 tot 30, 0,1 mm/u | 0,77 (0,92) | 0,78 (0,95) | +0,01 [+0,01 +0,01] |
+| 35 tot 60 | 0,60 (0,91) | 0,60 (0,94) | +0,00 [+0,00 +0,00] |
+| 65 tot 90 | 0,50 (0,90) | 0,51 (0,93) | +0,00 [+0,00 +0,00] |
+| 95 tot 120 | 0,44 (0,88) | 0,45 (0,90) | +0,00 [+0,00 +0,00] |
+| 95 tot 120, 1 mm/u | 0,21 (0,76) | 0,21 (0,83) | +0,01 [+0,00 +0,01] |
+
+Op de kaart na 120 minuten: FSS op 5 km 0,66 tegen 0,65 (0,1 mm/u) en 0,44 tegen 0,44 (1 mm/u); nat oppervlak 0,87,
+0,78 en 0,70 (bij 0,1, 1 en 5 mm/u) tegen 0,84, 0,72 en 0,68. Onze verplaatsing verliest dus iets minder regen. De
+mediane snelheid van de regen was 40 km/u. Na 120 minuten heeft 0,2 % van de kaart geen eigen verwachting omdat het
+bronpunt buiten het radarbereik ligt.
+
+**Twee eenvoudige meetlatten (K5): bijna de hele winst van de KNMI-menging zit in uitsmeren.**
+
+- *kring*: regen als in een venster rond de plek minstens 30, 40 of 50 % van de cellen van de verplaatste regen nat
+  is. Het venster groeit met de tijd vooruit (halve breedte 1 km per 10 minuten, dus 12 km na twee uur).
+- *rek*: het natte gebied van de verplaatste regen opgerekt met 1, 2 of 3 km na twee uur.
+
+Geen van beide gebruikt HARMONIE of leert iets; de getallen zijn vooraf gekozen en niet afgesteld.
+
+| CSI, 0,1 mm/u | radar KNMI | gemiddelde menging | kring 30 % | kring 40 % | kring 50 % | rek 2 km |
+|---|---|---|---|---|---|---|
+| 5 tot 30 | 0,77 (0,92) | 0,78 (0,88) | 0,79 (1,03) | 0,79 (0,99) | 0,78 (0,94) | 0,78 (0,95) |
+| 35 tot 60 | 0,60 (0,91) | 0,63 (0,91) | 0,62 (1,08) | 0,62 (0,99) | 0,61 (0,91) | 0,61 (1,09) |
+| 65 tot 90 | 0,50 (0,90) | 0,55 (0,95) | 0,54 (1,10) | 0,54 (0,98) | 0,52 (0,88) | 0,52 (1,10) |
+| 95 tot 120 | 0,44 (0,88) | 0,49 (1,00) | 0,49 (1,10) | 0,48 (0,96) | 0,46 (0,83) | 0,47 (1,19) |
+
+| CSI, 1 mm/u | radar KNMI | gemiddelde menging | kring 30 % | kring 40 % | kring 50 % | rek 2 km |
+|---|---|---|---|---|---|---|
+| 35 tot 60 | 0,38 (0,84) | 0,42 (0,95) | 0,41 (1,11) | 0,40 (0,92) | 0,39 (0,77) | 0,39 (1,24) |
+| 65 tot 90 | 0,27 (0,79) | 0,32 (0,90) | 0,31 (1,04) | 0,30 (0,82) | 0,28 (0,65) | 0,29 (1,24) |
+| 95 tot 120 | 0,21 (0,76) | 0,27 (0,83) | 0,25 (0,95) | 0,24 (0,71) | 0,22 (0,53) | 0,23 (1,44) |
+
+Verschil met de radarverwachting van het KNMI bij 95 tot 120 minuten en 0,1 mm/u: gemiddelde menging +0,05 [+0,04
++0,06], kring 30 % +0,04 [+0,03 +0,05], kring 40 % +0,03 [+0,03 +0,04], rek +0,02.
+
+Op de kaart na 120 minuten (FSS op 5 km bij 0,1 en 1 mm/u; nat oppervlak bij 0,1, 1 en 5 mm/u):
+
+| | FSS 0,1 | FSS 1 | oppervlak 0,1 | oppervlak 1 | oppervlak 5 |
+|---|---|---|---|---|---|
+| radarverwachting KNMI | 0,65 | 0,44 | 0,84 | 0,72 | 0,68 |
+| gemiddelde menging | 0,69 | 0,49 | 0,98 | 0,87 | 0,31 |
+| eigen verplaatsing | 0,66 | 0,44 | 0,87 | 0,78 | 0,70 |
+| kring 30 % | 0,68 | 0,47 | 1,05 | 0,90 | 0,52 |
+| kring 40 % | 0,67 | 0,46 | 0,91 | 0,68 | 0,31 |
+
+Per soort dag, 65 tot 120 minuten, 0,1 mm/u: buiig radar 0,40, menging 0,46, kring 30 % 0,45, kring 40 % 0,44;
+aaneengesloten radar 0,53, menging 0,57, kring 30 % 0,57, kring 40 % 0,56. In leren en kiezen apart is het beeld
+hetzelfde.
+
+Wat dit betekent:
+
+- Een regel van drie regels code op de verplaatste radar haalt bij "regent het" 60 tot 100 % van de winst van het
+  gemiddelde van de KNMI-menging. Wat HARMONIE en het mengen daar bovenop toevoegen is bij 0,1 mm/u hoogstens 0,01 en
+  bij 1 mm/u ongeveer 0,02.
+- De kring met 30 % houdt meer zware regen over dan het gemiddelde van de menging (0,52 tegen 0,31 van het oppervlak
+  boven 5 mm/u), maar verwacht 10 % te veel regen.
+- De lat die op 14 december is voorgesteld (10 % hoger dan de radarverwachting bij 60 tot 120 minuten) wordt door de
+  kring met 30 % al bijna gehaald (+8 % en +11 %). Een eigen model moet dus de kring verslaan, niet de
+  radarverwachting.
+- Oprekken werkt slechter dan de kring: het voegt vooral vals alarm toe.
+
+### De radar per tijdperk (K10): een eerste blik
+
+Twee vergelijkingen, op de dagen die er zijn: juni en juli 2021 (alle 61 dagen) en de 43 steekproefdagen van 2025 en
+2026 (natte dagen oververtegenwoordigd, andere maanden). De aantallen voor 2025 en 2026 zijn klein.
+
+**Verdeling van de sterkte**, binnen de kaart van Nederland, mediaan per dag van de natte cellen: de laagste stap (0,12
+mm/u) 38 % in 2021 tegen 29 % in mei tot en met augustus 2025; vanaf 1 mm/u 23 % tegen 22 %; vanaf 5 mm/u 4,5 %
+tegen 3,3 %. Losse natte cellen zonder natte buur (ruis): 0,4 % tegen 0,1 %. De sterkte is dus vergelijkbaar; de
+oude radar heeft meer ruis.
+
+**Tegen de regenmeters** (uursommen van 33 KNMI-stations met een regenmeter, `daggegevens.knmi.nl`):
+
+| | stationsuren | radar ziet van de natte uren | radar-nat maar droog in de meter | som radar / som meter | idem, uren vanaf 2 mm |
+|---|---|---|---|---|---|
+| juni en juli 2021, alle dagen | 46.368 | 79 % | 25 % | 0,92 | 0,74 |
+| juni en juli 2021, natte dagen | 23.520 | 79 % | 21 % | 0,90 | 0,74 |
+| 2025, steekproef (16 dagen) | 10.989 | 87 % | 17 % | 0,99 | 0,86 |
+| 2025, april tot en met september (8 dagen) | 5.412 | 86 % | 20 % | 0,98 | 0,85 |
+| 2026, januari tot en met mei (27 dagen) | 20.889 | 76 % | 14 % | 0,91 | 0,78 |
+
+De radar van 2021 onderschat zware uren meer (0,74 tegen 0,85 in de zomer van 2025) en heeft iets meer uren die nat
+zijn in de radar en droog in de meter. Het verschil is er, maar is niet groot. Een model dat op 2021 leert, leert
+dus een radar die zware regen iets lager geeft dan die van nu. Dit moet opnieuw als de hele trainingsperiode en heel
+2026 binnen zijn.
+
+### De toetsperiode op slot (K8)
+
+`meet_nowcast.py score --toets` weigert zolang `verificatie/nowcast/lat.md` niet bestaat, en een toetsdag bij naam
+vraagt om `--toets`. Dat bestand is het besluit van Ima over wanneer een methode wint.
+
+### De hoogte van de buien (`nowcast_archief.py hoogte`)
+
+Dataset `radar_tar_echotopheight_5min`: per kalenderdag (00:00 tot 23:55 UTC) 288 beelden op hetzelfde rooster, met de
+hoogte tot waar de radar nog neerslag ziet (de top van de 7 dBZ-echo). Het dagbestand is 12 tot 15 MB; bewaard in
+tienden van een km is een dag 6 tot 9 MB (meer dan de 1 tot 2 MB waar ik van uitging; drie jaar is ±9 GB). Het
+product dekt 49 % van het radarrooster, dus ver buiten Nederland is de hoogte onbekend. Er komen waarden tot 25,4 km
+voor; boven 18 km wordt afgekapt. Opgehaald: 31 mei tot en met 1 augustus 2021 (63 dagen). Controle op 4 juli 2021,
+14:00 UTC: waar het droog is heeft 2 % van de cellen een echo; bij regen van 1 tot 5 mm/u 96 %, met een mediane hoogte
+van 4,7 km; boven 20 mm/u 7,2 km.

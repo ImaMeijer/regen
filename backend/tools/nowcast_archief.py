@@ -3,6 +3,7 @@ HARMONIE-uren die de server ophaalt (tools/nowcast_harmonie.py) hierheen halen.
 
     python -I backend/tools/nowcast_archief.py ophalen            # de geplande taak: HARMONIE binnenhalen, dan radar
     python -I backend/tools/nowcast_archief.py radar 20210704     # losse radardagen (een proef)
+    python -I backend/tools/nowcast_archief.py hoogte 20210601-20210731   # de hoogte van de buien voor die dagen
     python -I backend/tools/nowcast_archief.py stand              # wat er is
 
 Radar. Per radardag (08:05 UTC tot 08:00 UTC de dag erna, het dagbestand `nl_rdr_data_rtcor_5m_tar`: 10 tot 47 MB tot
@@ -264,6 +265,79 @@ def fetch_day(client, day: dt.date, name: str, tmp: str) -> str:
             os.remove(tar_path)
 
 
+# ---------------------------------------------------------------- de hoogte van de buien
+# Dataset radar_tar_echotopheight_5min: per kalenderdag (00:00 tot 23:55 UTC) 288 beelden op hetzelfde rooster als de
+# regen, met per cel de hoogte tot waar de radar nog neerslag ziet (de top van de 7 dBZ-echo, product ETH_Z7.0). Bewaard in
+# tienden van een km (uint8: 0 = geen echo, 255 = buiten bereik), zodat een andere ijkformule in een ander jaar niets
+# uitmaakt. De tijd van een beeld is die uit de bestandsnaam: het moment van de meting.
+ETH = ('radar_tar_echotopheight_5min', '1.0', 'RAD25_OPER_R___TARETH__L2__')
+ETH_VERSION = 1
+
+
+def eth_path(day: dt.date) -> str:
+    return os.path.join(root(), 'hoogte', f'{day:%Y}', f'{day:%Y%m%d}.npz')
+
+
+def eth_done(day: dt.date) -> bool:
+    return os.path.exists(eth_path(day))
+
+
+def read_eth_tar(tar_path: str) -> tuple[np.ndarray, np.ndarray, dict]:
+    images, formulas, odd = {}, set(), []
+    with tarfile.open(tar_path) as tf:
+        for ti in tf:
+            if not ti.isfile() or not ti.name.endswith('.h5'):
+                continue
+            m = NAME_TIME.search(ti.name)
+            if not m:
+                raise ValueError(f'{ti.name}: geen tijd in de naam')
+            nominal = int(dt.datetime.strptime(m.group(1), '%Y%m%d%H%M').replace(tzinfo=UTC).timestamp())
+            with h5py.File(io.BytesIO(tf.extractfile(ti).read()), 'r') as f:
+                img = f['image1']
+                unit = _text(img.attrs['image_geo_parameter'])
+                if unit != 'HEIGHT_[KM]':
+                    raise ValueError(f'{ti.name}: onverwachte grootheid {unit}')
+                cal = img['calibration']
+                formula = _text(cal.attrs['calibration_formulas'])
+                gain, offset = (float(x) for x in formula.replace(' ', '').split('=')[1].replace('*PV', '').replace('+-', '-').replace('-', '+-').lstrip('+').split('+'))
+                none, outside = int(_num(cal.attrs['calibration_missing_data'])), int(_num(cal.attrs['calibration_out_of_image']))
+                raw = img['image_data'][:]
+                if not same_grid(grid_dict(mn.grid_of(f))):
+                    odd.append(ti.name)
+            if raw.shape != SHAPE:
+                raise ValueError(f'{ti.name}: rooster {raw.shape}, verwacht {SHAPE}')
+            km = raw.astype(np.float64) * gain + offset
+            out = np.clip(np.rint(km * 10), 0, 254).astype(np.uint8)
+            out[raw == none] = 0
+            out[raw == outside] = 255
+            images[nominal] = out
+            formulas.add(formula)
+    if not images:
+        raise ValueError('geen beelden in het dagbestand')
+    times = sorted(images)
+    return np.stack([images[t] for t in times]), np.array(times, np.int64), {'ijkformules': sorted(formulas), 'afwijkend_rooster': odd}
+
+
+def fetch_eth_day(client, day: dt.date, tmp: str) -> str:
+    name = f'{ETH[2]}{day:%Y%m%d}T000000_{day + dt.timedelta(days=1):%Y%m%d}T000000_0001.tar'
+    tar_path = mn.fetch(client, ETH[0], ETH[1], name, tmp)
+    try:
+        h, t, extra = read_eth_tar(tar_path)
+        meta = {'versie': ETH_VERSION, 'dag': day.isoformat(), 'bestand': name, 'beelden': int(len(t)),
+                'eenheid': 'tienden van een km; 0 = geen echo, 255 = buiten bereik', **extra}
+        path = eth_path(day)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        np.savez_compressed(path + '.part.npz', h=h, t=t, meta=json.dumps(meta))
+        os.replace(path + '.part.npz', path)
+        valid = h != 255
+        print(f'{stamp()} hoogte {day}: {os.path.getsize(tar_path) / 1e6:.0f} MB -> {os.path.getsize(path) / 1e6:.1f} MB, {len(t)} beelden, '
+              f'echo in {100 * float((h[valid] > 0).mean()):.1f} %, hoogste {h[valid].max() / 10:.1f} km', flush=True)
+        return path
+    finally:
+        if os.path.exists(tar_path):
+            os.remove(tar_path)
+
+
 # ---------------------------------------------------------------- HARMONIE van de server halen
 def _run(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding='utf-8', errors='replace',
@@ -408,11 +482,13 @@ def stand() -> None:
     for series in ('herberekening', 'p1'):
         files = glob.glob(os.path.join(root(), 'harmonie', series, '*', '*.npz'))
         print(f'harmonie {series}: {len(files)} runs, {sum(os.path.getsize(f) for f in files) / 1e9:.1f} GB')
+    files = glob.glob(os.path.join(root(), 'hoogte', '*', '*.npz'))
+    print(f'hoogte van de buien: {len(files)} dagen, {sum(os.path.getsize(f) for f in files) / 1e9:.2f} GB')
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['ophalen', 'radar', 'haal-harmonie', 'stand'])
+    ap.add_argument('wat', choices=['ophalen', 'radar', 'hoogte', 'haal-harmonie', 'stand'])
     ap.add_argument('dagen', nargs='*')
     ap.add_argument('--alles', action='store_true', help='ook december 2018 tot september 2020')
     ap.add_argument('--max-dagen', type=int)
@@ -423,6 +499,23 @@ def main() -> None:
         print(pull_harmonie(), 'maanden binnengehaald')
     elif a.wat == 'stand':
         stand()
+    elif a.wat == 'hoogte':      # dagen of een bereik JJJJMMDD-JJJJMMDD
+        client = mn.PacedClient(settings().api_key, timeout=300)
+        tmp = os.path.join(settings().data_dir, 'onderzoek', 'kdp-hoogte' + os.environ.get('REGEN_HOOGTE_MAP', ''))
+        days = []
+        for d in a.dagen:
+            lo, hi = (d.split('-') + [d])[:2] if '-' in d and len(d) == 17 else (d, d)
+            day, last = (dt.datetime.strptime(x.replace('-', ''), '%Y%m%d').date() for x in (lo, hi))
+            while day <= last:
+                days.append(day)
+                day += dt.timedelta(days=1)
+        for d in days:
+            if eth_done(d):
+                continue
+            try:
+                fetch_eth_day(client, d, tmp)
+            except Exception as e:  # noqa: BLE001 - een dag mag de rest niet stoppen
+                print(f'{stamp()} hoogte {d} mislukt: {e!r}', flush=True)
     else:
         client = mn.PacedClient(settings().api_key, timeout=300)
         days = [dt.datetime.strptime(d.replace('-', ''), '%Y%m%d').date() for d in a.dagen]
