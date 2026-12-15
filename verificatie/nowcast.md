@@ -55,9 +55,26 @@ regen op uit een droge ochtend.
 de methoden vastliggen: `score` laat haar weg, behalve met `--toets`. De dagen worden in die volgorde opgehaald:
 eerst leren en kiezen, in willekeurige volgorde, dan toetsen.
 
-**Ophalen.** Elke nacht tussen 22:00 en 07:00 met de geplande Windows-taak "Regen - regenverwachting ophalen" op de
-laptop van Ima (loopt af op 31 december 2026). Hoogstens één verzoek per 8 seconden aan de API, zodat de server
-ruim genoeg overhoudt van de 1.000 per uur. Een dag duurt ±7 minuten; de hele steekproef ±3 nachten.
+**Ophalen.** Met de geplande Windows-taak "Regen - regenverwachting ophalen" op de laptop van Ima (loopt af op 31
+december 2026). Hoogstens één verzoek per 8 seconden aan de API, zodat de server ruim genoeg overhoudt van de 1.000
+per uur. Een dag duurt 7 tot 9 minuten.
+
+Eerst alleen 's nachts (22:00 tot 07:00), maar in de nacht van 14 op 15 december sliep de laptop van 17:44 tot 08:30
+en gebeurde er niets. Sinds 15 december start de taak elk half uur (`ophalen --venster altijd`) en loopt ze zolang de
+laptop aan staat en aan de stroom zit; als alles er is, stopt ze zonder iets te doen. Overdag ophalen op 14 december
+gaf op de server geen enkele weigering of fout. Wat er gebeurt als:
+
+- **de klep dicht gaat:** het ophalen pauzeert. Een verzoek dat daardoor afbreekt, wordt na het wakker worden opnieuw
+  gedaan. Zolang het ophalen loopt gaat Windows niet uit zichzelf slapen; de klep gaat voor.
+- **het internet wegvalt:** het script wacht tot het er weer is en doet het verzoek dan opnieuw, zonder dat het als
+  mislukt telt.
+- **de verbinding een bundel is** (Windows noemt de kosten "Fixed" of "Variable", zoals bij een telefoon als hotspot
+  of een wifi die als verbinding met datalimiet staat ingesteld): het script wacht, want een dag is ±1,8 GB.
+- **de stekker eruit gaat:** Windows stopt de taak; de halve dag begint later opnieuw.
+
+Alleen een bestand dat het KNMI niet heeft (404) wordt overgeslagen. Bij elke andere fout mislukt de dag en wordt
+die later opnieuw gedaan, in plaats van met een gat bewaard; na 3 keer mislukken slaat het script de dag over
+(`mislukt.json`). In de eerste 26 dagen waren alle overgeslagen uitgiften 404's van de menging (4 van 598).
 
 ## Proefmeting van 14 december 2026: twee dagen
 

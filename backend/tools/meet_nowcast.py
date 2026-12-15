@@ -4,6 +4,7 @@ Fase 1 van het onderzoek naar een betere regenverwachting voor de komende twee u
 
     python -I backend/tools/meet_nowcast.py kies                           # de steekproef kiezen (één keer)
     python -I backend/tools/meet_nowcast.py nacht --venster 22:00-07:00    # de steekproef ophalen, zolang het venster duurt
+    python -I backend/tools/meet_nowcast.py ophalen --venster altijd       # hetzelfde, zonder eindtijd
     python -I backend/tools/meet_nowcast.py haal 2026-12-10 [meer dagen]   # losse dagen ophalen en uitlezen
     python -I backend/tools/meet_nowcast.py score [--toets] [dagen]        # tellen; zonder dagen: de steekproef
 
@@ -27,16 +28,20 @@ Alles staat op het rooster van de mengverwachting (lengte en breedte, ±1 km) bi
 Op de stations: de cel van het station, en het hoogste van de 3 x 3 cellen eromheen (regen die er net naast viel).
 Op de kaart: per drempel en schaal de sommen voor de Fractions Skill Score, en het natte oppervlak.
 De sleutel komt uit backend/.env en is dezelfde als die van de server (1.000 verzoeken per uur samen): het script
-wacht tussen de bestanden en langer na een weigering."""
+wacht tussen de bestanden en langer na een weigering. Zonder internet, of als de verbinding een bundel is (een
+telefoon als hotspot; een dag is ±1,8 GB), wacht het tot dat voorbij is; een klep die dicht gaat pauzeert het."""
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import glob
+import http.client
 import io
 import math
 import os
+import socket
 import sqlite3
+import subprocess
 import sys
 import tarfile
 import time
@@ -101,21 +106,89 @@ BLEND_LAT = 48.9955 + 0.009 * np.arange(780)
 BLEND_LON = -0.00725 + 0.0145 * np.arange(780)
 
 
+KNMI_HOST = ('api.dataplatform.knmi.nl', 443)
+_cost = {'t': float('-inf'), 'metered': False}
+
+
+def metered() -> bool:
+    """Is de verbinding een bundel? Windows noemt de kosten dan 'Fixed' of 'Variable': een telefoon als hotspot, of
+    een wifi die als verbinding met datalimiet is ingesteld. Hoogstens eens per minuut gevraagd (klok aan de muur, zodat
+    het na een slaap opnieuw gebeurt). Buiten Windows of als het vragen mislukt: nee."""
+    if os.name != 'nt':
+        return False
+    if time.time() - _cost['t'] < 60:
+        return _cost['metered']
+    ps = ('[void][Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime];'
+          '$p=[Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile();'
+          'if ($p) { $p.GetConnectionCost().NetworkCostType } else { "None" }')
+    try:
+        out = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True,
+                             text=True, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.strip()
+    except Exception:  # noqa: BLE001
+        out = ''
+    _cost.update(t=time.time(), metered=out in ('Fixed', 'Variable'))
+    return _cost['metered']
+
+
+def reachable() -> bool:
+    """Is de API van het KNMI te bereiken (een verbinding openen, zonder verzoek)?"""
+    try:
+        socket.create_connection(KNMI_HOST, timeout=15).close()
+        return True
+    except OSError:
+        return False
+
+
+def wait_online() -> bool:
+    """Wacht tot er internet is dat geen bundel is; kijkt elke minuut. Schrijft in het logboek wanneer het wachten
+    begint en eindigt, niet elke minuut. True als er gewacht is."""
+    why, since = None, dt.datetime.now()
+    while True:
+        now_why = 'de verbinding is een bundel' if metered() else (None if reachable() else 'geen internet')
+        if now_why is None:
+            break
+        if now_why != why:
+            print(f'{dt.datetime.now():%Y-%m-%d %H:%M} wacht: {now_why}', flush=True)
+            why = now_why
+        time.sleep(60)
+    if why:
+        print(f'{dt.datetime.now():%Y-%m-%d %H:%M} weer verbinding, na {(dt.datetime.now() - since).total_seconds() / 60:.0f} min', flush=True)
+    return why is not None
+
+
 class PacedClient(OpenDataClient):
     """Hoogstens één verzoek aan de API per `gap` seconden: de sleutel is dezelfde als die van de server (1.000 per
-    uur samen), en de server heeft er ±50 per uur nodig. De downloads zelf gaan naar een ander adres en tellen niet."""
+    uur samen), en de server heeft er ±50 per uur nodig. De downloads zelf gaan naar een ander adres en tellen niet.
+
+    Voor elk verzoek wordt gewacht op internet zonder bundel. Valt de verbinding weg tijdens een verzoek (wifi weg,
+    klep dicht, time-out), dan wordt het opnieuw gedaan: na het wachten op internet zonder te tellen, anders tot 5 keer.
+    Een antwoord van het KNMI zelf (404, 429) gaat door naar `fetch` en `haal`."""
 
     def __init__(self, api_key: str, gap: float = 8.0, **kw):
         super().__init__(api_key, **kw)
         self.gap, self._last = gap, 0.0
 
     def _get(self, url: str, auth: bool = True) -> bytes:
-        if auth:
-            wait = self._last + self.gap - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            self._last = time.monotonic()
-        return super()._get(url, auth)
+        tries = 0
+        while True:
+            wait_online()
+            if auth:
+                wait = self._last + self.gap - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                self._last = time.monotonic()
+            try:
+                return super()._get(url, auth)
+            except KnmiError:
+                raise
+            except (OSError, http.client.HTTPException) as e:   # URLError, time-out, verbinding verbroken
+                if wait_online():
+                    continue
+                tries += 1
+                if tries >= 5:
+                    raise
+                print(f'  verbinding: {e!r}; opnieuw over {30 * tries} s', flush=True)
+                time.sleep(30 * tries)
 
 
 class Common:
@@ -263,7 +336,11 @@ def haal(day: dt.date, client: OpenDataClient, keep_raw: bool = False, hours: li
         try:
             fm_path = fetch(client, 'radar_forecast', '2.0', f'RAD_NL25_RAC_FM_{stamp}.h5', raw)
             ens_path = fetch(client, 'seamless_precipitation_ensemble_forecast_members', '1.0', f'KNMI_PYSTEPS_BLEND_ENS_{stamp}.nc', raw)
-        except Exception as e:  # noqa: BLE001
+        except KnmiError as e:
+            # Alleen een bestand dat het KNMI niet heeft, slaan we over. Elke andere fout laat de dag mislukken, zodat
+            # die later opnieuw wordt gedaan in plaats van met een gat bewaard.
+            if e.code != 404:
+                raise
             print(f'  {stamp}: overgeslagen ({e})', flush=True)
             continue
         fm = read_forecast(fm_path)
@@ -541,8 +618,14 @@ def read_sample() -> list[dict]:
 
 
 # ---------------------------------------------------------------- 's nachts ophalen
+FOREVER = dt.datetime(9999, 1, 1)
+
+
 def in_window(window: str, now: dt.datetime) -> dt.datetime | None:
-    """Het einde van het venster (lokale tijd) als `now` erin valt, anders None. '22:00-07:00' loopt over middernacht."""
+    """Het einde van het venster (lokale tijd) als `now` erin valt, anders None. '22:00-07:00' loopt over middernacht;
+    'altijd' heeft geen einde."""
+    if window == 'altijd':
+        return FOREVER
     a, b = (dt.time.fromisoformat(x) for x in window.split('-'))
     today = now.date()
     for start_day in (today - dt.timedelta(days=1), today):
@@ -556,7 +639,9 @@ def in_window(window: str, now: dt.datetime) -> dt.datetime | None:
 def nacht(window: str, max_days: int | None = None) -> None:
     """Haal de dagen van de steekproef op die er nog niet zijn, in de volgorde van de steekproef, zolang het venster
     duurt. Begint geen dag meer als er minder dan 15 minuten over zijn. Na 3 mislukte pogingen slaat het een dag over;
-    na 2 mislukte dagen op rij stopt het voor die nacht. Logboek: backend/data/onderzoek/nowcast/ophalen.log."""
+    na 2 mislukte dagen op rij stopt het voor nu. Is alles er, dan stopt het zonder iets te schrijven (de geplande taak
+    start elk half uur). Zolang het loopt mag Windows niet uit zichzelf gaan slapen; de klep dicht doen kan wel, dan
+    pauzeert het. Logboek: backend/data/onderzoek/nowcast/ophalen.log."""
     import json
     os.makedirs(out_dir(), exist_ok=True)
     log = open(os.path.join(out_dir(), 'ophalen.log'), 'a', encoding='utf-8', buffering=1)
@@ -580,11 +665,21 @@ def nacht(window: str, max_days: int | None = None) -> None:
     fails_path = os.path.join(out_dir(), 'mislukt.json')
     fails = json.load(open(fails_path, encoding='utf-8')) if os.path.exists(fails_path) else {}
     raw = os.path.join(settings().data_dir, 'onderzoek', 'kdp')
-    for leftover in glob.glob(os.path.join(raw, '*')):   # van een run die halverwege stopte
-        os.remove(leftover)
+
+    def clean():   # ook de halve downloads (.part-...), die glob zonder include_hidden overslaat
+        for leftover in glob.glob(os.path.join(raw, '*'), include_hidden=True):
+            os.remove(leftover)
+
     sample = read_sample()
     todo = [r for r in sample if not os.path.exists(os.path.join(out_dir(), r['dag'] + '.npz')) and fails.get(r['dag'], 0) < 3]
-    print(f'{stamp()} start: {len(sample) - len(todo)} van {len(sample)} dagen zijn er, {len(todo)} te gaan; venster tot {end:%H:%M}', flush=True)
+    if not todo:
+        return
+    clean()   # van een run die halverwege stopte
+    until = 'zonder eindtijd' if end == FOREVER else f'venster tot {end:%H:%M}'
+    print(f'{stamp()} start: {len(sample) - len(todo)} van {len(sample)} dagen zijn er, {len(todo)} te gaan; {until}', flush=True)
+    if os.name == 'nt':   # niet uit zichzelf gaan slapen zolang dit proces loopt (ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
     client = PacedClient(settings().api_key, timeout=300)
     done = failed_in_row = 0
     for r in todo:
@@ -604,12 +699,11 @@ def nacht(window: str, max_days: int | None = None) -> None:
         else:
             failed_in_row += 1
             fails[r['dag']] = fails.get(r['dag'], 0) + 1
-            for leftover in glob.glob(os.path.join(raw, '*')):
-                os.remove(leftover)
+        clean()
         with open(fails_path, 'w', encoding='utf-8') as fh:
             json.dump(fails, fh)
         if failed_in_row >= 2:
-            print(f'{stamp()} twee dagen op rij mislukt; stop voor vannacht', flush=True)
+            print(f'{stamp()} twee dagen op rij mislukt; stop voor nu', flush=True)
             break
     left = sum(1 for r in sample if not os.path.exists(os.path.join(out_dir(), r['dag'] + '.npz')))
     print(f'{stamp()} klaar voor nu: {done} dagen opgehaald, nog {left} van {len(sample)} te gaan', flush=True)
@@ -681,11 +775,11 @@ def uncertainty(days: list, n_boot: int = 2000) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['kies', 'nacht', 'haal', 'score'])
+    ap.add_argument('wat', choices=['kies', 'nacht', 'ophalen', 'haal', 'score'])
     ap.add_argument('dagen', nargs='*')
     ap.add_argument('--bewaar', action='store_true', help='de opgehaalde bestanden niet weggooien')
     ap.add_argument('--uren', help='alleen deze uitgifte-uren (UTC), bijvoorbeeld 18,19: een proef, naar de map proef')
-    ap.add_argument('--venster', default='22:00-07:00', help='nacht: alleen binnen deze lokale tijden ophalen')
+    ap.add_argument('--venster', default='22:00-07:00', help="nacht/ophalen: alleen binnen deze lokale tijden ophalen, of 'altijd'")
     ap.add_argument('--max-dagen', type=int, help='nacht: hoogstens zoveel dagen')
     ap.add_argument('--opnieuw', action='store_true', help='kies: een bestaande steekproef vervangen')
     ap.add_argument('--toets', action='store_true', help='score: ook de dagen van de toetsperiode')
@@ -694,7 +788,7 @@ def main() -> None:
     a = ap.parse_args()
     if a.wat == 'kies':
         kies(a.opnieuw)
-    elif a.wat == 'nacht':
+    elif a.wat in ('nacht', 'ophalen'):
         nacht(a.venster, a.max_dagen)
     elif a.wat == 'haal':
         client = PacedClient(settings().api_key, timeout=300)
