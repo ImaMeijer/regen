@@ -29,7 +29,8 @@ Een natte dag is 6 tot 17 MB (gemeten), een droge veel minder. De bestanden van 
   (afwijkend_rooster) en in het logboek.
 
 Volgorde: eerst juni en juli 2021 (om mee te beginnen bouwen), dan de trainingsjaren (oktober 2020 tot en met
-september 2023), dan 2026, dan oktober 2023 tot en met 2025. Met --alles ook december 2018 tot september 2020.
+september 2023), dan 2026, dan oktober 2023 tot en met 2025. Met --alles ook december 2018 tot september 2020. Als de
+radar rond is, haalt dezelfde taak de hoogte van de buien op voor de trainingsjaren en 2026 (±9 MB per dag).
 
 HARMONIE. De server zet per afgeronde maand <reeks>/<JJJJMM>.klaar neer (naam en grootte per bestand). `ophalen` haalt
 zo'n maand met scp, legt de groottes ernaast, en ruimt hem dan pas op de server op (de server heeft 50 GB vrij).
@@ -437,6 +438,7 @@ def ophalen(everything: bool, max_days: int | None) -> None:
     days = wanted_days(everything)
     todo = [d for d in days if not day_done(d) and fails.get(d.isoformat(), 0) < 3]
     if not todo:
+        heights(days, fails_path)       # de radar is rond: dan de hoogte van de buien
         return
     tmp = os.path.join(settings().data_dir, 'onderzoek', 'kdp-archief')
     for leftover in glob.glob(os.path.join(tmp, '*'), include_hidden=True):
@@ -468,6 +470,43 @@ def ophalen(everything: bool, max_days: int | None) -> None:
             last_pull = time.monotonic()
     left = sum(1 for d in days if not day_done(d))
     print(f'{stamp()} klaar voor nu: {done} radardagen opgehaald, nog {left} te gaan', flush=True)
+
+
+def heights(radar_days: list[dt.date], fails_path: str) -> None:
+    """De hoogte van de buien voor de trainingsjaren en 2026, in dezelfde volgorde als de radar. Een radardag loopt van
+    08:05 tot 08:00 de dag erna, dus elke radardag vraagt twee kalenderdagen."""
+    wanted, seen = [], set()
+    for d in radar_days:
+        if not (dt.date(2020, 10, 1) <= d <= dt.date(2023, 9, 30) or d.year >= 2026):
+            continue
+        for x in (d, d + dt.timedelta(days=1)):
+            if x not in seen:
+                seen.add(x)
+                wanted.append(x)
+    fails = json.load(open(fails_path, encoding='utf-8')) if os.path.exists(fails_path) else {}
+    todo = [d for d in wanted if not eth_done(d) and fails.get('hoogte ' + d.isoformat(), 0) < 3]
+    if not todo:
+        return
+    print(f'{stamp()} hoogte: {len(wanted) - len(todo)} van {len(wanted)} dagen zijn er, {len(todo)} te gaan', flush=True)
+    client = mn.PacedClient(settings().api_key, timeout=300)
+    tmp = os.path.join(settings().data_dir, 'onderzoek', 'kdp-hoogte')
+    failed_in_row, last_pull = 0, time.monotonic()
+    for day in todo:
+        try:
+            fetch_eth_day(client, day, tmp)
+            failed_in_row = 0
+        except Exception as e:  # noqa: BLE001 - een dag mag de rest niet stoppen
+            print(f'{stamp()} hoogte {day} mislukt: {e!r}', flush=True)
+            failed_in_row += 1
+            fails['hoogte ' + day.isoformat()] = fails.get('hoogte ' + day.isoformat(), 0) + 1
+            with open(fails_path, 'w', encoding='utf-8') as fh:
+                json.dump(fails, fh)
+        if failed_in_row >= 3:
+            print(f'{stamp()} drie dagen op rij mislukt; stop voor nu', flush=True)
+            break
+        if time.monotonic() - last_pull > 1800:
+            pull_harmonie()
+            last_pull = time.monotonic()
 
 
 def stand() -> None:

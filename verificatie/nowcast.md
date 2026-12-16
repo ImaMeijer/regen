@@ -514,3 +514,127 @@ product dekt 49 % van het radarrooster, dus ver buiten Nederland is de hoogte on
 voor; boven 18 km wordt afgekapt. Opgehaald: 31 mei tot en met 1 augustus 2021 (63 dagen). Controle op 4 juli 2021,
 14:00 UTC: waar het droog is heeft 2 % van de cellen een echo; bij regen van 1 tot 5 mm/u 96 %, met een mediane hoogte
 van 4,7 km; boven 20 mm/u 7,2 km.
+
+### De kenmerken (`backend/tools/nowcast_kenmerken.py`)
+
+Per plek P, moment van uitgifte (elk half uur) en aantal minuten vooruit (15, 30, ... 120) een rij van 170
+kenmerken, met wat er daarna op P viel. Bestanden per radardag in `backend/data/onderzoek/kenmerken/v1/` (niet in
+git).
+
+| Groep | Aantal | Wat erin zit |
+|---|---|---|
+| De regen rond het bronpunt en de plek, nu | 20 | sterkte bij B (dat is de verwachting van alleen verplaatsen); gemiddelde, nat deel en hoogste sterkte binnen 3, 10 en 30 km van B; het deel vanaf 1 mm/u; hetzelfde op P zelf |
+| De bui en de kern | 15 | de bui (aaneengesloten vanaf 0,5 mm/u) en de felle kern (vanaf 5 mm/u) waar B in of bij ligt: afstand tot de rand, oppervlak, hoogste en gemiddelde sterkte, langgerekt of rond, aantal binnen 50 km; over het hele beeld het natte deel en het aantal buien en kernen |
+| Hoe het veranderde, meebewegend | 73 | dezelfde getallen voor hetzelfde stukje lucht 15, 30, 60 en 120 minuten geleden, de verschillen met nu, de groei van het oppervlak van bui en kern, of de groei versnelt, en hoe lang er al een bui bij dit stukje lucht ligt |
+| Beweging | 7 | snelheid en richting bij B, de mediane snelheid, het verschil met een half uur geleden, en hoe goed verplaatsen het afgelopen half uur en uur rond B werkte |
+| De hoogte van de bui | 9 | de top van de radarecho bij B, de hoogste en gemiddelde binnen 3 en 10 km, het deel hoger dan 6 km, en de verandering in een kwartier en een half uur |
+| Tijd en plek | 7 | zonnetijd en dag van het jaar op het doeltijdstip, land of zee, afstand tot de kust, hoogte van het land |
+| HARMONIE: regen | 12 | de regen van het model op P nu en in het uur van het doeltijdstip, gemiddeld en nat deel binnen 10 en 30 km, of die toeneemt, en of het model nu natter of droger is dan de radar; de leeftijd van de run |
+| HARMONIE: de lucht | 27 | korrelhagel in de kolom, bewolking per laag, wolkenbasis, menglaag, temperatuur en dauwpunt, het verschil tussen grond, 2 m en 300 m, vocht, wind op 10 en 300 m en het verschil, windstoten, waar de wind samenkomt, druk en drukverandering, zon, warmte en verdamping |
+
+Van HARMONIE telt alleen de nieuwste run die er op het moment van uitgifte al was (2,5 uur na de tijd van de run);
+bij de herberekening is die run 2,5 tot 8,5 uur oud. De stationsmetingen zitten er nog niet in; de uurgegevens van
+alle stations voor oktober 2020 tot en met oktober 2023 en voor 2026 staan wel klaar in
+`backend/data/onderzoek/archief/stations/`.
+
+**De plekken.** Per uitgifte een rooster van 6 km over de kaart (50,4 tot 54,0 N, 2,6 tot 7,8 O) met een willekeurige
+verschuiving. Daaruit 40 plekken met regen binnen 30 km van de plek of van een van de bronpunten, en 10 droge
+plekken. Elke rij heeft een gewicht (hoeveel plekken van het rooster ze vertegenwoordigt), zodat gewogen tellingen
+voor de hele kaart gelden.
+
+**Zelftest** (`nowcast_kenmerken.py zelftest`), op verzonnen regen. Veertig vlekken die alleen schuiven: beweging
+2,00 oost en 1,00 noord teruggevonden, het gemiddelde binnen 10 km en het oppervlak van de bui veranderen 0 % in een
+uur, en de verplaatste regen is gelijk aan wat er valt. Dezelfde vlekken die 30 % per uur groeien: het gemiddelde
+groeit 52 %, het oppervlak neemt toe, en verplaatsen zit er 53 % naast.
+
+**Juni en juli 2021.** 61 dagen, 2.894 uitgiften, 1.147.270 rijen, 325 MB. Rekentijd 5,0 s per uitgifte op één kern
+(6,5 s met vier processen tegelijk); de twee maanden kostten 78 minuten. Gewogen is 7,0 % van de uitkomsten nat,
+2,2 % vanaf 1 mm/u en 0,42 % vanaf 5 mm/u. Onbekend (NaN): de hoogte in 4 tot 5 % van de rijen (buiten het bereik van
+dat product), HARMONIE in 0,8 %. Dagen met minder dan 48 uitgiften zijn de dagen die de controle al aanwees
+(wisselend bereik, ontbrekende beelden).
+
+Alleen verplaatsen op de plekken van de tabel (gewogen, CSI bij 0,1 mm/u): 0,69 na 15 minuten, 0,58 na 30, 0,46 na
+60, 0,39 na 90 en 0,34 na 120; blijft hangen 0,55, 0,43, 0,33, 0,28 en 0,24. De samenhang van de regen binnen 10 km
+van het bronpunt met hetzelfde stukje lucht eerder (4 juli): 0,94 na 15 minuten, 0,79 na 30, 0,61 na 60 en 0,42 na
+120. Geen enkel kenmerk hangt verdacht sterk samen met de uitkomst (op 4 juli hoogstens 0,61).
+
+### Uitgeschreven voorbeelden (`backend/tools/nowcast_voorbeeld.py`)
+
+Acht voorbeelden met zes beelden elk (een uur en een half uur eerder, nu met plek en bronpunt, alleen verplaatst,
+gemeten, HARMONIE) en de belangrijkste kenmerken in gewone woorden, in `qa/nowcast-onderzoek/voorbeelden/`
+(niet in git). Alle acht zijn naast de tekst gelegd: plek, bronpunt, richting en afstand kloppen met het beeld, en de
+getallen over de bui passen erbij. Twee bevindingen:
+
+- **Radarruis in de uitkomst.** Het voorbeeld van regen die ontstond waar niets onderweg was (12 juli 2021, 23:00
+  UTC, bij Luik) is geen regen: vijf cellen zijn één beeld lang nat (0,6 tot 1,9 mm/u), en vijf minuten ervoor en erna
+  is er niets. Geteld over de twee maanden: van alle natte uitkomsten is 0,9 % zo'n vlekje van één beeld (vanaf 1 mm/u
+  0,1 %), maar van de gevallen "nat terwijl er binnen 30 km van het bronpunt niets was" 12 % (134 van 1.085). De
+  uitkomst moet daarvan worden opgeschoond voordat een model leert wanneer regen ontstaat.
+- **Ruis boven zee.** Een voorbeeld op de Noordzee (25 juli) ligt in lichte, korrelige regen met strepen die geen
+  regen zijn. De kaart waarbinnen plekken gekozen worden loopt ver buiten Nederland; voor het trainen is het beter de
+  plekken te beperken tot waar de radar goed is.
+
+### Wat fase B niet heeft gedaan
+
+- De kenmerken voor alle trainingsjaren: het archief is nog niet compleet (radar opnieuw gehaald sinds 15 december
+  22:20; HARMONIE op de server loopt). Het is alleen nog rekentijd: 6,5 s per uitgifte met vier processen tegelijk, dus
+  ±24 uur voor drie jaar.
+- De stations als kenmerken.
+- ANVIL en LINDA uit pysteps als extra meetlat.
+- De maten van de gebruiker (blijft het droog, wanneer begint het) en de regenmeter als tweede waarheid.
+
+### Een proef van de hele keten: een eerste model (`backend/tools/nowcast_model.py proef`)
+
+Dit is geen uitkomst van het onderzoek. Het is een proef of de keten van archief tot model werkt en of er niets lekt.
+Leren op juni 2021 (565.324 rijen op 30 dagen, waarvan 6 dagen apart om het aantal bomen te bepalen), controleren op
+juli 2021 (581.946 rijen op 31 dagen): één zomer, één maand om te leren, plekken over de hele kaart inclusief zee,
+en geen dag uit 2026. Het model (LightGBM, ±100 bomen) geeft een getal tussen 0 en 1. Per aantal minuten vooruit staat
+daar een drempel op waarbij er op de leerdagen evenveel regen verwacht wordt als er viel. Alles gewogen; het interval
+komt uit hele dagen.
+
+CSI op de controledagen, gemiddeld over 75 tot 120 minuten; tussen haakjes verwacht gedeeld door gemeten:
+
+| | 0,1 mm/u | verschil met alleen verplaatsen | 1 mm/u | verschil |
+|---|---|---|---|---|
+| alleen verplaatsen | 0,35 (0,98) | | 0,21 (0,93) | |
+| een drempel op het natte deel binnen 10 km van het bronpunt | 0,39 (1,01) | +0,04 [+0,04 +0,05] | 0,25 (1,01) | +0,04 [+0,03 +0,05] |
+| model: de regen rond bronpunt en plek, nu (20 kenmerken) | 0,42 (1,04) | +0,07 [+0,06 +0,08] | 0,27 (0,95) | +0,06 [+0,03 +0,07] |
+| + de bui en de kern (35) | 0,42 (0,99) | +0,06 | 0,27 (0,93) | +0,06 |
+| + hoe het veranderde, meebewegend (108) | 0,43 (0,99) | +0,08 [+0,07 +0,09] | 0,29 (0,87) | +0,08 [+0,06 +0,09] |
+| + beweging (115) | 0,43 (0,99) | +0,08 | 0,29 (0,89) | +0,08 |
+| + de hoogte van de bui (124) | 0,43 (0,97) | +0,08 | 0,29 (0,87) | +0,08 |
+| + tijd en plek (131) | 0,43 (0,97) | +0,08 | 0,29 (0,88) | +0,08 |
+| + HARMONIE: regen (143) | 0,44 (1,01) | +0,08 | 0,30 (0,91) | +0,09 |
+| + HARMONIE: de lucht (170) | 0,44 (1,00) | +0,09 [+0,07 +0,10] | 0,30 (0,93) | +0,09 [+0,06 +0,11] |
+
+Per aantal minuten, 0,1 mm/u: alleen verplaatsen 0,69 (15 min), 0,44 (60), 0,31 (120); het volledige model 0,71,
+0,51 en 0,41.
+
+Waar het volledige model op leunt (aandeel in de winst van de bomen), bij 0,1 mm/u: het natte deel binnen 10 km van
+het bronpunt 45 % en binnen 30 km 34 %; per groep de regen rond bronpunt en plek 84 %, hoe het veranderde 5 %,
+HARMONIE samen 5 %, de bui en de kern 2 %, de hoogte 2 %. Bij 1 mm/u: het deel vanaf 1 mm/u binnen 30 en 10 km 38 %
+en 23 %, het gemiddelde binnen 30 km 12 %; per groep 78 %, 7 %, 7 %, 4 % en 3 %.
+
+Wat hieruit te lezen is, en wat niet:
+
+- De keten werkt en er lekt niets: de winst is van een geloofwaardige grootte en komt uit kenmerken waar je het
+  verwacht.
+- Het grootste deel van de winst is weer het uitsmeren: het model leunt voor 80 % op het natte deel rond het
+  bronpunt, en een enkele drempel daarop haalt al de helft van de winst. Dit is de zorg uit K2 van de kritische
+  beoordeling, nu gemeten: een hogere raakscore op een plek zegt nog niets over de kaart.
+- Wat er bovenop komt van "hoe de bui veranderde" is ongeveer +0,015 (0,1 mm/u) tot +0,02 (1 mm/u), en van HARMONIE
+  +0,01. Klein, in lijn met wat anderen vonden. De hoogte van de bui en de vorm van de bui voegen in deze proef
+  niets meetbaars toe. De verschillen tussen opeenvolgende regels zijn niet apart getoetst en met één maand leren kan
+  dit nog verschuiven.
+- Niet gedaan: de kaart die dit model geeft (nat oppervlak, FSS), dezelfde maat op de stations van de steekproef, en
+  de vergelijking met de kring uit `nowcast_eigen.py` op dezelfde dagen. Dat hoort bij fase C.
+
+### Rekentijd (K23): een eerste schatting
+
+Gemeten op de laptop, op één kern: beweging en verplaatsing 2,2 s per uitgifte, alle kenmerken 5,0 s per uitgifte
+(voor 50 plekken; de kaarten waaruit ze komen worden voor het hele beeld berekend), het model 109.000 rijen per
+seconde. Voor één plek is het model dus direct klaar. Voor de hele kaart (154.775 cellen binnen de kaart, 24 tijden
+vooruit) zijn het 3,7 miljoen rijen per drempel: 34 s op één kern van de laptop, en de server is langzamer en heeft er
+twee. Dat past niet in een ritme van 5 minuten. Met acht tijden vooruit en cellen van 2 km zijn het 310.000 rijen,
+±3 s per drempel. Voor de kaart is dus een grover rooster nodig, of de aanpak bui voor bui uit het plan. Niet op de
+server zelf gemeten.
