@@ -52,7 +52,7 @@ import nowcast_harmonie as nh  # noqa: E402
 import nowcast_kern as nk  # noqa: E402
 
 UTC = dt.timezone.utc
-VERSION = 'v1'
+VERSION = 'v2'          # v2 (16 december 2026): plekken in Nederland met 30 km rand, radarruis uit de uitkomst, stations, venster
 LEADS = [15, 30, 45, 60, 75, 90, 105, 120]          # minuten vooruit
 STEPS = [m // 5 for m in LEADS]
 BACK = [3, 6, 12, 24]                                # stappen terug: 15, 30, 60, 120 minuten
@@ -61,9 +61,11 @@ OBJECT_MMH = 0.5                                     # een bui: aaneengesloten c
 CORE_MMH = 5.0                                       # een kern: hetzelfde vanaf 5 mm/u (±35 dBZ), het felle deel van een bui
 NL_BOX = (50.4, 54.0, 2.6, 7.8)                      # zoals de kaart in meet_nowcast.py
 LATTICE = 6                                          # km tussen de kandidaat-plekken
+PLACES_KM = 30.0                                     # plekken alleen in Nederland met een rand van zoveel km
+ISSUE_STEP = 3600                                    # een uitgifte per uur (v1: elk half uur)
 AVAILABLE = 9000                                     # een HARMONIE-run is 2,5 uur na zijn tijd bruikbaar
 F4 = np.float32
-META = ('t', 'minuten', 'rij', 'kolom', 'gewicht', 'soort', 'y', 'y_3x3')
+META = ('t', 'minuten', 'rij', 'kolom', 'gewicht', 'soort', 'y', 'y_3x3', 'y_ruw')
 
 
 def out_dir() -> str:
@@ -306,6 +308,107 @@ def harmonie_features(f: dict, har: Harmonie, t: int, pr, pc, br, bc, radar_nat3
                 f[name][li] = P(d[src][hrs.index(hc)] - d[src][hrs.index(hc - 1)]) / 3600
 
 
+# ---------------------------------------------------------------- stations
+# Uurgegevens van de KNMI-stations (daggegevens.knmi.nl, alle grootheden), per maand in <archief>/stations/<JJJJMM>.json.gz.
+# Een uur H van een dag loopt van H-1 tot H UTC. Bij een uitgifte op t telt het laatste uur dat op of voor t eindigt.
+ST_VARS = {'T': 0.1, 'TD': 0.1, 'P': 0.1, 'FH': 0.1, 'FX': 0.1, 'DD': 1.0, 'N': 1.0, 'SQ': 0.1, 'Q': 1.0, 'RH': 0.1, 'DR': 0.1, 'U': 1.0}
+ST_NAMES = ['st_afstand_km', 'st_temp', 'st_dauwpunt', 'st_temp_min_dauwpunt', 'st_temp_3u', 'st_druk_hpa', 'st_druk_3u', 'st_wind_kmu',
+            'st_windstoot_kmu', 'st_wind_oost', 'st_wind_noord', 'st_bewolking', 'st_zon_uur', 'st_straling', 'st_regen_mm', 'st_regen_duur',
+            'st_vocht']
+
+
+class Stations:
+    def __init__(self):
+        self.months, self.loc = {}, None
+
+    def _locations(self):
+        import sqlite3
+        db = sqlite3.connect('file:' + os.path.join(nh.settings().data_dir, 'metingen.sqlite').replace('\\', '/') + '?mode=ro', uri=True)
+        try:
+            rows = db.execute('SELECT id, lat, lon FROM station').fetchall()
+        finally:
+            db.close()
+        codes = [int(r[0][-3:]) for r in rows]
+        rc = np.array([nk.cell_of(r[1], r[2]) for r in rows], F4)
+        self.loc = (codes, rc)
+
+    def _month(self, key: str):
+        if key not in self.months:
+            import gzip
+            import json as _json
+            path = os.path.join(na.root(), 'stations', key + '.json.gz')
+            table = {}
+            if os.path.exists(path):
+                codes = self.loc[0]
+                index = {c: i for i, c in enumerate(codes)}
+                for r in _json.load(gzip.open(path)):
+                    i = index.get(r['station_code'])
+                    if i is None:
+                        continue
+                    end = int((dt.datetime.fromisoformat(r['date'][:10]).replace(tzinfo=UTC) + dt.timedelta(hours=r['hour'])).timestamp())
+                    row = table.setdefault(end, np.full((len(ST_VARS), len(codes)), np.nan, F4))
+                    for k, (var, scale) in enumerate(ST_VARS.items()):
+                        v = r.get(var)
+                        if v is not None:
+                            row[k, i] = (max(v, 0) if var in ('RH', 'SQ', 'DR') else v) * scale
+            self.months[key] = table
+            while len(self.months) > 3:
+                self.months.pop(next(iter(self.months)))
+        return self.months[key]
+
+    def hour(self, end: int):
+        d = dt.datetime.fromtimestamp(end - 1, UTC)
+        return self._month(f'{d:%Y%m}').get(end)
+
+    def features(self, t: int, pr, pc) -> dict[str, np.ndarray]:
+        """Per plek de waarde van het dichtstbijzijnde station dat die grootheid dat uur had."""
+        if self.loc is None:
+            self._locations()
+        out = {n: np.full(len(pr), np.nan, F4) for n in ST_NAMES}
+        end = t - t % 3600
+        now, before = self.hour(end), self.hour(end - 3 * 3600)
+        if now is None:
+            return out
+        rc = self.loc[1]
+        dist = np.hypot(pr[:, None] - rc[None, :, 0], pc[:, None] - rc[None, :, 1])        # km
+        var = list(ST_VARS)
+
+        def nearest(row, also=None):
+            ok = np.isfinite(row) & (np.isfinite(also) if also is not None else True)
+            if not ok.any():
+                return np.full(len(pr), np.nan, F4), np.full(len(pr), -1)
+            d = np.where(ok[None, :], dist, np.inf)
+            j = d.argmin(1)
+            return row[j], j
+
+        T, j = nearest(now[var.index('T')])
+        out['st_afstand_km'] = np.where(j >= 0, dist[np.arange(len(pr)), np.maximum(j, 0)], np.nan).astype(F4)
+        out['st_temp'] = T
+        out['st_dauwpunt'] = nearest(now[var.index('TD')])[0]
+        out['st_temp_min_dauwpunt'] = out['st_temp'] - out['st_dauwpunt']
+        out['st_vocht'] = nearest(now[var.index('U')])[0]
+        if before is not None:
+            dT = now[var.index('T')] - before[var.index('T')]
+            dP = now[var.index('P')] - before[var.index('P')]
+            out['st_temp_3u'] = nearest(dT)[0]
+            out['st_druk_3u'] = nearest(dP)[0]
+        out['st_druk_hpa'] = nearest(now[var.index('P')])[0]
+        fh, jw = nearest(now[var.index('FH')], now[var.index('DD')])
+        dd = np.where(jw >= 0, now[var.index('DD')][np.maximum(jw, 0)], np.nan)
+        calm = (dd == 0) | (dd == 990)                        # 0: windstil, 990: veranderlijk
+        rad = np.radians(np.where(calm, 0, dd))
+        out['st_wind_kmu'] = fh * 3.6
+        out['st_wind_oost'] = np.where(calm, 0, -np.sin(rad) * fh * 3.6).astype(F4)     # de wind waait naar het oosten (+)
+        out['st_wind_noord'] = np.where(calm, 0, -np.cos(rad) * fh * 3.6).astype(F4)
+        out['st_windstoot_kmu'] = nearest(now[var.index('FX')])[0] * 3.6
+        out['st_bewolking'] = nearest(now[var.index('N')])[0]
+        out['st_zon_uur'] = nearest(now[var.index('SQ')])[0]
+        out['st_straling'] = nearest(now[var.index('Q')])[0]
+        out['st_regen_mm'] = nearest(now[var.index('RH')])[0]
+        out['st_regen_duur'] = nearest(now[var.index('DR')])[0]
+        return {k: v.astype(F4) for k, v in out.items()}
+
+
 # ---------------------------------------------------------------- een uitgifte
 _NL = None
 
@@ -345,7 +448,7 @@ def sample(m: np.ndarray, r: np.ndarray, c: np.ndarray) -> np.ndarray:
     return np.where(inside, m[np.where(inside, ri, 0), np.where(inside, ci, 0)], np.nan).astype(F4)
 
 
-def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, points=None, eth=None):
+def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, points=None, eth=None, st=None):
     """(kenmerken {naam: (minuten, plek)}, de kolommen ernaast, de beweging) voor één uitgifte, of None.
     Met `points` (rijen, kolommen) worden die plekken genomen in plaats van een trekking."""
     need = sorted({0, 1, 2, 3} | set(BACK))
@@ -368,7 +471,7 @@ def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, poin
         near = maps['max30'] >= nk.WET
         for n in STEPS:
             near |= np.nan_to_num(nk.warp(maps['max30'], disp[n], cval=0.0, order=0)) >= nk.WET
-        pts = pick_points(np.random.default_rng(t), near, box & valid_now, n_near, n_dry)
+        pts = pick_points(np.random.default_rng(t), near, nk.netherlands(PLACES_KM) & valid_now, n_near, n_dry)
         if pts is None:
             return None
         pr, pc, weight, kind = pts
@@ -389,6 +492,17 @@ def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, poin
     f['r_bron'] = sample(now, br, bc)                       # dit is de verwachting van "alleen verplaatsen"
     for key in ('gem3', 'gem10', 'gem30', 'nat3', 'nat10', 'nat30', 'max3', 'max10', 'max30', 'mm1_10', 'mm1_30', 'geldig30'):
         f[f'r_{key}'] = sample(maps[key], br, bc)
+    # --- het venster: het natte deel van de verplaatste regen in een venster rond P (halve breedte 1 km per 10 minuten),
+    # precies de meetlat van nowcast_eigen.py
+    f['venster_nat'] = np.full((n_l, n_p), np.nan, F4)
+    f['venster_mm1'] = np.full((n_l, n_p), np.nan, F4)
+    for li, (lead, n) in enumerate(zip(LEADS, STEPS)):
+        moved = nk.warp(now, disp[n])
+        ok = np.isfinite(moved)
+        z = np.where(ok, moved, 0)
+        size = 2 * max(1, round(lead / 10)) + 1
+        f['venster_nat'][li] = np.where(ok[pr, pc], ndimage.uniform_filter((z >= nk.WET).astype(F4), size, mode='constant')[pr, pc], np.nan)
+        f['venster_mm1'][li] = np.where(ok[pr, pc], ndimage.uniform_filter((z >= 1.0).astype(F4), size, mode='constant')[pr, pc], np.nan)
     # --- en op de plek zelf, nu
     f['p_nu'] = full(now[pr, pc])
     for key in ('gem10', 'nat10', 'nat30', 'max30'):
@@ -473,7 +587,7 @@ def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, poin
     f['bew_snelheid_kmu'] = np.hypot(f['bew_oost_kmu'], f['bew_zuid_kmu'])
     wet_cells = valid_now & (np.nan_to_num(now) >= nk.WET)
     f['bew_mediaan_kmu'] = full(float(np.median(np.hypot(v[0], v[1])[wet_cells])) * 12 if wet_cells.any() else 0.0)
-    if prev_v is not None:      # hoe vast is de beweging: het verschil met een half uur geleden
+    if prev_v is not None:      # hoe vast is de beweging: het verschil met de vorige uitgifte (een uur geleden)
         f['bew_verschil_kmu'] = np.hypot(sample(v[0] - prev_v[0], br, bc), sample(v[1] - prev_v[1], br, bc)) * 12
     else:
         f['bew_verschil_kmu'] = full(np.nan)
@@ -499,20 +613,33 @@ def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, poin
     f['dag_sin'], f['dag_cos'] = full(math.sin(2 * math.pi * doy / 365.25)), full(math.cos(2 * math.pi * doy / 365.25))
     for name, key in (('land', 'land'), ('kust_km', 'kust'), ('hoogte_m', 'hoogte')):
         f[name] = full(har.at(pr, pc, har.geo[key])) if har.geo is not None else full(np.nan)
+    # --- de stations: het laatste uur dat op of voor t eindigt, het dichtstbijzijnde station per grootheid
+    st_f = st.features(t, pr.astype(F4), pc.astype(F4)) if st is not None else {n: np.full(n_p, np.nan, F4) for n in ST_NAMES}
+    for name in ST_NAMES:
+        f[name] = full(st_f[name])
 
     # --- wat er echt viel
+    # Radarruis telt niet als regen: een natte cel waar 5 minuten ervoor en erna binnen 2 km (5 x 5 cellen) niets nat is.
+    # Ontbreekt het beeld ervoor of erna, dan blijft de uitkomst zoals hij is. y_ruw is de uitkomst zonder opschonen.
     y = np.full((n_l, n_p), np.nan, F4)
+    y_raw = np.full((n_l, n_p), np.nan, F4)
     y_box = np.full((n_l, n_p), np.nan, F4)
     for li, lead in enumerate(LEADS):
-        if not rad.usable(t + lead * 60):
+        tt = t + lead * 60
+        if not rad.usable(tt):
             continue
-        truth = rad.mmh(t + lead * 60)
+        truth = rad.mmh(tt)
+        y_raw[li] = truth[pr, pc]
+        a, b = rad.mmh(tt - nk.STEP), rad.mmh(tt + nk.STEP)
+        if a is not None and b is not None:
+            around = np.maximum(ndimage.maximum_filter(np.nan_to_num(a), 5, mode='constant'), ndimage.maximum_filter(np.nan_to_num(b), 5, mode='constant'))
+            truth = np.where((truth >= nk.WET) & (around < nk.WET), 0, truth)
         y[li] = truth[pr, pc]
         y_box[li] = ndimage.maximum_filter(np.where(np.isfinite(truth), truth, -1), 3, mode='nearest')[pr, pc]
     y_box = np.where(np.isfinite(y), y_box, np.nan)
     cols = {'t': np.full((n_l, n_p), t, np.int64), 'minuten': f['minuten'].astype(np.int16), 'rij': np.broadcast_to(pr, (n_l, n_p)).astype(np.int16),
             'kolom': np.broadcast_to(pc, (n_l, n_p)).astype(np.int16), 'gewicht': np.broadcast_to(weight, (n_l, n_p)).astype(F4),
-            'soort': np.broadcast_to(kind, (n_l, n_p)).astype(np.int8), 'y': y, 'y_3x3': y_box}
+            'soort': np.broadcast_to(kind, (n_l, n_p)).astype(np.int8), 'y': y, 'y_3x3': y_box, 'y_ruw': y_raw}
     return f, cols, v, {'br': br, 'bc': bc, 'disp': disp, 'now': now, 'past': past}
 
 
@@ -585,7 +712,7 @@ def names() -> list[str]:
 
 def day_issues(day: dt.date) -> list[int]:
     first = int(dt.datetime(day.year, day.month, day.day, 8, 30, tzinfo=UTC).timestamp())
-    return [first + 1800 * k for k in range(48)]
+    return [first + ISSUE_STEP * k for k in range(86400 // ISSUE_STEP)]
 
 
 def reken_dag(args) -> str:
@@ -597,10 +724,10 @@ def reken_dag(args) -> str:
     if not na.day_done(day):
         return f'{day_s}: radar ontbreekt'
     t0 = time.time()
-    rad, har, eth = nk.Radar(keep=2), Harmonie(series), nk.Hoogte(keep=2)
+    rad, har, eth, st = nk.Radar(keep=2), Harmonie(series), nk.Hoogte(keep=2), Stations()
     blocks, metas, prev_v, prev_t, used, no_h, col_names = [], [], None, None, 0, 0, None
     for t in day_issues(day):
-        res = issue_rows(t, rad, har, prev_v if prev_t == t - 1800 else None, n_near, n_dry, eth=eth)
+        res = issue_rows(t, rad, har, prev_v if prev_t == t - ISSUE_STEP else None, n_near, n_dry, eth=eth, st=st)
         if res is None:
             prev_v = None
             continue
@@ -620,7 +747,7 @@ def reken_dag(args) -> str:
     X = np.concatenate(blocks)
     np.savez_compressed(target + '.part.npz', X=X, namen=np.array(col_names), **{k: np.concatenate([m[k] for m in metas]) for k in metas[0]})
     os.replace(target + '.part.npz', target)
-    return (f'{day_s}: {used} van 48 uitgiften, {len(X)} rijen, {X.shape[1]} kenmerken, {no_h} uitgiften zonder HARMONIE, '
+    return (f'{day_s}: {used} van {86400 // ISSUE_STEP} uitgiften, {len(X)} rijen, {X.shape[1]} kenmerken, {no_h} uitgiften zonder HARMONIE, '
             f'{(time.time() - t0) / max(used, 1):.1f} s per uitgifte')
 
 

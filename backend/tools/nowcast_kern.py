@@ -66,6 +66,47 @@ def cell_of(lat: float, lon: float) -> tuple[int, int]:
     return int(np.floor(-y - 3650.0)), int(np.floor(x))
 
 
+_NL = {}
+
+
+def netherlands(rand_km: float = 0.0) -> np.ndarray:
+    """(rij, kolom) bool: Nederland (land, IJsselmeer en de Zeeuwse wateren), met een rand van rand_km eromheen.
+    Uit de lijnen van kaart.js (de kust en de landsgrens van het CBS, gemaakt door maak_kaart.py): die worden op het
+    radarrooster getekend, en alles wat niet vanaf de rand van het beeld bereikbaar is, is Nederland. De Waddenzee hangt
+    aan de Noordzee en valt er dus buiten; binnen een rand van 30 km zit ze er wel in."""
+    if rand_km not in _NL:
+        if 0.0 not in _NL:
+            import re
+            with open(os.path.join(HERE, '..', '..', 'kaart.js'), encoding='utf-8') as fh:
+                text = fh.read()
+            data = json.loads(re.search(r'const KAART = (\{.*\});', text, re.S).group(1))
+            q = data['q']
+            from pyproj import Proj
+            proj = Proj(PROJ4)
+            line = np.zeros((NROWS, NCOLS), bool)
+            for key in ('rand', 'landsgrens'):
+                for flat in data[key]:
+                    pts = np.cumsum(np.array(flat, np.float64).reshape(-1, 2), axis=0) * q     # (lengte, breedte)
+                    # punten dicht genoeg leggen dat er geen gaten in de lijn vallen (minder dan een halve cel)
+                    seg = np.hypot(np.diff(pts[:, 0]) * 70, np.diff(pts[:, 1]) * 111)
+                    dense = [pts[:1]]
+                    for a, b, n in zip(pts[:-1], pts[1:], np.ceil(seg / 0.3).astype(int)):
+                        dense.append(a + (b - a) * (np.arange(1, n + 1)[:, None] / n))
+                    pts = np.concatenate(dense)
+                    x, y = proj(pts[:, 0], pts[:, 1])
+                    r, c = np.floor(-y - 3650.0).astype(int), np.floor(x).astype(int)
+                    ok = (r >= 0) & (r < NROWS) & (c >= 0) & (c < NCOLS)
+                    line[r[ok], c[ok]] = True
+            from scipy import ndimage
+            lab, _ = ndimage.label(~line)
+            outside = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+            _NL[0.0] = ~np.isin(lab, outside[outside > 0])
+        if rand_km:
+            from scipy import ndimage
+            _NL[rand_km] = ndimage.distance_transform_edt(~_NL[0.0]) <= rand_km
+    return _NL[rand_km]
+
+
 def radar_day(t: int) -> dt.date:
     """De radardag (08:05 tot 08:00 UTC de dag erna) waarin het beeld met eindtijd t zit."""
     return (dt.datetime.fromtimestamp(t, UTC) - dt.timedelta(hours=8, minutes=5)).date()

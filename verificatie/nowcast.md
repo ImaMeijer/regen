@@ -638,3 +638,18 @@ vooruit) zijn het 3,7 miljoen rijen per drempel: 34 s op één kern van de lapto
 twee. Dat past niet in een ritme van 5 minuten. Met acht tijden vooruit en cellen van 2 km zijn het 310.000 rijen,
 ±3 s per drempel. Voor de kaart is dus een grover rooster nodig, of de aanpak bui voor bui uit het plan. Niet op de
 server zelf gemeten.
+
+## Besluiten voor fase C (16 december 2026)
+
+Ima, 16 december 2026, 20:30: "Akkoord met al je adviezen, ga zo door". Daarmee liggen vast:
+
+1. **Het model wordt gemeten tegen het venster**, niet alleen tegen de radarverwachting: regen als in een venster rond de plek genoeg van de verplaatste regen nat is (halve breedte 1 km per 10 minuten vooruit). Het venster wordt op dezelfde manier afgesteld als het model (evenveel regen verwacht als er valt), en de vaste varianten met 30 en 40 procent staan ernaast.
+2. **De kaart telt vanaf het begin mee**: nat oppervlak en FSS van de kaart die het model maakt, naast die van de radarverwachting en het venster.
+3. **Fase C is geslaagd** als het model na 60 tot 120 minuten op een plek minstens 0,02 hoger scoort (CSI) dan het afgestelde venster, met een 90 %-interval (bootstrap over dagen) dat boven 0 blijft, bij 0,1 en bij 1 mm/u, en als de kaart niet vager is dan die van de radarverwachting: FSS op 5 km niet lager, en het natte oppervlak boven 5 mm/u minstens dat van de radarverwachting. Dit is de maat voor beslissing 1, niet de lat voor de toetsperiode.
+4. **Radarruis in de uitkomst telt niet als regen**: een natte cel op het doeltijdstip waar 5 minuten ervoor en erna binnen 2 km niets nat is.
+5. **Alleen plekken in Nederland met een rand van 30 km** (81.000 km2), niet de hele kaart tot ver op zee. De grens komt uit kaart.js (CBS).
+6. **Instellingen kiezen binnen de trainingsjaren**: steeds één van de drie jaren (oktober tot en met september) apart houden. Januari tot en met mei 2026 laat daarna alleen zien of het geleerde overdraagt naar de radar en de HARMONIE van nu.
+7. **Een eigen KNMI-sleutel voor het onderzoek**: maakt Ima aan; tot dan blijft het tempo laag.
+
+Niet nu: de lat voor de toetsperiode (na fase C), een kopie van het archief (als het compleet is), pushen.
+
