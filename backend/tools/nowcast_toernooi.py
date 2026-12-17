@@ -99,6 +99,14 @@ SELECT = {
     'alleen radar': lambda n: not n.startswith(('st_', 'h_', 'af_', 'hoogte_', 'hoog_', 'd_hoogte')),
     'zonder 120 min terug': lambda n: not n.endswith('_m120') and not n.startswith('af_'),
     'zonder r_ van de plek': lambda n: not n.startswith(('p_', 'af_')),
+    # versie 3: de kolommen van versie 2, en de groepen van de bouwers A, B en C
+    'v2': lambda n: not n.startswith(('af_', 'xa_', 'xb_', 'xc_')),
+    'v2+A': lambda n: not n.startswith(('af_', 'xb_', 'xc_')),
+    'v2+B': lambda n: not n.startswith(('af_', 'xa_', 'xc_')),
+    'v2+C': lambda n: not n.startswith(('af_', 'xa_', 'xb_')),
+    'v2+A+B': lambda n: not n.startswith(('af_', 'xc_')),
+    'v2+A+B+C': lambda n: not n.startswith('af_'),
+    'v2+B, groei zonder vaste plek': lambda n: not n.startswith(('af_', 'xa_', 'xc_')) and not re.match(r'xb_groei\d+_(p5|p15|n_p)$', n),
 }
 AF_GROUPS = {
     'groei relatief': ('af_groei_rel_15', 'af_groei_rel_30', 'af_groei_rel_60'),
@@ -111,6 +119,18 @@ AF_GROUPS = {
     'trend over het hele beeld': ('af_nl_nat_trend',),
 }
 MONO = ('venster_nat', 'venster_mm1', 'r_nat10', 'r_nat30', 'r_gem10', 'r_gem30', 'r_bron', 'r_mm1_10', 'r_mm1_30')
+
+
+def configs_v3() -> list[dict]:
+    """Op versie 3 (met het herstel van de radarfout en de kenmerken van A, B en C): wat elke groep toevoegt."""
+    out = [dict(naam='basis', groep='basis', kies='v2')]
+    out += [dict(naam=f'ruis {k}', groep='ruis', kies='v2', zaad=k) for k in range(1, 6)]
+    out += [dict(naam=f'groep: {k}', groep='groepen', kies=k) for k in ('v2+A', 'v2+B', 'v2+C', 'v2+A+B', 'v2+A+B+C', 'v2+B, groei zonder vaste plek')]
+    out += [dict(naam='groep: v2+A+B+C, trager leren', groep='groepen', kies='v2+A+B+C', params=dict(learning_rate=0.02)),
+            dict(naam='basis, trager leren', groep='groepen', kies='v2', params=dict(learning_rate=0.02)),
+            dict(naam='basis, zonder doelbeelden die een kopie zijn', groep='groepen', kies='v2', gewicht='kopie0'),
+            dict(naam='groep: v2+A+B+C, zonder doelbeelden die een kopie zijn', groep='groepen', kies='v2+A+B+C', gewicht='kopie0')]
+    return out
 
 
 def configs() -> list[dict]:
@@ -140,7 +160,7 @@ def configs() -> list[dict]:
             dict(naam='doel: een model per minuten vooruit (4 groepen)', groep='doel', split='vier'),
             dict(naam='doel: binair met positief gewicht 2', groep='doel', params=dict(scale_pos_weight=2.0)),
             dict(naam='doel: vier klassen, kleine bomen', groep='doel', doel='klassen', params=dict(num_leaves=63, min_child_samples=500))]
-    out += [dict(naam=f'gegevens: {k}', groep='gegevens', kies=k) for k in SELECT if k != 'alle']
+    out += [dict(naam=f'gegevens: {k}', groep='gegevens', kies=k) for k in SELECT if k != 'alle' and not k.startswith('v2')]
     out += [dict(naam=f'gegevens: de {k} belangrijkste', groep='gegevens', top=k) for k in (20, 40, 60, 100)]
     out += [dict(naam='gegevens: alle afgeleide', groep='gegevens', afgeleid=list(AF_GROUPS))]
     out += [dict(naam=f'gegevens: afgeleid {k}', groep='gegevens', afgeleid=[k]) for k in AF_GROUPS]
@@ -204,6 +224,8 @@ def weights(cfg, X, names, m) -> np.ndarray:
         w = w * np.where(sit == 2, 2.0, 1.0)
     if kind in ('bron', 'rand_bron'):
         w = w * np.where(sit == 3, 2.0, 1.0)
+    if kind == 'kopie0':
+        w = w * (m['y_kopie'] == 0)
     if kind == 'dichtbij':
         w = w * (m['soort'] == 1)
     return w
@@ -405,10 +427,14 @@ def load_search(version: str | None):
     return {'X': X, 'names': names, 'm': m, 'jaar': np.concatenate(years), 'leer': learn, 'sit': situation(X, names)}
 
 
+def result_path(version: str | None) -> str:
+    return os.path.join(out_dir(), 'ronde1.jsonl' if version in (None, 'v2') else f'ronde1_{version}.jsonl')
+
+
 def ronde1(only: list[str] | None, version: str | None) -> None:
-    path = os.path.join(out_dir(), 'ronde1.jsonl')
+    path = result_path(version)
     done = {json.loads(line)['naam'] for line in open(path, encoding='utf-8')} if os.path.exists(path) else set()
-    todo = [c for c in configs() if c['naam'] not in done and (not only or c['naam'] in only)]
+    todo = [c for c in (configs() if version in (None, 'v2') else configs_v3()) if c['naam'] not in done and (not only or c['naam'] in only)]
     if not todo:
         print('niets te doen')
         return
@@ -416,7 +442,7 @@ def ronde1(only: list[str] | None, version: str | None) -> None:
     data = load_search(version)
     print(f'zoekdagen geladen: {len(data["X"])} rijen ({int(data["leer"].sum())} om te leren), {len(data["names"])} kenmerken, '
           f'{time.time() - t0:.0f} s', flush=True)
-    imp_path = os.path.join(out_dir(), 'belang_basis.json')
+    imp_path = os.path.join(out_dir(), 'belang_basis.json' if version in (None, 'v2') else f'belang_basis_{version}.json')
     importance = json.load(open(imp_path, encoding='utf-8')) if os.path.exists(imp_path) else None
     for cfg in todo:
         if cfg.get('top') and importance is None:
@@ -464,8 +490,8 @@ def score_line(res) -> str:
     return ', '.join(parts)
 
 
-def stand(n_boot: int = 2000) -> None:
-    path = os.path.join(out_dir(), 'ronde1.jsonl')
+def stand(n_boot: int = 2000, version: str | None = None) -> None:
+    path = result_path(version)
     rows = [json.loads(line) for line in open(path, encoding='utf-8')]
     base = next(r for r in rows if r['naam'] == 'basis')
     rng = np.random.default_rng(1)
@@ -513,7 +539,7 @@ def main() -> None:
     elif a.wat == 'ronde1':
         ronde1(a.alleen, a.versie)
     else:
-        stand()
+        stand(version=a.versie)
 
 
 if __name__ == '__main__':
