@@ -794,3 +794,10 @@ laptop toen op zat, was de server niet te bereiken (ssh liep vast; api.regenapp.
 zelf plaatste). De bewaking op GitHub meldde geen storing. Gedaan op 17 december vanaf een ander netwerk: de dienst
 en `/opt/regen/onderzoek` zijn weg, `regen-backend` en `regen-modellen` draaien, `/health` geeft 200. De bewaarde neerslag
 van de app in `/var/lib/regen/onderzoek/harmonie` en `harmonie_eps` (het besluit van 14 december) is niet aangeraakt.
+
+## Na fase C (17 december 2026): voorstel voor de lat
+
+Het voorstel voor de lat van de toetsperiode staat in `verificatie/nowcast/lat-voorstel.md`; het is nog niet bevestigd door Ima,
+dus `lat.md` bestaat niet en de toetsperiode blijft dicht. Het vervolgplan (de drempel bijstellen op de kiesdagen, de toets,
+de kaart, meedraaien op de server, de app, een neuraal netwerk en een toernooi van richtingen) staat in de vault:
+Regenapp - Onderzoek regenverwachting twee uur, vervolgplan 17 december 2026.
