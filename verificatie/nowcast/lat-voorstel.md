@@ -52,5 +52,6 @@ De uitkomst wordt hoe dan ook vastgelegd in `verificatie/nowcast.md`.
 
 Op de 50 kiesdagen (januari tot en met mei 2026) haalde het model 0,532 en 0,272, tegen 0,450 en 0,193 voor de
 KNMI-nowcast (+18 % en +41 %) en 0,491 en 0,230 voor het venster (+0,041 en +0,042). Verwacht gedeeld door gemeten was
-1,04 en 0,74. Die 0,74 valt buiten eis 3. Daarom wordt vóór het openen eerst de drempel bij 1 mm per uur bijgesteld op
-de kiesdagen.
+1,04 en 0,74. Die 0,74 valt buiten eis 3. Daarom zijn op 17 december de drempels bijgesteld op de kiesdagen (het model
+zelf niet). Afgesteld op de ene helft van de dagen en gescoord op de andere: 0,527 en 0,293, met verwacht gedeeld door
+gemeten 1,01 en 1,07. Met die drempels wordt de toetsperiode gescoord.

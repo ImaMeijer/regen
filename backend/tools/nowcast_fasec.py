@@ -4,6 +4,7 @@
     python backend/tools/nowcast_fasec.py eind                         # het model op alle drie de jaren, voor kaart en 2026
     python backend/tools/nowcast_fasec.py kaart [--dagen 20]           # stap 5: de kaart van het model op het jaar dat het niet zag
     python backend/tools/nowcast_fasec.py stations2026                 # stap 6: de kiesdagen van 2026, naast het KNMI
+    python backend/tools/nowcast_fasec.py drempel2026                  # de drempels opnieuw afstellen op de kiesdagen van 2026
 
 De afspraken (verificatie/nowcast.md, "Besluiten voor fase C"):
 - Leren op drie jaren radar en herberekende HARMONIE: J1 oktober 2020 tot en met september 2021, J2 en J3 de jaren erna.
@@ -475,6 +476,9 @@ def stations2026(tag: str, workers: int) -> None:
         for part in ex.map(stations_day, [(d, tag) for d in days]):
             rows += part
             print(f'  {len(rows)} rijen', flush=True)
+    keys = ('ob', 'knmi', 'gemidd', 'lid', 'verplaatst', 'venster_nat', 'venster_mm1', 'p0.1', 'p1.0')
+    np.savez_compressed(os.path.join(out_dir(), 'stations2026.npz'), dag=np.array([r['dag'] for r in rows]), t=np.array([r['t'] for r in rows]),
+                        L=np.array([r['L'] for r in rows]), **{k.replace('.', '_'): np.stack([r[k] for r in rows]).astype(np.float32) for k in keys})
     lines = [f'Fase C, stap 6: de kiesdagen van 2026 ({len(days)} dagen) op de stations van de steekproef. Waarheid: de radar zoals de steekproef hem mat (zonder opschonen).']
     for thr in (0.1, 1.0):
         lines.append(f'  {thr} mm/u: CSI per minuten vooruit; daarna {LATE[0]} tot {LATE[1]} min samen (CSI trefkans vals-alarm verwacht/gemeten) en het verschil met het afgestelde venster [90 %]')
@@ -512,9 +516,50 @@ def stations2026(tag: str, workers: int) -> None:
         fh.write(text + '\n')
 
 
+def drempel2026() -> None:
+    """De drempels van het model en van het venster opnieuw afstellen op de kiesdagen van 2026 (stations), zo dat er
+    evenveel regen verwacht wordt als er viel. Het model zelf verandert niet. Om te zien of dat niet toevallig goed
+    uitpakt: afstellen op de even dagen en kijken op de oneven, en omgekeerd."""
+    z = np.load(os.path.join(out_dir(), 'stations2026.npz'))
+    _, meta = load_final('eind')
+    dag, lead = z['dag'], z['L']
+    days = np.unique(dag)
+    half = np.isin(dag, days[::2])
+    good = np.isfinite(z['ob']) & np.isfinite(z['knmi']) & np.isfinite(z['gemidd']) & np.isfinite(z['verplaatst'])
+    late = (lead >= LATE[0]) & (lead <= LATE[1])
+    new = {'model': {}, 'venster': {}}
+    lines = [f'Drempels opnieuw afgesteld op de {len(days)} kiesdagen van 2026 (stations). CSI en verwacht/gemeten na {LATE[0]} tot {LATE[1]} min.']
+    for thr in (0.1, 1.0):
+        ob = np.nan_to_num(z['ob'], nan=-1) >= thr
+        score = {'model': z[f'p{thr}'.replace('.', '_')], 'venster': np.nan_to_num(z['venster_nat' if thr < 1 else 'venster_mm1'], nan=-1)}
+        old = {'model': meta['drempels'][str(thr)], 'venster': meta['venster'][str(thr)]}
+        for name in ('model', 'venster'):
+            def cuts(sel):
+                return {L: bias_cut(score[name][sel & (lead == L)].ravel(), ob[sel & (lead == L)].ravel(), good[sel & (lead == L)].ravel().astype(np.float64)) for L in kk.LEADS}
+            def tally(cut, sel):
+                c = np.zeros(3)
+                for L in kk.LEADS:
+                    if LATE[0] <= L <= LATE[1]:
+                        m = sel & (lead == L)
+                        c += counts((score[name][m] >= cut[L]).ravel(), ob[m].ravel(), good[m].ravel().astype(np.float64))
+                return c
+            everything = np.ones(len(dag), bool)
+            before = tally({L: old[name][str(L)] for L in kk.LEADS}, everything)
+            cross = tally(cuts(half), ~half) + tally(cuts(~half), half)
+            new[name][str(thr)] = {str(L): v for L, v in cuts(everything).items()}
+            lines.append(f'  {thr} mm/u, {name:8s}: oude drempel {fmt(before)} | afgesteld op de ene helft van de dagen, gescoord op de andere {fmt(cross)}')
+            lines.append('      drempel per minuten vooruit, oud -> nieuw: ' + ', '.join(f'{L}: {old[name][str(L)]:.2f} -> {new[name][str(thr)][str(L)]:.2f}' for L in kk.LEADS))
+    with open(os.path.join(out_dir(), 'drempels_2026.json'), 'w', encoding='utf-8') as fh:
+        json.dump(new, fh)
+    text = '\n'.join(lines)
+    print(text)
+    with open(os.path.join(out_dir(), 'drempel2026.txt'), 'w', encoding='utf-8') as fh:
+        fh.write(text + '\n')
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['kruis', 'eind', 'kaart', 'stations2026'])
+    ap.add_argument('wat', choices=['kruis', 'eind', 'kaart', 'stations2026', 'drempel2026'])
     ap.add_argument('--deel', type=float, default=0.35, help='deel van de rijen per dag om van te leren')
     ap.add_argument('--zonder-groepen', action='store_true')
     ap.add_argument('--dagen', type=int, default=20)
@@ -530,6 +575,8 @@ def main() -> None:
         train_final(a.deel, 'eind', list(YEARS))
         for y in YEARS:
             train_final(a.deel, f'zonder_{y}', [x for x in YEARS if x != y])
+    elif a.wat == 'drempel2026':
+        drempel2026()
     elif a.wat == 'kaart':
         kaart(a.dagen, a.processen, {y: f'zonder_{y}' for y in YEARS})
     else:

@@ -801,3 +801,22 @@ Het voorstel voor de lat van de toetsperiode staat in `verificatie/nowcast/lat-v
 dus `lat.md` bestaat niet en de toetsperiode blijft dicht. Het vervolgplan (de drempel bijstellen op de kiesdagen, de toets,
 de kaart, meedraaien op de server, de app, een neuraal netwerk en een toernooi van richtingen) staat in de vault:
 Regenapp - Onderzoek regenverwachting twee uur, vervolgplan 17 december 2026.
+
+### De drempels bijgesteld op de kiesdagen van 2026 (17 december 2026)
+
+`nowcast_fasec.py drempel2026`. Het model zelf verandert niet; alleen de drempel per aantal minuten vooruit is opnieuw
+bepaald op de 50 kiesdagen (stations van de steekproef), zo dat er evenveel regen verwacht wordt als er viel. Voor het
+venster hetzelfde. Om te zien of dat niet toevallig goed uitpakt: afgesteld op de ene helft van de dagen, gescoord op
+de andere, en omgekeerd. CSI na 60 tot 120 minuten (verwacht gedeeld door gemeten):
+
+| | oude drempel | afgesteld op de andere helft |
+|---|---|---|
+| model, 0,1 mm/u | 0,532 (1,04) | 0,527 (1,01) |
+| venster, 0,1 mm/u | 0,491 (1,05) | 0,487 (1,00) |
+| model, 1 mm/u | 0,272 (0,74) | 0,293 (1,07) |
+| venster, 1 mm/u | 0,230 (0,87) | 0,234 (1,00) |
+
+Bij 1 mm/u ging de drempel van het model van ±0,30 naar ±0,24: het model verwachtte te weinig regen, en dat is
+verholpen. De raakscore steeg daar van 0,272 naar 0,293; het verschil met het venster is nu +0,040 bij 0,1 mm/u en
++0,059 bij 1 mm/u. De nieuwe drempels (bepaald op alle 50 dagen) staan in `fasec/drempels_2026.json` en zijn de
+drempels waarmee de toetsperiode gescoord wordt. De toetsperiode is niet geopend.
