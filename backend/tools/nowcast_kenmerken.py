@@ -71,7 +71,9 @@ F4 = np.float32
 # {naam: array (minuten, plek)} teruggeeft. Welke modules meedoen staat in REGEN_EXTRA (komma's). Zonder REGEN_EXTRA is de
 # uitkomst precies versie 2; met extra modules komen hun kenmerken achteraan, zodat de kolommen van versie 2 gelijk blijven.
 EXTRA = [importlib.import_module(m.strip()) for m in os.environ.get('REGEN_EXTRA', '').split(',') if m.strip()]
-META = ('t', 'minuten', 'rij', 'kolom', 'gewicht', 'soort', 'y', 'y_3x3', 'y_ruw')
+META = ('t', 'minuten', 'rij', 'kolom', 'gewicht', 'soort', 'y', 'y_3x3', 'y_ruw', 'herstel', 'y_kopie')
+# Het herstel van de radarfout van Den Helder (nowcast_kern.is_copy): vanaf versie 3, niet in versie 2.
+FIX_DH = VERSION != 'v2' and os.environ.get('REGEN_HERSTEL_DH', '1') == '1'
 
 
 def out_dir() -> str:
@@ -462,7 +464,13 @@ def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, poin
         return None
     now = rad.mmh(t)
     past = {k: rad.mmh(t - k * nk.STEP) for k in BACK}
-    v = nk.motion([rad.mmh(t - s * nk.STEP) for s in (3, 2, 1)] + [now])
+    # Is een van de laatste vier beelden een kopie (de radarfout van Den Helder), dan de beweging uit beelden met 10 minuten
+    # tussenruimte, gedeeld door 2. Alleen beelden tot en met t.
+    fixed = FIX_DH and any(nk.is_copy(rad, t - s * nk.STEP) for s in (0, 1, 2, 3)) and all(rad.usable(t - s * nk.STEP) for s in (2, 4, 6))
+    if fixed:
+        v = (nk.motion([rad.mmh(t - s * nk.STEP) for s in (6, 4, 2)] + [now]) / 2).astype(np.float32)
+    else:
+        v = nk.motion([rad.mmh(t - s * nk.STEP) for s in (3, 2, 1)] + [now])
     disp = nk.displacements(v, STEPS)
     maps = stat_maps(now)
     obj, scal = object_maps(now, True)
@@ -656,7 +664,10 @@ def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, poin
     y_box = np.where(np.isfinite(y), y_box, np.nan)
     cols = {'t': np.full((n_l, n_p), t, np.int64), 'minuten': f['minuten'].astype(np.int16), 'rij': np.broadcast_to(pr, (n_l, n_p)).astype(np.int16),
             'kolom': np.broadcast_to(pc, (n_l, n_p)).astype(np.int16), 'gewicht': np.broadcast_to(weight, (n_l, n_p)).astype(F4),
-            'soort': np.broadcast_to(kind, (n_l, n_p)).astype(np.int8), 'y': y, 'y_3x3': y_box, 'y_ruw': y_raw}
+            'soort': np.broadcast_to(kind, (n_l, n_p)).astype(np.int8), 'y': y, 'y_3x3': y_box, 'y_ruw': y_raw,
+            'herstel': np.full((n_l, n_p), int(fixed), np.int8),
+            # het doelbeeld is in het gebied van Den Helder een kopie: de uitkomst kan daar 5 minuten oud zijn (geen kenmerk)
+            'y_kopie': np.broadcast_to(np.array([int(FIX_DH and nk.is_copy(rad, t + L * 60)) for L in LEADS], np.int8)[:, None], (n_l, n_p)).copy()}
     return f, cols, v, {'br': br, 'bc': bc, 'disp': disp, 'now': now, 'past': past}
 
 
@@ -762,8 +773,9 @@ def reken_dag(args) -> str:
         return f'{day_s}: geen bruikbare uitgifte'
     os.makedirs(out_dir(), exist_ok=True)
     X = np.concatenate(blocks)
-    np.savez_compressed(target + '.part.npz', X=X, namen=np.array(col_names), **{k: np.concatenate([m[k] for m in metas]) for k in metas[0]})
-    os.replace(target + '.part.npz', target)
+    part = f'{target}.{os.getpid()}.part.npz'     # eigen naam per proces: twee rekenaars kunnen elkaar op een dag tegenkomen
+    np.savez_compressed(part, X=X, namen=np.array(col_names), **{k: np.concatenate([m[k] for m in metas]) for k in metas[0]})
+    os.replace(part, target)
     return (f'{day_s}: {used} van {86400 // ISSUE_STEP} uitgiften, {len(X)} rijen, {X.shape[1]} kenmerken, {no_h} uitgiften zonder HARMONIE, '
             f'{(time.time() - t0) / max(used, 1):.1f} s per uitgifte')
 
@@ -771,6 +783,8 @@ def reken_dag(args) -> str:
 def reken(keys: list[str], series: str, workers: int, n_near: int, n_dry: int) -> None:
     days = sorted(os.path.basename(p)[:8] for p in glob.glob(os.path.join(na.root(), 'radar', '20*', '*.npz')))
     days = [d for d in days if any(d.startswith(k) for k in keys)]
+    if os.environ.get('REGEN_ACHTERSTEVOREN') == '1':    # een tweede rekenaar die van de andere kant begint
+        days = days[::-1]
     print(f'{len(days)} dagen', flush=True)
     with ProcessPoolExecutor(workers) as ex:
         for line in ex.map(reken_dag, [(d, series, n_near, n_dry) for d in days]):
@@ -787,7 +801,7 @@ def load(keys: list[str] | None = None):
             nm = [str(n) for n in z['namen']]
             xs.append(z['X'])
             for k in META:
-                ms[k].append(z[k])
+                ms[k].append(z[k] if k in z.files else np.zeros(len(z['t']), np.int8))
     return np.concatenate(xs), nm, {k: np.concatenate(v) for k, v in ms.items()}
 
 

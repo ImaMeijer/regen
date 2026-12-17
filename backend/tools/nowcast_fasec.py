@@ -89,7 +89,7 @@ def load(days: list[str], frac: float, seed: int = SEED):
             names = [str(x) for x in z['namen']]
             xs.append(z['X'][take])
             for k in kk.META:
-                cols[k].append(z[k][take])
+                cols[k].append(z[k][take] if k in z.files else np.zeros(int(take.sum()), np.int8))
             cols['dag'].append(np.full(int(take.sum()), int(d), np.int32))
     return np.concatenate(xs), names, {k: np.concatenate(v) for k, v in cols.items()}
 

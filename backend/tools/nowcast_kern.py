@@ -107,6 +107,38 @@ def netherlands(rand_km: float = 0.0) -> np.ndarray:
     return _NL[rand_km]
 
 
+# ---------------------------------------------------------------- de radarfout van Den Helder (juni 2021 tot en met januari 2023)
+# In die periode is het deel van het samengestelde beeld dat alleen de radar van Den Helder ziet, bij ongeveer een kwart
+# van de beelden een kopie van het beeld 5 minuten ervoor (nooit twee op rij; product RAD_NL25_COR_H1.5_CM; daarna nooit
+# meer). De beweging uit vier opeenvolgende beelden wordt daardoor twee keer te snel of bijna 0. Gevonden en nagekeken
+# door twee agents op 17 december 2026 (verificatie/nowcast.md, "Toernooi").
+_DH = None
+
+
+def den_helder() -> np.ndarray:
+    """De cellen die alleen Den Helder ziet: binnen 110 km van de radar en minstens 40 km dichter bij Den Helder dan bij
+    Herwijnen."""
+    global _DH
+    if _DH is None:
+        rr, cc = np.mgrid[0:NROWS, 0:NCOLS]
+        d_dh, d_hw = np.hypot(rr - 331, cc - 333), np.hypot(rr - 458, cc - 369)
+        _DH = (d_dh <= 110) & (d_hw - d_dh >= 40)
+    return _DH
+
+
+def is_copy(rad, t: int) -> bool:
+    """Is het beeld van t in het gebied van Den Helder een kopie van dat van t - 5 min? Minstens 200 natte cellen in een van
+    beide en minder dan 5 % ervan anders. Op februari 2023 tot en met mei 2026 nooit (0 van 19.595 paren)."""
+    a, b = rad.raw(t), rad.raw(t - STEP)
+    if a is None or b is None:
+        return False
+    m = den_helder()
+    av, bv = a[m], b[m]
+    wet = (av != na.MISSING) & (bv != na.MISSING) & ((av >= 1) | (bv >= 1))
+    n = int(wet.sum())
+    return n >= 200 and float((av[wet] != bv[wet]).mean()) < 0.05
+
+
 def radar_day(t: int) -> dt.date:
     """De radardag (08:05 tot 08:00 UTC de dag erna) waarin het beeld met eindtijd t zit."""
     return (dt.datetime.fromtimestamp(t, UTC) - dt.timedelta(hours=8, minutes=5)).date()
