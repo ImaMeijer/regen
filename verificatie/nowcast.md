@@ -653,3 +653,141 @@ Ima, 16 december 2026, 20:30: "Akkoord met al je adviezen, ga zo door". Daarmee 
 
 Niet nu: de lat voor de toetsperiode (na fase C), een kopie van het archief (als het compleet is), pushen.
 
+## Fase C (16 en 17 december 2026): het model op een plek, de kaart en 2026
+
+Uitgevoerd volgens de besluiten hierboven, met `backend/tools/nowcast_fasec.py`. De verslagen staan in
+`backend/data/onderzoek/fasec/` (kruis.txt, kaart.txt, stations2026.txt; niet in git).
+
+### De gegevens
+
+Kenmerken versie 2 voor alle drie de trainingsjaren: 1.094 dagen (7 oktober 2022 had geen bruikbaar radarbeeld),
+een uitgifte per uur, 9.295.812 rijen, 189 kenmerken, 2,5 GB. Rekentijd ruim tien uur met drie tot zes processen. Eén
+herberekende HARMONIE-run (4 juni 2022, 00 UTC) mislukte op de server drie keer en ontbreekt; voor die uren is
+HARMONIE onbekend. Het archief is compleet: radar 2.265 dagen, HARMONIE 4.379 herberekende runs en 2.498 runs van
+2026, de hoogte van de buien 1.445 dagen, de stations 49 maanden. De server is klaar en heeft alles opgeruimd (1 MB
+over); de dienst staat stil maar is nog niet verwijderd (zie onder).
+
+### Stap 3: het model, steeds met één jaar apart
+
+LightGBM per drempel, geleerd op twee jaren (35 % van de rijen per dag), gescoord op het derde jaar. Twee instellingen
+vergeleken (63 bladeren tegen 255 bladeren met grotere bladeren); het verschil was klein en de grote is gekozen op de
+logloss. De drempel staat zo dat er op de leerdagen evenveel regen verwacht wordt als er valt.
+
+CSI na 60 tot 120 minuten, alle drie de jaren samen (tussen haakjes verwacht gedeeld door gemeten per jaar ±1,0):
+
+| | 0,1 mm/u | verschil met het venster [90 %] | 1 mm/u | verschil [90 %] |
+|---|---|---|---|---|
+| alleen verplaatsen | 0,413 | -0,035 | 0,228 | -0,039 |
+| venster, afgesteld | 0,448 | | 0,267 | |
+| venster 30 % | 0,448 | +0,000 | 0,271 | +0,003 |
+| model | 0,507 | **+0,059 [+0,056 +0,062]** | 0,328 | **+0,061 [+0,056 +0,066]** |
+
+Per jaar bij 0,1 mm/u: J1 0,503 tegen 0,455 voor het venster, J2 0,452 tegen 0,378, J3 0,557 tegen 0,500. Bij 1
+mm/u: 0,340 tegen 0,276, 0,297 tegen 0,236, 0,342 tegen 0,283. Het model wint in elk jaar en op elk aantal minuten
+vanaf 30. Na 15 minuten scoort het bij 0,1 mm/u iets beter dan het venster en bij 1 mm/u gelijk of iets slechter (J1
+0,572 tegen 0,581).
+
+### Stap 4: welke gegevens ertoe doen
+
+Telkens een groep erbij, met dezelfde instelling, steeds een jaar apart (20 % van de rijen). CSI na 60 tot 120
+minuten en wat de stap toevoegt [90 %]:
+
+| | 0,1 mm/u | stap erbij | 1 mm/u | stap erbij |
+|---|---|---|---|---|
+| venster, afgesteld | 0,447 | | 0,266 | |
+| radar: de regen nu, rond bronpunt en plek | 0,474 | +0,027 tegen het venster | 0,290 | +0,024 tegen het venster |
+| + de bui en de kern | 0,475 | +0,001 [-0,000 +0,002] | 0,290 | +0,001 [-0,002 +0,004] |
+| + hoe de bui veranderde (meebewegend) | 0,485 | **+0,010 [+0,008 +0,012]** | 0,302 | **+0,012 [+0,008 +0,015]** |
+| + beweging | 0,488 | +0,003 [+0,002 +0,004] | 0,304 | +0,002 [-0,001 +0,005] |
+| + hoogte van de bui | 0,491 | +0,002 [+0,001 +0,004] | 0,309 | +0,005 [+0,002 +0,008] |
+| + tijd en plek | 0,491 | -0,000 | 0,306 | -0,004 |
+| + stations | 0,491 | +0,000 | 0,306 | +0,000 |
+| + HARMONIE: regen | 0,502 | **+0,011 [+0,009 +0,012]** | 0,321 | **+0,015 [+0,012 +0,019]** |
+| + HARMONIE: de lucht | 0,504 | +0,003 [+0,001 +0,004] | 0,323 | +0,001 [-0,001 +0,004] |
+
+Wat het volledige model het meest gebruikt (aandeel in de winst van de bomen, drie jaren samen): bij 0,1 mm/u het
+natte deel binnen 30 km van het bronpunt 32 %, het venster 24 %, het natte deel binnen 10 km 21 %; per groep de regen
+nu 82 %, hoe de bui veranderde 4 %, HARMONIE samen 7 %. Bij 1 mm/u het deel vanaf 1 mm/u binnen 10 km 21 %, het
+gemiddelde binnen 30 km 19 %, binnen 10 km 14 %; de regen nu 72 %, de bui 7 %, hoe de bui veranderde 6 %, HARMONIE
+8 %.
+
+Wat dit zegt:
+
+- De grootste stap is dat het model de regen van nu slimmer leest dan het venster (+0,024 tot +0,027): niet één vaste
+  drempel op het natte deel, maar een afweging van het natte deel en de sterkte op meerdere afstanden, per aantal
+  minuten vooruit.
+- Hoe de bui veranderde (Ima's idee) voegt daar +0,010 tot +0,012 aan toe, en HARMONIE-regen +0,011 tot +0,015. Beide
+  zijn duidelijk groter dan het toeval. De hoogte van de bui voegt +0,002 tot +0,005 toe. De vorm van de bui, de
+  stations, tijd en plek en de rest van HARMONIE voegen niets meetbaars toe.
+
+### Stap 5: de kaart
+
+Op 20 natte dagen per jaar, elke drie uur, alle cellen in Nederland (42.000), met per jaar het model dat dat jaar niet
+zag: 441 uitgiften. FSS op 5 km en nat oppervlak gedeeld door gemeten:
+
+| | 0,1 mm/u FSS | oppervlak | 1 mm/u FSS | oppervlak | 5 mm/u FSS | oppervlak |
+|---|---|---|---|---|---|---|
+| 30 min, verplaatst | 0,88 | 0,98 | 0,74 | 0,96 | 0,42 | 0,86 |
+| 30 min, venster | 0,88 | 1,01 | 0,73 | 1,02 | | |
+| 30 min, model | 0,90 | 1,05 | 0,77 | 1,07 | **0,36** | **0,59** |
+| 60 min, verplaatst | 0,80 | 0,95 | 0,60 | 0,94 | 0,24 | 0,83 |
+| 60 min, model | 0,84 | 1,09 | 0,67 | 1,16 | 0,30 | 1,07 |
+| 120 min, verplaatst | 0,70 | 0,90 | 0,42 | 0,79 | 0,11 | 0,72 |
+| 120 min, venster | 0,71 | 1,00 | 0,46 | 0,97 | | |
+| 120 min, model | 0,77 | 1,14 | 0,58 | 1,19 | 0,20 | 0,83 |
+
+De kaart van het model is op elke schaal en elk tijdstip minder vaag dan die van de verplaatste radar, behalve bij
+zware regen na 30 minuten. Daar is ze slechter (FSS 0,36 tegen 0,42, oppervlak 0,59 tegen 0,86). Van 60 tot 120
+minuten houdt het model meer zware regen over dan verplaatsen. Wel is de kaart op deze natte dagen te nat: 9 tot 19 %
+meer nat oppervlak dan gemeten bij 0,1 en 1 mm/u (de drempel is afgesteld op alle dagen samen).
+
+### Stap 6: 2026 naast het KNMI
+
+De 50 kiesdagen van januari tot en met mei 2026, op de 52 stations van de steekproef, met de radar van nu en de
+HARMONIE van elk uur (het model leerde op de herberekening). Waarheid: de radar zoals de steekproef hem mat. CSI na 60
+tot 120 minuten (verwacht gedeeld door gemeten):
+
+| | 0,1 mm/u | verschil met het venster [90 %] | 1 mm/u | verschil [90 %] |
+|---|---|---|---|---|
+| KNMI-nowcast (de app nu) | 0,450 (0,87) | -0,041 | 0,193 (0,72) | -0,036 |
+| KNMI-menging, gemiddelde | 0,500 (0,96) | +0,009 [+0,003 +0,013] | 0,253 (0,83) | +0,024 [+0,002 +0,046] |
+| KNMI-menging, één lid | 0,471 (0,92) | -0,020 | 0,196 (0,85) | -0,034 |
+| alleen verplaatsen | 0,458 (0,94) | -0,033 | 0,198 (0,78) | -0,032 |
+| venster, afgesteld | 0,491 (1,05) | | 0,230 (0,87) | |
+| model | **0,532** (1,04) | **+0,041 [+0,030 +0,051]** | **0,272** (0,74) | **+0,042 [+0,013 +0,066]** |
+
+Per soort dag, 60 tot 120 minuten: bij aaneengesloten regen haalt het model 0,603 en 0,346, tegen 0,525 en 0,224 voor
+de KNMI-nowcast en 0,572 en 0,323 voor het gemiddelde van de menging. Bij buien bij 0,1 mm/u 0,462 tegen 0,383 en
+0,437; bij buien vanaf 1 mm/u wint niemand: model 0,189, menging 0,189, venster 0,191, nowcast 0,166.
+
+Het geleerde draagt over, maar met minder winst dan op de trainingsjaren (+0,041 tegen +0,06), en bij 1 mm/u verwacht
+het model in 2026 te weinig regen (0,74). In de eerste 15 minuten bij 1 mm/u is het model slechter dan de nowcast
+(0,580 tegen 0,606).
+
+### Beslissing 1, getoetst aan de afgesproken maat
+
+- **Op een plek, na 60 tot 120 minuten, tegen het venster:** +0,059 en +0,061 op de trainingsjaren, +0,041 en +0,042 op
+  2026, alle intervallen boven 0. De lat was 0,02. **Gehaald.**
+- **De kaart:** FSS op 5 km hoger dan verplaatsen bij 0,1 en 1 mm/u op elk tijdstip; bij zware regen boven 5 mm/u van 60
+  tot 120 minuten meer oppervlak en hogere FSS dan verplaatsen. **Gehaald**, met twee kanttekeningen: bij 5 mm/u na 30
+  minuten is de kaart slechter, en de kaart is op natte dagen 9 tot 19 % te nat.
+- Fase C is daarmee volgens de afgesproken maat geslaagd. De toetsperiode is niet geopend.
+
+### Wat nog openstaat en wat opviel
+
+- De drempel van het model draagt niet volledig over naar 2026 (te weinig regen bij 1 mm/u). Afstellen op 2026 kan
+  pas met een aparte periode, want de kiesdagen zijn nu bekeken.
+- Het model voor 5 mm/u op alle drie de jaren stopte na 3 bomen (de modellen zonder één jaar hadden er 45 tot 55); het
+  is niet gebruikt, maar moet opnieuw.
+- De eerste 15 tot 30 minuten: daar wint het model niet of nauwelijks. Voor de app ligt het voor de hand de eerste
+  kwartier de verplaatste radar te houden.
+- De opschoning van radarruis veranderde in de trainingsjaren weinig (op 4 juli 2021 3 van 1.860 natte uitkomsten).
+- Niet gedaan: het model op de server (rekentijd), het model voor de kaart bui voor bui, en ANVIL en LINDA als extra
+  meetlat.
+
+### De server
+
+De tijdelijke dienst `regen-onderzoek-harmonie` is klaar (alle 6.952 runs verwerkt en opgehaald, 1 MB over) en staat
+stil. Verwijderen van de dienst en `/opt/regen/onderzoek` lukte op 17 december 12:55 niet: vanaf het netwerk waar de
+laptop toen op zat, was de server niet te bereiken (ssh liep vast; api.regenapp.nl gaf een certificaat dat het netwerk
+zelf plaatste). De bewaking op GitHub meldde geen storing. Dit moet nog gebeuren.
