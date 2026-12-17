@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import argparse
 import collections
+import importlib
+import types
 import datetime as dt
 import glob
 import math
@@ -52,7 +54,7 @@ import nowcast_harmonie as nh  # noqa: E402
 import nowcast_kern as nk  # noqa: E402
 
 UTC = dt.timezone.utc
-VERSION = 'v2'          # v2 (16 december 2026): plekken in Nederland met 30 km rand, radarruis uit de uitkomst, stations, venster
+VERSION = os.environ.get('REGEN_KENMERKEN_VERSIE', 'v2')  # 'v2'          # v2 (16 december 2026): plekken in Nederland met 30 km rand, radarruis uit de uitkomst, stations, venster
 LEADS = [15, 30, 45, 60, 75, 90, 105, 120]          # minuten vooruit
 STEPS = [m // 5 for m in LEADS]
 BACK = [3, 6, 12, 24]                                # stappen terug: 15, 30, 60, 120 minuten
@@ -65,6 +67,10 @@ PLACES_KM = 30.0                                     # plekken alleen in Nederla
 ISSUE_STEP = 3600                                    # een uitgifte per uur (v1: elk half uur)
 AVAILABLE = 9000                                     # een HARMONIE-run is 2,5 uur na zijn tijd bruikbaar
 F4 = np.float32
+# Extra kenmerken uit het toernooi (17 december 2026): modules in tools/, elk met een functie features(ctx) die
+# {naam: array (minuten, plek)} teruggeeft. Welke modules meedoen staat in REGEN_EXTRA (komma's). Zonder REGEN_EXTRA is de
+# uitkomst precies versie 2; met extra modules komen hun kenmerken achteraan, zodat de kolommen van versie 2 gelijk blijven.
+EXTRA = [importlib.import_module(m.strip()) for m in os.environ.get('REGEN_EXTRA', '').split(',') if m.strip()]
 META = ('t', 'minuten', 'rij', 'kolom', 'gewicht', 'soort', 'y', 'y_3x3', 'y_ruw')
 
 
@@ -617,6 +623,17 @@ def issue_rows(t: int, rad, har: Harmonie, prev_v, n_near: int, n_dry: int, poin
     st_f = st.features(t, pr.astype(F4), pc.astype(F4)) if st is not None else {n: np.full(n_p, np.nan, F4) for n in ST_NAMES}
     for name in ST_NAMES:
         f[name] = full(st_f[name])
+
+    # --- extra kenmerken uit het toernooi (zie EXTRA)
+    if EXTRA:
+        ctx = types.SimpleNamespace(t=t, rad=rad, har=har, eth=eth, st=st, pr=pr, pc=pc, br=br, bc=bc, disp=disp, v=v, prev_v=prev_v,
+                                    now=now, past=past, maps=maps, maps_b=maps_b, obj=obj, obj_b=obj_b, core=core, core_b=core_b,
+                                    LEADS=LEADS, STEPS=STEPS, BACK=BACK, n_l=n_l, n_p=n_p, sample=sample, f=f)
+        for mod in EXTRA:
+            for name, a in mod.features(ctx).items():
+                if name in f:
+                    raise ValueError(f'{mod.__name__}: kenmerk {name} bestaat al')
+                f[name] = np.broadcast_to(np.asarray(a, F4), (n_l, n_p)).copy()
 
     # --- wat er echt viel
     # Radarruis telt niet als regen: een natte cel waar 5 minuten ervoor en erna binnen 2 km (5 x 5 cellen) niets nat is.
