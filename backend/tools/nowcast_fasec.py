@@ -293,17 +293,21 @@ def model_path(tag: str, thr: float) -> str:
     return os.path.join(out_dir(), f'model_{tag}_{thr}.txt')
 
 
-def train_final(frac: float, tag: str, years: list[str]) -> None:
+def train_final(frac: float, tag: str, years: list[str], only: list[float] | None = None, force: str | None = None) -> None:
     """Een model per drempel op deze jaren, met de drempel per minuten vooruit; tag 'eind' = alle drie, 'zonder_J1' enz."""
     import lightgbm as lgb  # noqa: F401
     choice = json.load(open(os.path.join(out_dir(), 'instelling.json'), encoding='utf-8')) if os.path.exists(os.path.join(out_dir(), 'instelling.json')) else {}
     days = [d for y in years for d in days_of(y)]
     X, names, m = load(days, frac)
     calib = split_calib(m['dag'])
-    meta = {'jaren': years, 'dagen': len(days), 'rijen': int(len(X)), 'namen': names, 'drempels': {}, 'venster': {}}
-    for thr in THRESHOLDS:
+    old = os.path.join(out_dir(), f'model_{tag}.json')
+    meta = json.load(open(old, encoding='utf-8')) if only and os.path.exists(old) else {'drempels': {}, 'venster': {}, 'instelling': {}}
+    meta.update({'jaren': years, 'dagen': len(days), 'rijen': int(len(X)), 'namen': names})
+    meta.setdefault('instelling', {})
+    for thr in only or THRESHOLDS:
         y, w = m['y'] >= thr, m['gewicht'].astype(np.float64)
-        key = choice.get(str(thr), choice.get('1.0', 'A'))
+        key = force or choice.get(str(thr), choice.get('1.0', 'A'))
+        meta['instelling'][str(thr)] = key
         model = fit(X, y, w, calib, PARAMS[key], list(range(len(names))))
         p = predict(model, X, list(range(len(names))))
         model.booster_.save_model(model_path(tag, thr), num_iteration=model.best_iteration_)
@@ -515,9 +519,13 @@ def main() -> None:
     ap.add_argument('--zonder-groepen', action='store_true')
     ap.add_argument('--dagen', type=int, default=20)
     ap.add_argument('--processen', type=int, default=3)
+    ap.add_argument('--drempel', type=float, help='eind: alleen dit model opnieuw')
+    ap.add_argument('--instelling', choices=list(PARAMS), help='eind: deze instelling in plaats van de gekozen')
     a = ap.parse_args()
     if a.wat == 'kruis':
         kruis(a.deel, not a.zonder_groepen)
+    elif a.wat == 'eind' and a.drempel:
+        train_final(a.deel, 'eind', list(YEARS), [a.drempel], a.instelling)
     elif a.wat == 'eind':
         train_final(a.deel, 'eind', list(YEARS))
         for y in YEARS:

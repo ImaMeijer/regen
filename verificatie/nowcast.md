@@ -777,8 +777,9 @@ het model in 2026 te weinig regen (0,74). In de eerste 15 minuten bij 1 mm/u is 
 
 - De drempel van het model draagt niet volledig over naar 2026 (te weinig regen bij 1 mm/u). Afstellen op 2026 kan
   pas met een aparte periode, want de kiesdagen zijn nu bekeken.
-- Het model voor 5 mm/u op alle drie de jaren stopte na 3 bomen (de modellen zonder één jaar hadden er 45 tot 55); het
-  is niet gebruikt, maar moet opnieuw.
+- Het model voor 5 mm/u op alle drie de jaren stopte na 3 bomen met de gekozen instelling (255 bladeren met grote
+  bladeren); opnieuw geprobeerd op 17 december: weer 3 bomen. Met de kleinere instelling (63 bladeren) 89 bomen; dat
+  model staat nu in `model_eind_5.0.txt`. De modellen zonder één jaar (gebruikt voor de kaart) hadden 45 tot 55 bomen.
 - De eerste 15 tot 30 minuten: daar wint het model niet of nauwelijks. Voor de app ligt het voor de hand de eerste
   kwartier de verplaatste radar te houden.
 - De opschoning van radarruis veranderde in de trainingsjaren weinig (op 4 juli 2021 3 van 1.860 natte uitkomsten).
