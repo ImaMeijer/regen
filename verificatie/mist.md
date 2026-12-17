@@ -50,29 +50,31 @@ De taak `regen-mist-check` vult dit bestand: per run een regel onder Logboek en 
 - **12 december 2026:** 11 december erbij (voor 2 uur op KNMI, de rest op METAR, voorlopig): geen mist, niet gemeten (laagste zicht Schiphol 5,0 km) en niet verwacht (kort tevoren 17 km, een dag vooraf 16 km). 9 en 10 december staan nu helemaal op KNMI; beide bleven mistvrij (laagste zicht op 10 december 3,4 km in plaats van 2,5 km). Het vals alarm van kort tevoren in de nacht van 8 op 9 december (22:00–01:00) blijft staan. Geen nieuwe of afgemaakte mistperiodes; die van 29–30 november (kort tevoren +2 u / +2 u, een dag vooraf −1 u / +4 u) en 7 december (0 u / −2 u en +5 u / −1 u) zijn ongewijzigd. Alle bronnen gelukt; de "Let op" over forecastKind staat er nog (zie 7 december, script niet aangepast). FOG_VIS 1000 m en FOG_PART_MIN 2 ongewijzigd.
 - **13 december 2026:** 12 december erbij (voor 2 uur op KNMI, de rest op METAR, voorlopig): geen mist, niet gemeten (laagste zicht Schiphol 9,0 km) en niet verwacht (kort tevoren 13 km, een dag vooraf 15 km). 11 december staat nu helemaal op KNMI en bleef mistvrij (laagste zicht 14 km in plaats van 5,0 km). Geen nieuwe of afgemaakte mistperiodes; die van 29–30 november (kort tevoren +2 u / +2 u, een dag vooraf −1 u / +4 u) en 7 december (0 u / −2 u en +5 u / −1 u) en het vals alarm van 8 op 9 december zijn ongewijzigd. Alle bronnen gelukt; de "Let op" over forecastKind staat er nog (zie 7 december, script niet aangepast). FOG_VIS 1000 m en FOG_PART_MIN 2 ongewijzigd.
 - **14 december 2026:** 13 december erbij (op METAR, voorlopig): geen mist, niet gemeten (laagste zicht Schiphol 4,5 km) en niet verwacht (kort tevoren 2,4 km, een dag vooraf 3,3 km). Geen dag ging over van METAR naar KNMI: 12 december staat nog steeds voor 2 uur op KNMI en 22 uur op METAR (KNMI loopt verder achter dan gewoonlijk). Geen nieuwe of afgemaakte mistperiodes; die van 29–30 november (kort tevoren +2 u / +2 u, een dag vooraf −1 u / +4 u) en 7 december (0 u / −2 u en +5 u / −1 u) en het vals alarm van 8 op 9 december zijn ongewijzigd. Alle bronnen gelukt; de "Let op" over forecastKind staat er nog (zie 7 december, script niet aangepast). FOG_VIS 1000 m en FOG_PART_MIN 2 ongewijzigd.
+- **16 december 2026:** 14 en 15 december erbij (er was geen run op 15 december): 14 december voor 2 uur op KNMI en 22 uur op METAR, 15 december op METAR (voorlopig). Beide mistvrij, niet gemeten (laagste zicht Schiphol 10 en 6,0 km) en niet verwacht (kort tevoren 7,4 en 8,8 km, een dag vooraf 9,6 en 8,2 km). 12 en 13 december staan nu helemaal op KNMI en bleven mistvrij (laagste zicht 10 km in plaats van 9,0 km en 2,6 km in plaats van 4,5 km). Geen nieuwe of afgemaakte mistperiodes; die van 29–30 november (kort tevoren +2 u / +2 u, een dag vooraf −1 u / +4 u), het losse gemiste uur van 3 december, 7 december (0 u / −2 u en +5 u / −1 u) en het vals alarm van 8 op 9 december zijn ongewijzigd. Alle bronnen gelukt; de "Let op" over forecastKind staat er nog (zie 7 december, script niet aangepast). FOG_VIS 1000 m en FOG_PART_MIN 2 ongewijzigd.
+- **17 december 2026:** 16 december erbij (op METAR, voorlopig): geen mist, niet gemeten (laagste zicht Schiphol 10 km) en niet verwacht (kort tevoren 9,0 km, een dag vooraf 12 km). 14 december staat nu helemaal op KNMI en bleef mistvrij (laagste zicht 17 km in plaats van 10 km), 15 december voor 2 uur (de rest nog METAR). Geen nieuwe of afgemaakte mistperiodes; die van 29–30 november (kort tevoren +2 u / +2 u, een dag vooraf −1 u / +4 u), het losse gemiste uur van 3 december, 7 december (0 u / −2 u en +5 u / −1 u) en het vals alarm van 8 op 9 december zijn ongewijzigd. Alle bronnen gelukt; de "Let op" over forecastKind staat er nog (zie 7 december, script niet aangepast). FOG_VIS 1000 m en FOG_PART_MIN 2 ongewijzigd.
 
 ---
 
 ## Lopende stand
 
-_Bijgewerkt op 14 december 2026, 15 dagen (29 november t/m 13 december 2026)._
+_Bijgewerkt op 17 december 2026, 18 dagen (29 november t/m 16 december 2026)._
 
-- **Optrekken: nog niet te zeggen.** Twee mistperiodes met een bekend einde, die elk een andere kant op wijzen: kort tevoren trok HARMONIE de mist op 29–30 november 2 uur te laat op en op 7 december 2 uur te vroeg (gemiddeld 0 u). Een dag vooraf +4 u en −1 u (gemiddeld +1,5 u). De beslisregel vraagt minstens 5 periodes; sinds 7 december is er geen mist meer bijgekomen.
-- **Begin:** kort tevoren +2 u en 0 u (gemiddeld +1 u), een dag vooraf −1 u en +5 u (gemiddeld +2 u). Op 7 december zat de laatste run op het uur goed, de run van een dag eerder zag de mist bijna niet aankomen.
-- **Per uur:** kort tevoren 19 van 24 gemeten misturen raak (79 %), 5 gemist, 6 uur vals alarm; een dag vooraf 17 van 24 (71 %), 7 gemist, 5 uur vals alarm. Van de 6 uur vals alarm kort tevoren komen er 4 uit de nacht van 8 op 9 december (22:00–01:00); de app toonde daar regen in plaats van mist, dus een gebruiker zag er niets van. Het kan ook aan de afstand Amsterdam–Schiphol liggen.
-- **Dagdelen:** kort tevoren 15 van 15 dagen goed, een dag vooraf 14 van 15 (op 7 december zag die run maar één mistuur en noemde niets).
+- **Optrekken: nog niet te zeggen.** Twee mistperiodes met een bekend einde, die elk een andere kant op wijzen: kort tevoren trok HARMONIE de mist op 29–30 november 2 uur te laat op en op 7 december 2 uur te vroeg (gemiddeld 0 u). Een dag vooraf +4 u en −1 u (gemiddeld +1,5 u). De beslisregel vraagt minstens 5 periodes; sinds 7 december is er geen mist meer bijgekomen (inmiddels tien dagen zonder).
+- **Begin:** kort tevoren +2 u en 0 u (gemiddeld +1 u), een dag vooraf −1 u en +5 u (gemiddeld +2 u). Het ene gemeten mistuur van 3 december (22:00, 650 m) zag geen van beide runs; zo kort en zo net onder de grens kan dat ook aan de afstand Amsterdam–Schiphol liggen.
+- **Per uur:** kort tevoren 19 van 24 gemeten misturen raak (79 %), 5 gemist, 6 uur vals alarm; een dag vooraf 17 van 24 (71 %), 7 gemist, 5 uur vals alarm. Van de 6 uur vals alarm kort tevoren komen er 4 uit de nacht van 8 op 9 december (22:00–01:00); de app toonde daar regen in plaats van mist, dus een gebruiker zag er niets van.
+- **Dagdelen:** kort tevoren 18 van 18 dagen goed, een dag vooraf 17 van 18 (op 7 december zag die run maar één mistuur en noemde niets).
 - **Gevoeligheid:** geen variant doet het duidelijk beter dan de regel van de app. 1,5 km scoort gelijk, 500 m en 750 m raken minder uren; zonder mediaan wint een dag vooraf één uur raak, maar verliest kort tevoren er twee en krijgt twee uur meer vals alarm; 1 of 3 misturen per dagdeel geven minder goede dagen. De grenzen blijven, maar met twee echte mistnachten is dat nog dun.
-- 12 december (22 uur) en 13 december staan nog op METAR, met laagste zicht 9,0 en 4,5 km; daar verandert waarschijnlijk niets. De "Let op" over forecastKind komt door de sneeuwregel van versie 59; neerslag gaat nog steeds voor mist, dus de cijfers veranderen er niet door (zie Logboek, 7 december).
+- 15 december (22 uur) en 16 december staan nog op METAR, met laagste zicht 6,0 en 10 km; daar verandert waarschijnlijk niets. De "Let op" over forecastKind komt door de sneeuwregel van versie 59; neerslag gaat nog steeds voor mist, dus de cijfers veranderen er niet door (zie Logboek, 7 december).
 
-_Mistregel uit app.js (werkmap): FOG_VIS = 1000 m, FOG_PART_MIN = 2. Gerekend t/m 13 dec 23:00 (lokale tijd). Opgehaald: HARMONIE, KNMI, METAR._
+_Mistregel uit app.js (werkmap): FOG_VIS = 1000 m, FOG_PART_MIN = 2. Gerekend t/m 16 dec 23:00 (lokale tijd). Opgehaald: HARMONIE, KNMI, METAR._
 
 > **Let op:** forecastKind: "regen gaat voor mist" niet meer gevonden, controleer de regel
 
 ### Stand
 
-- Dagen: 15 (zo 29 november 2026 t/m zo 13 december 2026), met gemeten mist: 4; met mist in HARMONIE kort tevoren: 5, een dag vooraf: 3.
-- HARMONIE kort tevoren: per uur 19 van 24 gemeten misturen geraakt (79 %), 6 uur vals alarm; dagdelen 15 van 15 hele dagen goed (60 van 60 dagdelen).
-- HARMONIE een dag vooraf: per uur 17 van 24 gemeten misturen geraakt (71 %), 5 uur vals alarm; dagdelen 14 van 15 hele dagen goed (58 van 60 dagdelen).
+- Dagen: 18 (zo 29 november 2026 t/m wo 16 december 2026), met gemeten mist: 4; met mist in HARMONIE kort tevoren: 5, een dag vooraf: 3.
+- HARMONIE kort tevoren: per uur 19 van 24 gemeten misturen geraakt (79 %), 6 uur vals alarm; dagdelen 18 van 18 hele dagen goed (72 van 72 dagdelen).
+- HARMONIE een dag vooraf: per uur 17 van 24 gemeten misturen geraakt (71 %), 5 uur vals alarm; dagdelen 17 van 18 hele dagen goed (70 van 72 dagdelen).
 - Mistperiodes, kort tevoren: begin gemiddeld +1 u (2 periodes), einde gemiddeld 0 u (2 periodes: 1 te laat opgetrokken, 1 te vroeg, 0 binnen het uur).
 - Mistperiodes, een dag vooraf: begin gemiddeld +2 u (2 periodes), einde gemiddeld +1,5 u (2 periodes: 1 te laat opgetrokken, 1 te vroeg, 0 binnen het uur).
 - Mistperiodes: 3 gemeten, 1 door beide runs gemist; vals alarm (mist in het model, niet gemeten): kort tevoren 1, een dag vooraf 0.
@@ -100,13 +102,13 @@ De meting houdt 1 km vast; alleen de regel voor HARMONIE verandert. Raak / gemis
 
 | Regel voor HARMONIE | Kort tevoren: raak / gemist / vals | dagdelen | einde | Dag vooraf: raak / gemist / vals | dagdelen | einde |
 |---|---|---|---|---|---|---|
-| mediaan, onder 1 km (de app) | 19 / 5 / 6 | 15 van 15 | 0 u | 17 / 7 / 5 | 14 van 15 | +1,5 u |
-| mediaan, onder 500 m | 14 / 10 / 5 | 14 van 15 | +2 u | 15 / 9 / 4 | 14 van 15 | +1,5 u |
-| mediaan, onder 750 m | 17 / 7 / 5 | 14 van 15 | −1 u | 16 / 8 / 5 | 14 van 15 | +1,5 u |
-| mediaan, onder 1,5 km | 19 / 5 / 6 | 15 van 15 | 0 u | 17 / 7 / 5 | 14 van 15 | +1,5 u |
-| zonder mediaan, onder 1 km | 17 / 7 / 8 | 15 van 15 | +0,5 u | 18 / 6 / 5 | 14 van 15 | +2 u |
-| dagdeel vanaf 1 mistuur | 19 / 5 / 6 | 15 van 15 | 0 u | 17 / 7 / 5 | 12 van 15 | +1,5 u |
-| dagdeel vanaf 3 misturen | 19 / 5 / 6 | 14 van 15 | 0 u | 17 / 7 / 5 | 14 van 15 | +1,5 u |
+| mediaan, onder 1 km (de app) | 19 / 5 / 6 | 18 van 18 | 0 u | 17 / 7 / 5 | 17 van 18 | +1,5 u |
+| mediaan, onder 500 m | 14 / 10 / 5 | 17 van 18 | +2 u | 15 / 9 / 4 | 17 van 18 | +1,5 u |
+| mediaan, onder 750 m | 17 / 7 / 5 | 17 van 18 | −1 u | 16 / 8 / 5 | 17 van 18 | +1,5 u |
+| mediaan, onder 1,5 km | 19 / 5 / 6 | 18 van 18 | 0 u | 17 / 7 / 5 | 17 van 18 | +1,5 u |
+| zonder mediaan, onder 1 km | 17 / 7 / 8 | 18 van 18 | +0,5 u | 18 / 6 / 5 | 17 van 18 | +2 u |
+| dagdeel vanaf 1 mistuur | 19 / 5 / 6 | 18 van 18 | 0 u | 17 / 7 / 5 | 15 van 18 | +1,5 u |
+| dagdeel vanaf 3 misturen | 19 / 5 / 6 | 17 van 18 | 0 u | 17 / 7 / 5 | 17 van 18 | +1,5 u |
 
 ### Per dag
 
@@ -193,5 +195,8 @@ Meting: KNMI.
 - Einde van de mist: Schiphol geen mist, kort tevoren 01:00, een dag vooraf geen mist.
 - **do 10 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 3,4 km, HARMONIE kort tevoren 2,8 km, een dag vooraf 3,3 km; meting: KNMI).
 - **vr 11 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 14 km, HARMONIE kort tevoren 17 km, een dag vooraf 16 km; meting: KNMI).
-- **za 12 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 9,0 km, HARMONIE kort tevoren 13 km, een dag vooraf 15 km; meting: KNMI (2 uur) en METAR (22 uur), KNMI volgt).
-- **zo 13 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 4,5 km, HARMONIE kort tevoren 2,4 km, een dag vooraf 3,3 km; meting: METAR, KNMI volgt).
+- **za 12 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 10 km, HARMONIE kort tevoren 13 km, een dag vooraf 15 km; meting: KNMI).
+- **zo 13 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 2,6 km, HARMONIE kort tevoren 2,4 km, een dag vooraf 3,3 km; meting: KNMI).
+- **ma 14 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 17 km, HARMONIE kort tevoren 7,4 km, een dag vooraf 9,6 km; meting: KNMI).
+- **di 15 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 6,0 km, HARMONIE kort tevoren 8,8 km, een dag vooraf 8,2 km; meting: KNMI (2 uur) en METAR (22 uur), KNMI volgt).
+- **wo 16 december 2026:** geen mist, niet gemeten en niet verwacht (laagste zicht Schiphol 10 km, HARMONIE kort tevoren 9,0 km, een dag vooraf 12 km; meting: METAR, KNMI volgt).
