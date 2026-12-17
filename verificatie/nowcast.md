@@ -791,4 +791,6 @@ het model in 2026 te weinig regen (0,74). In de eerste 15 minuten bij 1 mm/u is 
 De tijdelijke dienst `regen-onderzoek-harmonie` is klaar (alle 6.952 runs verwerkt en opgehaald, 1 MB over) en staat
 stil. Verwijderen van de dienst en `/opt/regen/onderzoek` lukte op 17 december 12:55 niet: vanaf het netwerk waar de
 laptop toen op zat, was de server niet te bereiken (ssh liep vast; api.regenapp.nl gaf een certificaat dat het netwerk
-zelf plaatste). De bewaking op GitHub meldde geen storing. Dit moet nog gebeuren.
+zelf plaatste). De bewaking op GitHub meldde geen storing. Gedaan op 17 december vanaf een ander netwerk: de dienst
+en `/opt/regen/onderzoek` zijn weg, `regen-backend` en `regen-modellen` draaien, `/health` geeft 200. De bewaarde neerslag
+van de app in `/var/lib/regen/onderzoek/harmonie` en `harmonie_eps` (het besluit van 14 december) is niet aangeraakt.
