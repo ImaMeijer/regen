@@ -820,3 +820,25 @@ Bij 1 mm/u ging de drempel van het model van ±0,30 naar ±0,24: het model verwa
 verholpen. De raakscore steeg daar van 0,272 naar 0,293; het verschil met het venster is nu +0,040 bij 0,1 mm/u en
 +0,059 bij 1 mm/u. De nieuwe drempels (bepaald op alle 50 dagen) staan in `fasec/drempels_2026.json` en zijn de
 drempels waarmee de toetsperiode gescoord wordt. De toetsperiode is niet geopend.
+
+### Waar het model fout zit (17 december 2026)
+
+Foutenanalyse op de drie trainingsjaren, per jaar het model dat dat jaar niet zag, 60 tot 120 minuten, gewogen. De
+situatie volgt uit kenmerken die bij uitgifte bekend zijn (regen bij het bronpunt en binnen 10 en 30 km ervan).
+
+| situatie | plekken | missers 0,1 mm/u | vals alarm 0,1 | CSI als deze fouten weg waren | missers 1 mm/u | vals alarm 1 |
+|---|---|---|---|---|---|---|
+| geen regen binnen 30 km van het bronpunt | 55,5 % | 7,4 % | 0,6 % | 0,525 | 2,2 % | 0,1 % |
+| regen op 10 tot 30 km | 20,7 % | 24,7 % | 4,2 % | 0,574 | 9,0 % | 0,6 % |
+| vlak naast de regen (binnen 10 km) | 15,2 % | 52,8 % | 38,2 % | 0,704 | 37,6 % | 11,1 % |
+| bronpunt nat | 7,5 % | 14,8 % | 56,7 % | 0,631 | 50,9 % | 88,1 % |
+| bron buiten of aan de rand van de radar | 1,0 % | 0,3 % | 0,3 % | 0,507 | 0,3 % | 0,1 % |
+
+CSI nu 0,506 (0,1 mm/u) en 0,328 (1 mm/u). Bij 1 mm/u, bronpunt nat: 41,0 % van de missers en 41,6 % van het vals alarm
+waar het bronpunt nat is maar onder 1 mm/u, 9,9 % en 46,5 % waar het vanaf 1 mm/u is. De fouten zitten dus aan de rand
+van bestaande regen en in de sterkte van regen die aankomt; regen die uit het niets ontstaat is 7 % van de missers.
+
+Nagekeken voor het rapport met acht experimenten (vault, `Regenapp_acht_experimenten.md`): de radarbestanden bevatten
+sinds de wijziging van 31 januari 2023 een kwaliteitsveld (`image2`, QUALITY) en een correctieveld (`image3`,
+ADJUSTMENT_FACTOR in dB); gezien op 5 juli 2023, 5 december 2024 en 5 mei 2026, niet op 5 juli 2022. Het archief
+bewaart alleen `image1`. De beoordeling per experiment en het aangepaste toernooiplan staan in de vault.

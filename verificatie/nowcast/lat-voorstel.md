@@ -25,8 +25,9 @@ Het interval is 90 %, uit een bootstrap over hele dagen.
    regende, ligt tussen 0,8 en 1,25, bij beide drempels.
 4. **Het eerste half uur niet slechter.** Na 30 minuten is de raakscore bij 0,1 mm per uur niet lager dan die van de
    KNMI-nowcast, en bij 1 mm per uur hoogstens 0,01 lager.
-5. **Zomer en winter.** In juni tot en met september en in oktober tot en met december apart is de raakscore bij 0,1
-   mm per uur hoger dan die van de KNMI-nowcast.
+5. **Zomer en najaar.** In juni tot en met september en in oktober tot en met december apart is de raakscore bij 0,1
+   mm per uur hoger dan die van de KNMI-nowcast. De toetsperiode bevat geen winter en geen voorjaar; daarover zegt de
+   toets niets.
 
 Waarom eis 2 bij 1 mm per uur geen interval vraagt: met 59 dagen is dat interval ongeveer 0,05 breed. Een echt
 verschil van 0,04 zou dan nog één op de zes keer worden afgekeurd.
