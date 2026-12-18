@@ -2,7 +2,8 @@
 
     python backend/tools/nowcast_toernooi.py lijst                 # de configuraties van ronde 1
     python backend/tools/nowcast_toernooi.py ronde1 [--alleen naam ...] [--versie v2]
-    python backend/tools/nowcast_toernooi.py stand                 # het scorebord tot nu toe
+    python backend/tools/nowcast_toernooi.py stand [--versie v3] [--ronde 2]   # het scorebord tot nu toe
+    python backend/tools/nowcast_toernooi.py ronde2 [--alleen naam ...]          # bevestigen, op versie 3
 
 Opzet (vault: Regenapp - Onderzoek regenverwachting twee uur, toernooiplan 17 december 2026):
 - De trainingsjaren (oktober 2020 tot en met september 2023) zijn verdeeld in weken. Eén op de drie weken is zoekdag
@@ -13,11 +14,15 @@ Opzet (vault: Regenapp - Onderzoek regenverwachting twee uur, toernooiplan 17 de
 - Het scorebord: de raakscore (CSI) na 60 tot 120 minuten, gewogen, bij 0,1 en 1 mm/u. Het hoofdgetal is het verschil
   met het huidige model (de basis), gemiddeld over beide drempels, gepaard op dezelfde rijen; het interval komt uit een
   bootstrap over dagen. Ernaast: het verschil met het venster, de CSI na 15 tot 45 minuten, en waar de fouten zitten.
-- Ronde 0 meet de ruis: de basis tien keer met een andere trekking van de leerrijen.
+- Ronde 0 meet de ruis: de basis tien keer met een ander zaad voor LightGBM (de leerrijen blijven dezelfde).
 - De toetsperiode (vanaf juni 2026) en de kiesdagen van 2026 doen niet mee.
 
-Uitkomsten per configuratie in <data>/onderzoek/fasec/toernooi/ronde1.jsonl (een regel per configuratie, hervat waar het
-gebleven was)."""
+- Ronde 2 bevestigt de kanshebbers op de bevestigingsdagen (versie 3, 25 % van de rijen per dag, alles daarvan om van te
+  leren), met dezelfde scores. De ruis daar: vier keer de basis, elke keer zonder een ander tiende van de leerrijen.
+  In ronde 1 bleek de ruis van alleen een ander zaad te klein: kleine winsten kwamen op versie 3 niet terug.
+
+Uitkomsten per configuratie in <data>/onderzoek/fasec/toernooi/ronde1.jsonl, ronde1_v3.jsonl en ronde2_v3.jsonl (een regel
+per configuratie, hervat waar het gebleven was)."""
 from __future__ import annotations
 
 import argparse
@@ -41,6 +46,7 @@ EARLY, LATE = (15, 45), (60, 120)
 BASE = dict(num_leaves=255, min_child_samples=2000, learning_rate=0.08, subsample=0.7, subsample_freq=1, colsample_bytree=0.7,
             reg_lambda=5.0, n_estimators=3000, verbose=-1, n_jobs=8)
 TRAIN_FRAC = 0.5        # van de geladen rijen (die zelf 50 % van een dag zijn): 25 % van de rijen om te leren
+R2_FRAC = 0.25          # ronde 2: 25 % van de rijen van elke bevestigingsdag, allemaal om van te leren (twee keer zoveel als ronde 1)
 
 
 def out_dir() -> str:
@@ -130,7 +136,56 @@ def configs_v3() -> list[dict]:
             dict(naam='basis, trager leren', groep='groepen', kies='v2', params=dict(learning_rate=0.02)),
             dict(naam='basis, zonder doelbeelden die een kopie zijn', groep='groepen', kies='v2', gewicht='kopie0'),
             dict(naam='groep: v2+A+B+C, zonder doelbeelden die een kopie zijn', groep='groepen', kies='v2+A+B+C', gewicht='kopie0')]
+    # ronde 1 nog eens, op versie 3: de kanshebbers van versie 2 (de radarfout kan de stand daar vertekend hebben),
+    # en combinaties met de groepen van A, B en C
+    inst = {c['naam']: c['params'] for c in configs() if c['groep'] == 'instellingen' and 'params' in c}
+    slow = dict(learning_rate=0.02)
+    out += [dict(naam=f'{k}', groep='instellingen', kies='v2', params=inst[k])
+            for k in ('instelling 7', 'instelling 18', 'instelling 2', 'instelling 20', 'instelling 13', 'kleine bomen, veel')]
+    out += [dict(naam='voorbeelden: gewicht gedempt (wortel)', groep='voorbeelden', kies='v2', gewicht='wortel'),
+            dict(naam='voorbeelden: kernen in de buurt dubbel', groep='voorbeelden', kies='v2', gewicht='kernen'),
+            dict(naam='voorbeelden: alleen plekken met regen in de buurt', groep='voorbeelden', kies='v2', gewicht='dichtbij'),
+            dict(naam='gegevens: alle afgeleide', groep='gegevens', kies='v2', afgeleid=list(AF_GROUPS)),
+            dict(naam='gegevens: afgeleid vorm van de regen', groep='gegevens', kies='v2', afgeleid=['vorm van de regen']),
+            dict(naam='gegevens: zonder bui en kern', groep='gegevens', kies='zonder bui en kern', en='v2'),
+            dict(naam='gegevens: de 60 belangrijkste', groep='gegevens', top=60),
+            dict(naam='gegevens: de 100 belangrijkste', groep='gegevens', top=100),
+            dict(naam='doel: vier klassen', groep='doel', kies='v2', doel='klassen')]
+    out += [dict(naam='combinatie: v2+A, trager leren', groep='combinatie', kies='v2+A', params=slow),
+            dict(naam='combinatie: v2+A+B, trager leren', groep='combinatie', kies='v2+A+B', params=slow),
+            dict(naam='combinatie: v2+A+B+C, instelling 7', groep='combinatie', kies='v2+A+B+C', params=inst['instelling 7']),
+            dict(naam='combinatie: v2+A+B+C, trager leren, gewicht wortel', groep='combinatie', kies='v2+A+B+C', params=slow, gewicht='wortel'),
+            dict(naam='combinatie: v2+A+B+C, trager leren, alle afgeleide', groep='combinatie', kies='v2+A+B+C', params=slow,
+                 afgeleid=list(AF_GROUPS)),
+            dict(naam='combinatie: v2+A+B+C, trager leren, kernen dubbel', groep='combinatie', kies='v2+A+B+C', params=slow, gewicht='kernen'),
+            dict(naam='combinatie: v2+A+B+C, nog trager leren (0,01)', groep='combinatie', kies='v2+A+B+C', params=dict(learning_rate=0.01))]
     return out
+
+
+# De namen uit ronde 1 op versie 3 die doorgaan (gekozen op 18 december 2026). Eerst de kern en de
+# twee beste aanvullingen, dan de eenvoudiger varianten, dan de controles: wat de instellingen
+# zonder nieuwe kenmerken geven, wat de nieuwe kenmerken zonder trager leren geven, en de 100
+# belangrijkste kenmerken als uitgenodigde eenvoudige kandidaat.
+RONDE2: list[str] = [
+    'groep: v2+A+B+C, trager leren',
+    'combinatie: v2+A+B+C, trager leren, kernen dubbel',
+    'combinatie: v2+A+B+C, trager leren, gewicht wortel',
+    'combinatie: v2+A+B, trager leren',
+    'combinatie: v2+A, trager leren',
+    'combinatie: v2+A+B+C, instelling 7',
+    'combinatie: v2+A+B+C, nog trager leren (0,01)',
+    'basis, trager leren',
+    'instelling 7',
+    'groep: v2+A+B+C',
+    'gegevens: de 100 belangrijkste',
+]
+
+
+def configs_r2() -> list[dict]:
+    """Ronde 2: de basis, vier keer de ruis, en de kanshebbers uit ronde 1 op versie 3."""
+    pool = {c['naam']: c for c in configs_v3()}
+    out = [pool['basis']] + [dict(naam=f'ruis {k}', groep='ruis', kies='v2', zaad=k, leerdeel=0.9) for k in range(1, 5)]
+    return out + [pool[n] for n in RONDE2]
 
 
 def configs() -> list[dict]:
@@ -337,12 +392,16 @@ def run_config(cfg, data, importance=None) -> dict:
         cols = [names.index(n) for n in importance[:cfg['top']]]
     else:
         cols = [i for i, n in enumerate(names) if SELECT[cfg.get('kies', 'alle')](n)]
+    if cfg.get('en'):                     # en ook binnen deze keuze (op versie 3: alleen de kolommen van versie 2)
+        cols = [i for i in cols if SELECT[cfg['en']](names[i])]
     cfg['_names_used'] = [names[i] for i in cols]
     sit_all = data['sit']
     result = {'naam': cfg['naam'], 'groep': cfg['groep'], 'kenmerken': len(cols), 'jaren': {}}
     t0 = time.time()
     for year in fc.YEARS:
         tr = (data['jaar'] != year) & (data['leer'] | bool(cfg.get('meer')))
+        if cfg.get('leerdeel'):          # ruis van ronde 2: zonder een ander deel van de leerrijen
+            tr &= np.random.default_rng(cfg['zaad']).random(len(tr)) < cfg['leerdeel']
         te = data['jaar'] == year
         Xa, Xb = X_all[tr], X_all[te]
         ma = {k: v[tr] for k, v in m.items()}
@@ -412,37 +471,55 @@ def run_config(cfg, data, importance=None) -> dict:
     return result
 
 
-def load_search(version: str | None):
-    """Alle zoekdagen, 50 % van de rijen per dag; daarvan de helft om van te leren (vaste trekking)."""
+def load_days(version: str | None, search: bool, frac: float, train_frac: float):
+    """De zoekdagen (ronde 1) of de bevestigingsdagen (ronde 2): een vaste fractie van de rijen per dag, daarvan een vaste
+    trekking om van te leren."""
+    if not search and version not in (None, 'v2'):
+        # De dagen komen uit wat er in de map staat: zolang de kenmerken nog worden berekend, zou ronde 2 stil op een deel draaien.
+        kk.VERSION = 'v2'
+        want = {d for y in fc.YEARS for d in fc.days_of(y) if not is_search_day(d)}
+        kk.VERSION = version
+        missing = want - {d for y in fc.YEARS for d in fc.days_of(y)}
+        if missing:
+            raise SystemExit(f'{len(missing)} van de {len(want)} bevestigingsdagen ontbreken nog in {version}')
     if version:
         kk.VERSION = version
     Xs, ms, years, names = [], [], [], None
     for year in fc.YEARS:
-        X, names, m = fc.load(search_days(year), 0.5)
+        days = [d for d in fc.days_of(year) if is_search_day(d) == search]
+        X, names, m = fc.load(days, frac)
         Xs.append(X), ms.append(m), years.append(np.full(len(X), year))
     X = np.concatenate(Xs)
     m = {k: np.concatenate([mm[k] for mm in ms]) for k in ms[0]}
     X, names = derived(X, names)
-    learn = np.random.default_rng(1217).random(len(X)) < TRAIN_FRAC
+    learn = np.random.default_rng(1217).random(len(X)) < train_frac
     return {'X': X, 'names': names, 'm': m, 'jaar': np.concatenate(years), 'leer': learn, 'sit': situation(X, names)}
 
 
-def result_path(version: str | None) -> str:
-    return os.path.join(out_dir(), 'ronde1.jsonl' if version in (None, 'v2') else f'ronde1_{version}.jsonl')
+def load_search(version: str | None):
+    """Alle zoekdagen, 50 % van de rijen per dag; daarvan de helft om van te leren (vaste trekking)."""
+    return load_days(version, True, 0.5, TRAIN_FRAC)
 
 
-def ronde1(only: list[str] | None, version: str | None) -> None:
-    path = result_path(version)
+def result_path(version: str | None, ronde: int = 1) -> str:
+    return os.path.join(out_dir(), f'ronde{ronde}.jsonl' if version in (None, 'v2') else f'ronde{ronde}_{version}.jsonl')
+
+
+def ronde1(only: list[str] | None, version: str | None, ronde: int = 1) -> None:
+    if ronde == 2:
+        version = 'v3'
+    path = result_path(version, ronde)
     done = {json.loads(line)['naam'] for line in open(path, encoding='utf-8')} if os.path.exists(path) else set()
-    todo = [c for c in (configs() if version in (None, 'v2') else configs_v3()) if c['naam'] not in done and (not only or c['naam'] in only)]
+    cs = configs_r2() if ronde == 2 else configs() if version in (None, 'v2') else configs_v3()
+    todo = [c for c in cs if c['naam'] not in done and (not only or c['naam'] in only)]
     if not todo:
         print('niets te doen')
         return
     t0 = time.time()
-    data = load_search(version)
+    data = load_days(version, False, R2_FRAC, 1.0) if ronde == 2 else load_search(version)
     print(f'zoekdagen geladen: {len(data["X"])} rijen ({int(data["leer"].sum())} om te leren), {len(data["names"])} kenmerken, '
           f'{time.time() - t0:.0f} s', flush=True)
-    imp_path = os.path.join(out_dir(), 'belang_basis.json' if version in (None, 'v2') else f'belang_basis_{version}.json')
+    imp_path = os.path.join(out_dir(), 'belang_basis.json' if version in (None, 'v2') else f'belang_basis_{version}.json')   # uit ronde 1
     importance = json.load(open(imp_path, encoding='utf-8')) if os.path.exists(imp_path) else None
     for cfg in todo:
         if cfg.get('top') and importance is None:
@@ -490,8 +567,8 @@ def score_line(res) -> str:
     return ', '.join(parts)
 
 
-def stand(n_boot: int = 2000, version: str | None = None) -> None:
-    path = result_path(version)
+def stand(n_boot: int = 2000, version: str | None = None, ronde: int = 1) -> None:
+    path = result_path('v3' if ronde == 2 else version, ronde)
     rows = [json.loads(line) for line in open(path, encoding='utf-8')]
     base = next(r for r in rows if r['naam'] == 'basis')
     rng = np.random.default_rng(1)
@@ -527,9 +604,10 @@ def stand(n_boot: int = 2000, version: str | None = None) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['lijst', 'ronde1', 'stand'])
+    ap.add_argument('wat', choices=['lijst', 'ronde1', 'ronde2', 'stand'])
     ap.add_argument('--alleen', nargs='*')
     ap.add_argument('--versie')
+    ap.add_argument('--ronde', type=int, default=1)
     a = ap.parse_args()
     if a.wat == 'lijst':
         cs = configs()
@@ -538,8 +616,10 @@ def main() -> None:
         print(len(cs), 'configuraties')
     elif a.wat == 'ronde1':
         ronde1(a.alleen, a.versie)
+    elif a.wat == 'ronde2':
+        ronde1(a.alleen, 'v3', 2)
     else:
-        stand(version=a.versie)
+        stand(version=a.versie, ronde=a.ronde)
 
 
 if __name__ == '__main__':

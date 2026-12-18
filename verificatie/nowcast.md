@@ -842,3 +842,181 @@ Nagekeken voor het rapport met acht experimenten (vault, `Regenapp_acht_experime
 sinds de wijziging van 31 januari 2023 een kwaliteitsveld (`image2`, QUALITY) en een correctieveld (`image3`,
 ADJUSTMENT_FACTOR in dB); gezien op 5 juli 2023, 5 december 2024 en 5 mei 2026, niet op 5 juli 2022. Het archief
 bewaart alleen `image1`. De beoordeling per experiment en het aangepaste toernooiplan staan in de vault.
+
+## Het toernooi (17 en 18 december 2026)
+
+Ima wilde het model van fase C verder verbeteren voordat de toetsperiode opengaat: veel verbeteringen klein proberen en
+de beste bevestigen. Het plan staat in de vault (Regenapp - Onderzoek regenverwachting twee uur, toernooiplan 17 december
+2026), het script is `backend/tools/nowcast_toernooi.py`.
+
+- Zoekdagen: één op de drie weken van de trainingsjaren (366 dagen). Bevestigingsdagen: de andere twee (728 dagen).
+- Ronde 1, op de zoekdagen: 50 % van de rijen per dag, daarvan de helft om van te leren. Elke configuratie leert drie
+  keer op twee jaren en wordt gescoord op het derde.
+- Het hoofdgetal: het verschil in CSI met de basis (het model van fase C) na 60 tot 120 minuten, gemiddeld over 0,1 en
+  1 mm/u, gepaard op dezelfde rijen. Het 90 %-interval komt uit een bootstrap over dagen. De ruis: de basis met een
+  ander zaad. Een winnaar ligt meer dan twee keer de ruis boven de basis en het interval ligt boven 0 (`*`).
+
+### Versie 3 van de kenmerken: drie nieuwe groepen
+
+Drie bouwers (agents, elk in een eigen worktree en elk nagekeken door een tweede agent) maakten elk een groep kenmerken,
+als losse module die `nowcast_kenmerken.py` inlaadt via `REGEN_EXTRA`:
+
+- A, routes en randen (`nowcast_extra_a.py`, 26 kenmerken `xa_`): de beweging nog drie keer bepaald (10 en 20 minuten
+  tussen de beelden, en op een afgevlakt beeld) en het verschil met het gewone bronpunt, langs en dwars op de beweging;
+  een waaier van 17 routes rond het bronpunt; het venster half en dubbel zo groot en als rechthoek langs de beweging.
+- B, groei en afname (`nowcast_extra_b.py`, 60 kenmerken `xb_`): groei op een vaste plek, hoe goed verplaatsen net
+  werkte met de beste verschuiving, buien volgen met samensmelten en splitsen, 180 minuten terug, groei in de hoogte.
+- C, buienlijnen en HARMONIE langs de route (`nowcast_extra_c.py`, 23 kenmerken `xc_`). De drie kenmerken die twee
+  HARMONIE-runs vergelijken doen niet mee: in de herberekening kan de oudere run altijd worden teruggerekend, in 2026 niet.
+
+Versie 3 heeft de 189 kenmerken van versie 2 plus deze 109, samen 298, en het herstel van de radarfout hieronder.
+Berekend voor de 366 zoekdagen in zes uur met vier processen.
+
+### De radarfout van Den Helder
+
+Bouwer A zag bij het nakijken dat de beweging soms twee keer te snel was of bijna stilstond. De oorzaak: in het
+samengestelde radarbeeld is het deel dat alleen de radar van Den Helder ziet af en toe een kopie van het beeld vijf
+minuten eerder. Nooit twee keer achter elkaar, en de rest van het beeld is wel nieuw. De beweging uit vier opeenvolgende
+beelden raakt daardoor van slag. De test (`nowcast_kern.is_copy`): minstens 200 natte cellen in het gebied van Den Helder
+en minder dan 5 % daarvan anders dan vijf minuten eerder. Een steekproef van 27 kopieën uit 2020 tot 2022: binnen het
+gebied 0 tot 1 % anders, daarbuiten 6 tot 72 %.
+
+Hoe vaak een uitgifte een kopie heeft in een van de vier beelden voor de beweging (zoekdagen, per maand):
+
+| periode | uitgiften met een kopie |
+|---|---|
+| oktober 2020 tot en met september 2021 | 0 tot 12 % (gemiddeld 5 %) |
+| oktober 2021 tot en met januari 2023 | 1 tot 72 % (meestal 25 tot 70 %) |
+| februari 2023 tot en met september 2023 | 0 |
+
+Op februari 2023 tot en met mei 2026 komt de kopie nooit voor (0 van 19.595 paren). De fout is dus weg sinds februari
+2023, wat samenvalt met de wijziging van het radarproduct op 31 januari 2023. In 2026 en in de app speelt hij niet.
+
+Het herstel (versie 3, uit te zetten met `REGEN_HERSTEL_DH=0`): bij een kopie in een van de beelden van t tot t-15 komt
+de beweging uit de beelden van t-30, t-20, t-10 en t, met tien minuten ertussen, gedeeld door twee. De kolom `herstel`
+zegt per rij of dat gebeurde. De kolom `y_kopie` zegt per minuut vooruit of de uitkomst zelf een kopie is (alleen als vlag;
+het label blijft gelijk).
+
+Wat het herstel oplevert, gepaard: dezelfde rijen, dezelfde leertrekking, de basis op de kolommen van versie 2 met en
+zonder herstel (`toernooi/radarfout_gepaard.json`, 1,3 miljoen rijen van de zoekdagen). CSI na 60 tot 120 minuten:
+
+| | uitgiften met herstel | uitgiften zonder |
+|---|---|---|
+| model, 0,1 mm/u | 0,496 → 0,534 (+0,038) | 0,535 → 0,534 (−0,001) |
+| model, 1 mm/u | 0,318 → 0,342 (+0,024) | 0,341 → 0,341 (0,000) |
+| venster, 0,1 mm/u | 0,447 → 0,490 (+0,043) | 0,485 → 0,484 (−0,001) |
+| venster, 1 mm/u | 0,268 → 0,296 (+0,028) | 0,283 → 0,281 (−0,002) |
+| alleen verplaatsen, 0,1 mm/u | 0,412 → 0,451 (+0,039) | gelijk |
+| alleen verplaatsen, 1 mm/u | 0,226 → 0,252 (+0,025) | gelijk |
+
+De uitgiften met herstel zijn 17 % van het gewogen totaal (treffers, missers en vals alarm) bij 0,1 mm/u. Het herstel
+maakt de verwachting goed waar de fout zat, voor het model, het venster en alleen verplaatsen ongeveer evenveel. Elders
+verandert niets: het model leert niet beter van de schonere gegevens.
+
+Gevolgen voor eerdere uitkomsten. Fase C is gemeten met de fout erin, bij het model en bij het venster. Het verschil
+tussen die twee blijft daarom eerlijk (op versie 3 +0,054 tegen +0,055 op versie 2), maar de scores op 2021 en 2022 waren
+te laag. In het toernooi is de basis op versie 3 0,520 en 0,337 in plaats van 0,508 en 0,323. Op 2026 (de kiesdagen, de
+lat en de toetsperiode) heeft de fout geen invloed.
+
+### Ronde 1 op versie 2: 97 configuraties
+
+Basis: 0,508 bij 0,1 mm/u en 0,323 bij 1 mm/u, +0,055 boven het venster. Ruis (de basis tien keer met een ander zaad):
+een standaardafwijking van 0,0006. Volledig scorebord: `python backend/tools/nowcast_toernooi.py stand`.
+
+Wat won:
+
+- Trager leren. Alle tien winnende instellingen leren met 0,03 of 0,02 per boom in plaats van 0,08; alle instellingen
+  met 0,15 verliezen. De andere instellingen maken weinig uit. Trager leren (0,02) +0,0067 [+0,0050 +0,0081].
+- Voorbeelden: meer rijen om van te leren +0,0032 (het eindmodel leert al op alles), het gewicht gedempt (de wortel
+  van het gewicht) +0,0030, plekken bij een felle kern dubbel +0,0029.
+- Gegevens: de afgeleide kenmerken samen +0,0026, de vorm van de regen +0,0026, zonder bui en kern +0,0023.
+- Doel: vier klassen in één model +0,0025, met zes keer de rekentijd.
+
+Wat niet werkte: de hoeveelheid regen voorspellen in plaats van regen of niet (−0,005 tot −0,021), stapelen met het
+venster (−0,0035 tot −0,0052), het gemiddelde met het venster (−0,024), een drempel per situatie (−0,017), per seizoen
+of per dag en nacht (−0,0013 en −0,0018), aparte modellen per seizoen, voor dag en nacht of voor buiig weer (−0,0015 tot
+−0,0034), een model per half uur, monotone beperkingen, de uitkomst in 3x3 cellen. Zonder HARMONIE −0,014, alleen de
+radar −0,018. Met de 60 belangrijkste kenmerken +0,0018 (niet zeker), met de 20 belangrijkste −0,003: het model kan met
+veel minder kenmerken toe.
+
+Ronde 1 op versie 2 liep met de radarfout erin. Op versie 3 levert trager leren +0,0031 op in plaats van +0,0067. Het
+verschil zit vooral op de dagen met kopieën (+0,0023 tegen +0,0069), op de schone dagen minder (+0,0045 tegen +0,0062).
+Dat laatste verschil past binnen wat een andere trekking van de leerrijen al geeft; de ruis van een ander zaad (0,0006)
+onderschat dus hoeveel een winst van run tot run schommelt. Daarom zijn de kanshebbers op versie 3 opnieuw gemeten.
+
+### Ronde 1 op versie 3: wat de groepen toevoegen
+
+Basis (de kolommen van versie 2, met het herstel): 0,520 en 0,337, +0,054 boven het venster. Ruis 0,0005. "Schoon" zijn
+de 182 zoekdagen zonder één uitgifte met een kopie, en vanaf februari 2023 zijn er 83 zoekdagen (geen kopieën meer, het
+radarproduct van nu).
+
+| configuratie | winst | 90 % | schone dagen | vanaf februari 2023 |
+|---|---|---|---|---|
+| alle groepen (A, B en C), trager leren | +0,0089 | +0,0071 +0,0108 | +0,0089 | +0,0085 |
+| groep A | +0,0033 | +0,0013 +0,0054 | +0,0044 | +0,0043 |
+| alle groepen | +0,0032 | +0,0013 +0,0052 | +0,0041 | +0,0026 |
+| basis, trager leren | +0,0031 | +0,0016 +0,0046 | +0,0045 | +0,0050 |
+| groep A en B | +0,0027 | +0,0006 +0,0048 | +0,0023 | +0,0023 |
+| groep B zonder de groei op een vaste plek | +0,0019 | +0,0002 +0,0038 | +0,0011 | +0,0031 |
+| groep B | +0,0006 | −0,0011 +0,0023 | −0,0002 | +0,0007 |
+| groep C | −0,0004 | −0,0020 +0,0011 | −0,0020 | −0,0025 |
+| basis, zonder uitkomsten die een kopie zijn | −0,0019 | −0,0036 −0,0004 | −0,0030 | −0,0024 |
+
+Groep A voegt iets toe, ook op schone dagen; B en C niet. Alle groepen samen leveren met de gewone leersnelheid
+evenveel op als A alleen, met trager leren meer (+0,0089 tegen +0,0031 voor de basis met trager leren): met meer
+kenmerken helpt trager leren meer. Uitkomsten die een kopie zijn weglaten bij het leren helpt niet.
+
+### Ronde 1 op versie 3: de kanshebbers en combinaties (18 december 2026)
+
+De winnaars van versie 2 en combinaties met de nieuwe groepen, opnieuw op versie 3 (22 configuraties, klaar om 06:35).
+`python backend/tools/nowcast_toernooi.py stand --versie v3`.
+
+| configuratie | winst | 90 % | schone dagen | vanaf februari 2023 | seconden |
+|---|---|---|---|---|---|
+| alle groepen, trager leren, kernen dubbel | +0,0106 | +0,0088 +0,0125 | +0,0107 | +0,0100 | 563 |
+| alle groepen, trager leren, gewicht gedempt | +0,0098 | +0,0078 +0,0117 | +0,0101 | +0,0076 | 528 |
+| alle groepen, nog trager leren (0,01) | +0,0091 | +0,0073 +0,0110 | +0,0084 | +0,0076 | 994 |
+| alle groepen, trager leren | +0,0089 | +0,0071 +0,0108 | +0,0089 | +0,0085 | 429 |
+| alle groepen, trager leren, alle afgeleide | +0,0086 | +0,0067 +0,0105 | +0,0072 | +0,0072 | 512 |
+| groep A en B, trager leren | +0,0084 | +0,0065 +0,0104 | +0,0088 | +0,0095 | 508 |
+| alle groepen, instelling 7 | +0,0071 | +0,0051 +0,0092 | +0,0075 | +0,0053 | 261 |
+| groep A, trager leren | +0,0064 | +0,0048 +0,0080 | +0,0061 | +0,0053 | 400 |
+| instelling 7 | +0,0035 | +0,0016 +0,0055 | +0,0031 | +0,0008 | 175 |
+| de 100 belangrijkste kenmerken | +0,0034 | +0,0014 +0,0056 | +0,0037 | +0,0031 | 89 |
+| instelling 2 | +0,0030 | +0,0014 +0,0046 | +0,0008 | +0,0021 | 267 |
+| instelling 13 | +0,0027 | +0,0012 +0,0041 | +0,0047 | +0,0024 | 287 |
+| instelling 20 | +0,0021 | +0,0003 +0,0039 | +0,0012 | −0,0007 | 191 |
+| instelling 18 | +0,0015 | −0,0005 +0,0035 | +0,0012 | +0,0006 | 133 |
+| de 60 belangrijkste kenmerken | +0,0009 | −0,0014 +0,0031 | −0,0007 | −0,0024 | 70 |
+| kleine bomen, veel | +0,0009 | −0,0006 +0,0023 | +0,0010 | −0,0005 | 156 |
+| zonder bui en kern | −0,0002 | −0,0020 +0,0016 | +0,0003 | −0,0013 | 122 |
+| alleen plekken met regen in de buurt | −0,0005 | −0,0022 +0,0011 | −0,0008 | −0,0023 | 134 |
+| gewicht gedempt (wortel) | −0,0007 | −0,0022 +0,0008 | −0,0028 | −0,0017 | 138 |
+| alle afgeleide | −0,0008 | −0,0025 +0,0010 | −0,0006 | −0,0011 | 126 |
+| vier klassen | −0,0009 | −0,0027 +0,0009 | −0,0014 | −0,0004 | 318 |
+| kernen in de buurt dubbel | −0,0014 | −0,0033 +0,0005 | +0,0005 | −0,0008 | 127 |
+| afgeleid vorm van de regen | −0,0014 | −0,0029 +0,0000 | −0,0013 | −0,0024 | 131 |
+
+Wat dit zegt:
+
+- De nieuwe kenmerken en trager leren versterken elkaar. Groep A met trager leren +0,0064, met B erbij +0,0084, met C
+  erbij +0,0089. Met de gewone leersnelheid voegde B niets toe, met trager leren +0,002. C voegt ook nu weinig toe, en
+  vanaf februari 2023 is A en B zonder C het best (+0,0095).
+- Nog trager leren (0,01) levert niets extra op, voor twee keer de rekentijd.
+- De instellingen alleen geven op versie 3 ongeveer de helft van wat ze op versie 2 gaven.
+- De kleine winnaars van versie 2 (rond +0,003: voorbeelden anders wegen, de afgeleide kenmerken, vier klassen) komen
+  op versie 3 niet terug, ook niet op de schone dagen. Daar zijn de rijen op beide versies gelijk; wel verschilt de
+  trekking van de leerrijen, omdat het aantal rijen op de dagen met kopieën verschilt, en het model leert op versie 2
+  ook van de verstoorde uitgiften. Op versie 2 gaven ze op de schone dagen +0,001 tot +0,004, op versie 3 −0,003 tot
+  +0,0005; alle zeven lager. Een winst van +0,003 uit ronde 1 is dus niet te vertrouwen. Deels is dat de trekking van
+  de leerrijen, deels hielpen deze ideeën vooral om met de fout in de leergegevens om te gaan. De ruis van alleen een
+  ander zaad (0,0005) is voor die beslissing te klein.
+- Kernen dubbel en het gedempte gewicht helpen alleen niet, maar binnen de beste combinatie wel (+0,0017 en +0,0009).
+  Dat kan echt zijn of toeval van dezelfde grootte; ronde 2 beslist.
+
+Naar ronde 2 gaan elf configuraties: alle groepen met trager leren, met kernen dubbel, met het gedempte gewicht, met
+nog trager leren en met instelling 7; A en B met trager leren; A met trager leren; als controles de basis met trager
+leren, instelling 7 en alle groepen met de gewone leersnelheid; en de 100 belangrijkste kenmerken als eenvoudige
+kandidaat. De ruis in ronde 2 is eerlijker gemaakt: vier keer de basis, elke keer zonder een ander tiende van de
+leerrijen. Ronde 2 start vanzelf als de kenmerken van alle 728 bevestigingsdagen er zijn (verwacht rond 18:00), en
+weigert zolang er een dag ontbreekt.
