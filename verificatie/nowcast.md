@@ -1020,3 +1020,29 @@ leren, instelling 7 en alle groepen met de gewone leersnelheid; en de 100 belang
 kandidaat. De ruis in ronde 2 is eerlijker gemaakt: vier keer de basis, elke keer zonder een ander tiende van de
 leerrijen. Ronde 2 start vanzelf als de kenmerken van alle 728 bevestigingsdagen er zijn (verwacht rond 18:00), en
 weigert zolang er een dag ontbreekt.
+
+### Gepauzeerd (18 december 2026, 08:35)
+
+Op verzoek stilgezet, omdat de laptop overdag nodig is. Er draait niets meer van het toernooi.
+
+- Klaar: ronde 1 op versie 2 (97 configuraties) en op versie 3 (38), en de kenmerken van versie 3 voor alle 366
+  zoekdagen en 206 van de 728 bevestigingsdagen (de vroegste en de laatste, de twee rekenaars werkten van twee kanten).
+  Geen halve dagen achtergebleven; een dag wordt pas onder zijn eigen naam bewaard als hij af is, en halve bestanden
+  (`.part.npz`) tellen nergens meer mee.
+- Nog te doen: de kenmerken voor 522 bevestigingsdagen (van 1 april 2021 tot 21 mei 2023, met de zoekweken ertussen),
+  ongeveer 7 uur met twee rekenaars; daarna ronde 2 (elf kanshebbers, vier keer ruis), ongeveer 3 uur.
+- Verder gaan, vanuit `backend` in Git Bash, op de achtergrond:
+
+      bash tools/toernooi_verder.sh
+
+  Dat maakt eerst de kenmerken af (logs `data/onderzoek/kenmerken/reken-v3-bev-a.log` en `-b.log`), start dan ronde 2
+  (log `data/onderzoek/fasec/toernooi/ronde2_v3.log`, uitkomsten in `ronde2_v3.jsonl`) en schrijft de stand naar
+  `stand_ronde2.txt`. Het slaat over wat al klaar is, dus het kan ook na een tweede pauze opnieuw gestart worden.
+  Ronde 2 start niet zolang er een bevestigingsdag ontbreekt.
+- Hoeveel dagen nog ontbreken: `python tools/nowcast_toernooi.py bevdagen`. De winst op schone dagen en vanaf februari
+  2023: `python tools/nowcast_toernooi.py schoon --ronde 2`.
+- Daarna: ronde 3 (de winnaars van ronde 2 samen) en ronde 4 (de kaart met 441 uitgiften en de kiesdagen van 2026 met
+  de kenmerken van versie 3). Voor ronde 4 moet het eindmodel van fase C (`train_final` in `nowcast_fasec.py`) met
+  versie 3, een keuze van kolommen en de afgeleide kenmerken kunnen leren.
+- De twee geplande taken van de laptop (radar en HARMONIE ophalen, de regenverwachting ophalen) horen niet bij het
+  toernooi en lopen gewoon door, elk half uur.

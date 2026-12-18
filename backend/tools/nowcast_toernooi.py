@@ -4,6 +4,9 @@
     python backend/tools/nowcast_toernooi.py ronde1 [--alleen naam ...] [--versie v2]
     python backend/tools/nowcast_toernooi.py stand [--versie v3] [--ronde 2]   # het scorebord tot nu toe
     python backend/tools/nowcast_toernooi.py ronde2 [--alleen naam ...]          # bevestigen, op versie 3
+    python backend/tools/nowcast_toernooi.py schoon [--versie v2] [--ronde 2]  # de winst op schone dagen en vanaf 2023
+    python backend/tools/nowcast_toernooi.py bevdagen              # de bevestigingsdagen die in versie 3 nog ontbreken
+    bash backend/tools/toernooi_verder.sh                          # verder na een pauze: kenmerken afmaken, dan ronde 2
 
 Opzet (vault: Regenapp - Onderzoek regenverwachting twee uur, toernooiplan 17 december 2026):
 - De trainingsjaren (oktober 2020 tot en met september 2023) zijn verdeeld in weken. Eén op de drie weken is zoekdag
@@ -471,17 +474,25 @@ def run_config(cfg, data, importance=None) -> dict:
     return result
 
 
+def missing_confirm_days(version: str = 'v3') -> tuple[list[str], int]:
+    """De bevestigingsdagen (de dagen van versie 2 buiten de zoekweken) die in deze versie nog geen kenmerken hebben."""
+    old = kk.VERSION
+    kk.VERSION = 'v2'
+    want = sorted(d for y in fc.YEARS for d in fc.days_of(y) if not is_search_day(d))
+    kk.VERSION = version
+    have = {d for y in fc.YEARS for d in fc.days_of(y)}
+    kk.VERSION = old
+    return [d for d in want if d not in have], len(want)
+
+
 def load_days(version: str | None, search: bool, frac: float, train_frac: float):
     """De zoekdagen (ronde 1) of de bevestigingsdagen (ronde 2): een vaste fractie van de rijen per dag, daarvan een vaste
     trekking om van te leren."""
     if not search and version not in (None, 'v2'):
         # De dagen komen uit wat er in de map staat: zolang de kenmerken nog worden berekend, zou ronde 2 stil op een deel draaien.
-        kk.VERSION = 'v2'
-        want = {d for y in fc.YEARS for d in fc.days_of(y) if not is_search_day(d)}
-        kk.VERSION = version
-        missing = want - {d for y in fc.YEARS for d in fc.days_of(y)}
+        missing, n_want = missing_confirm_days(version)
         if missing:
-            raise SystemExit(f'{len(missing)} van de {len(want)} bevestigingsdagen ontbreken nog in {version}')
+            raise SystemExit(f'{len(missing)} van de {n_want} bevestigingsdagen ontbreken nog in {version}')
     if version:
         kk.VERSION = version
     Xs, ms, years, names = [], [], [], None
@@ -602,9 +613,58 @@ def stand(n_boot: int = 2000, version: str | None = None, ronde: int = 1) -> Non
         print(f'{g:+8.4f} [{lo:+.4f} {hi:+.4f}]  {d[0]:+.4f} {d[1]:+.4f}  {e:+.4f}  {nk_:4d} {sec:4d}  {naam} ({groep}){flag}')
 
 
+def schoon(version: str | None = 'v3', ronde: int = 1, n_boot: int = 1000) -> None:
+    """De winst tegen de basis apart op de schone dagen (geen uitgifte met een kopie bij Den Helder), op de dagen met
+    kopieën en vanaf februari 2023 (het radarproduct van nu). Of een dag schoon is, staat in de kolom herstel van versie 3."""
+    rows = [json.loads(line) for line in open(result_path(version, ronde), encoding='utf-8')]
+    base = next(r for r in rows if r['naam'] == 'basis')
+    days = sorted(int(d) for y in fc.YEARS for d in base['jaren'][y]['0.1']['model']['dag'])
+    kdir = os.path.join(os.path.dirname(kk.out_dir()), 'v3')
+    herstel = {}
+    for d in days:
+        with np.load(os.path.join(kdir, f'{d}.npz')) as z:
+            herstel[d] = float(z['herstel'].mean())
+    clean = np.array([herstel[d] == 0 for d in days])
+    late23 = np.array([d >= 20230201 for d in days])
+    print(f'{len(days)} dagen, schoon {clean.sum()}, vanaf februari 2023 {late23.sum()}')
+    rng = np.random.default_rng(1)
+
+    def counts(res, key='model'):
+        return {thr: np.array([res['jaren'][y][str(thr)][key]['dag'][str(d)] for d in days for y in fc.YEARS
+                               if str(d) in res['jaren'][y][str(thr)][key]['dag']]) for thr in THRS}
+
+    def gain(a, b, sel):
+        out, boots = [], []
+        idx = np.nonzero(sel)[0]
+        pick = rng.integers(0, len(idx), (n_boot, len(idx)))
+        for thr in THRS:
+            A, B = a[thr][idx], b[thr][idx]
+            out.append(fc.csi(A.sum(0)) - fc.csi(B.sum(0)))
+            As, Bs = A[pick].sum(1), B[pick].sum(1)
+            boots.append(As[:, 0] / As.sum(1) - Bs[:, 0] / Bs.sum(1))
+        bt = np.mean(boots, 0)
+        return np.mean(out), np.percentile(bt, 5), np.percentile(bt, 95)
+
+    def line(name, parts):
+        return f'{name[:60]:60s} ' + ' '.join(f'{g:+.4f} [{lo:+.4f} {hi:+.4f}]' for g, lo, hi in parts)
+
+    cb, vb = counts(base), counts(base, 'venster')
+    print(f'{"":60s} {"schone dagen":>26s} {"dagen met kopieën":>26s} {"vanaf feb 2023":>26s}')
+    print(line('basis tegen het venster', [gain(cb, vb, sel) for sel in (clean, ~clean, late23)]))
+    table = []
+    for r in rows:
+        if r['naam'] == 'basis':
+            continue
+        c = counts(r)
+        table.append(([gain(c, cb, sel) for sel in (clean, ~clean, late23)], r['naam']))
+    table.sort(key=lambda x: -x[0][0][0])
+    for parts, name in table:
+        print(line(name, parts))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['lijst', 'ronde1', 'ronde2', 'stand'])
+    ap.add_argument('wat', choices=['lijst', 'ronde1', 'ronde2', 'stand', 'schoon', 'bevdagen'])
     ap.add_argument('--alleen', nargs='*')
     ap.add_argument('--versie')
     ap.add_argument('--ronde', type=int, default=1)
@@ -618,8 +678,14 @@ def main() -> None:
         ronde1(a.alleen, a.versie)
     elif a.wat == 'ronde2':
         ronde1(a.alleen, 'v3', 2)
+    elif a.wat == 'schoon':
+        schoon(a.versie or 'v3', a.ronde)
+    elif a.wat == 'bevdagen':
+        missing, n_want = missing_confirm_days(a.versie or 'v3')
+        print(' '.join(missing))
+        print(f'{n_want - len(missing)} van de {n_want} bevestigingsdagen klaar', file=sys.stderr)
     else:
-        stand(version=a.versie, ronde=a.ronde)
+        stand(version=a.versie or ('v3' if a.ronde == 2 else None), ronde=a.ronde)   # ronde 2 is altijd op versie 3
 
 
 if __name__ == '__main__':

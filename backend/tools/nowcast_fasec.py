@@ -76,7 +76,8 @@ GROUPS = [
 # ---------------------------------------------------------------- gegevens
 def days_of(year: str) -> list[str]:
     lo, hi = YEARS[year]
-    return sorted(os.path.basename(p)[:8] for p in glob.glob(os.path.join(kk.out_dir(), '*.npz')) if lo <= os.path.basename(p)[:8] <= hi)
+    return sorted(os.path.basename(p)[:8] for p in glob.glob(os.path.join(kk.out_dir(), '*.npz'))
+                  if '.part.' not in p and lo <= os.path.basename(p)[:8] <= hi)   # een halve dag van een gestopte rekenaar telt niet
 
 
 def load(days: list[str], frac: float, seed: int = SEED):

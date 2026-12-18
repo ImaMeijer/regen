@@ -794,7 +794,7 @@ def reken(keys: list[str], series: str, workers: int, n_near: int, n_dry: int) -
 def load(keys: list[str] | None = None):
     """(X, namen, kolommen ernaast) van alle dagen die met een van de sleutels beginnen."""
     paths = sorted(glob.glob(os.path.join(out_dir(), '*.npz')))
-    paths = [p for p in paths if not keys or any(os.path.basename(p).startswith(k) for k in keys)]
+    paths = [p for p in paths if '.part.' not in p and (not keys or any(os.path.basename(p).startswith(k) for k in keys))]
     xs, ms, nm = [], collections.defaultdict(list), None
     for p in paths:
         with np.load(p) as z:
