@@ -6,6 +6,15 @@
     python backend/tools/nowcast_fasec.py stations2026                 # stap 6: de kiesdagen van 2026, naast het KNMI
     python backend/tools/nowcast_fasec.py drempel2026                  # de drempels opnieuw afstellen op de kiesdagen van 2026
 
+Ronde 4 van het toernooi (19 december 2026), op versie 3 met REGEN_KENMERKEN_VERSIE=v3 en
+REGEN_EXTRA=nowcast_extra_a,nowcast_extra_b: de finalist (versie 2 plus de groepen A en B, trager leren) naast het
+huidige model op dezelfde gegevens (de kolommen van versie 2, met het herstel van de radarfout). Zie RONDE4.
+
+    python backend/tools/nowcast_fasec.py eind --ronde4 [--jaren alle|zonder]   # de eindmodellen van beide: alle jaren, steeds een jaar apart
+    python backend/tools/nowcast_fasec.py kaart --ronde4               # de kaart, op dezelfde 441 uitgiften als fase C
+    python backend/tools/nowcast_fasec.py stations2026 --ronde4        # de kiesdagen van 2026
+    python backend/tools/nowcast_fasec.py drempel2026 --ronde4
+
 De afspraken (verificatie/nowcast.md, "Besluiten voor fase C"):
 - Leren op drie jaren radar en herberekende HARMONIE: J1 oktober 2020 tot en met september 2021, J2 en J3 de jaren erna.
   Instellingen kiezen door steeds één jaar apart te houden. Binnen de twee leerjaren gaat elke tiende dag apart om te
@@ -48,6 +57,13 @@ PARAMS = {
     'B': dict(num_leaves=255, min_child_samples=2000, learning_rate=0.08),
 }
 COMMON = dict(subsample=0.7, subsample_freq=1, colsample_bytree=0.7, reg_lambda=5.0, n_estimators=3000, verbose=-1, n_jobs=8)
+# Ronde 4 van het toernooi: per model de kolommen, de snelheid van leren en de instelling per drempel (5 mm/u met A, zoals
+# het eindmodel van fase C). 'huidig' is het model van fase C, opnieuw geleerd op versie 3.
+RONDE4 = {
+    'huidig': dict(kies=lambda n: not n.startswith(('af_', 'xa_', 'xb_', 'xc_')), lr=None),
+    'finale': dict(kies=lambda n: not n.startswith(('af_', 'xc_')), lr=0.02),
+}
+RONDE4_INSTELLING = {0.1: 'B', 1.0: 'B', 5.0: 'A'}
 
 
 def out_dir() -> str:
@@ -80,15 +96,18 @@ def days_of(year: str) -> list[str]:
                   if '.part.' not in p and lo <= os.path.basename(p)[:8] <= hi)   # een halve dag van een gestopte rekenaar telt niet
 
 
-def load(days: list[str], frac: float, seed: int = SEED):
-    """(X, namen, kolommen) van deze dagen, met per dag een vaste willekeurige fractie van de rijen."""
+def load(days: list[str], frac: float, seed: int = SEED, keep=None):
+    """(X, namen, kolommen) van deze dagen, met per dag een vaste willekeurige fractie van de rijen. Met keep (een toets op
+    de naam) alleen die kolommen, per dag gekozen zodat er nooit een tweede kopie van alles in het geheugen staat."""
     xs, cols, names = [], {k: [] for k in kk.META + ('dag',)}, None
     for d in days:
         with np.load(os.path.join(kk.out_dir(), d + '.npz')) as z:
             n = len(z['t'])
             take = np.random.default_rng([seed, int(d)]).random(n) < frac if frac < 1 else np.ones(n, bool)
-            names = [str(x) for x in z['namen']]
-            xs.append(z['X'][take])
+            all_names = [str(x) for x in z['namen']]
+            sel = [i for i, nm in enumerate(all_names) if keep is None or keep(nm)]
+            names = [all_names[i] for i in sel]
+            xs.append(z['X'][take] if len(sel) == len(all_names) else z['X'][take][:, sel])
             for k in kk.META:
                 cols[k].append(z[k][take] if k in z.files else np.zeros(int(take.sum()), np.int8))
             cols['dag'].append(np.full(int(take.sum()), int(d), np.int32))
@@ -167,14 +186,25 @@ def fixed_cuts(thr: float) -> dict:
 # ---------------------------------------------------------------- leren
 def fit(Xa, ya, wa, calib, params: dict, cols: list[int]):
     import lightgbm as lgb
-    model = lgb.LGBMClassifier(**COMMON, **params)
-    model.fit(Xa[~calib][:, cols], ya[~calib], sample_weight=wa[~calib], eval_set=[(Xa[calib][:, cols], ya[calib])],
+    model = lgb.LGBMClassifier(**dict(COMMON, **params))
+    every = len(cols) == Xa.shape[1] and list(cols) == list(range(Xa.shape[1]))   # alle kolommen: geen extra kopie
+    pick = (lambda A: A) if every else (lambda A: A[:, cols])                    # noqa: E731
+    model.fit(pick(Xa[~calib]), ya[~calib], sample_weight=wa[~calib], eval_set=[(pick(Xa[calib]), ya[calib])],
               eval_sample_weight=[wa[calib]], callbacks=[lgb.early_stopping(50, verbose=False)])
     return model
 
 
+def fit_split(Xf, yf, wf, Xc, yc, wc, params: dict):
+    """Als fit, met de rijen om van te leren en de rijen om af te stellen al apart (zuiniger met geheugen)."""
+    import lightgbm as lgb
+    model = lgb.LGBMClassifier(**dict(COMMON, **params))
+    model.fit(Xf, yf, sample_weight=wf, eval_set=[(Xc, yc)], eval_sample_weight=[wc], callbacks=[lgb.early_stopping(50, verbose=False)])
+    return model
+
+
 def predict(model, X, cols) -> np.ndarray:
-    return model.booster_.predict(X[:, cols], num_iteration=model.best_iteration_)
+    every = len(cols) == X.shape[1] and list(cols) == list(range(X.shape[1]))
+    return model.booster_.predict(X if every else X[:, cols], num_iteration=model.best_iteration_)
 
 
 def kruis(frac: float, groups: bool) -> None:
@@ -295,28 +325,40 @@ def model_path(tag: str, thr: float) -> str:
     return os.path.join(out_dir(), f'model_{tag}_{thr}.txt')
 
 
-def train_final(frac: float, tag: str, years: list[str], only: list[float] | None = None, force: str | None = None) -> None:
-    """Een model per drempel op deze jaren, met de drempel per minuten vooruit; tag 'eind' = alle drie, 'zonder_J1' enz."""
+def train_final(frac: float, tag: str, years: list[str], only: list[float] | None = None, force: str | None = None,
+                kies=None, lr: float | None = None, per_thr: dict | None = None) -> None:
+    """Een model per drempel op deze jaren, met de drempel per minuten vooruit; tag 'eind' = alle drie, 'zonder_J1' enz.
+    Ronde 4: kies (welke kolommen), lr (de snelheid van leren) en per_thr (de instelling per drempel)."""
     import lightgbm as lgb  # noqa: F401
     choice = json.load(open(os.path.join(out_dir(), 'instelling.json'), encoding='utf-8')) if os.path.exists(os.path.join(out_dir(), 'instelling.json')) else {}
     days = [d for y in years for d in days_of(y)]
-    X, names, m = load(days, frac)
-    calib = split_calib(m['dag'])
+    # De rijen om van te leren en de dagen om af te stellen (elke tiende dag, zoals split_calib) apart geladen: zo staat er
+    # nooit een tweede kopie van alle rijen in het geheugen. Dezelfde rijen in dezelfde volgorde als met split_calib.
+    cal_days = set(sorted(days)[5::10])
+    t0 = time.time()
+    Xf, names, mf = load([d for d in days if d not in cal_days], frac, keep=kies)
+    Xc, _, mc = load(sorted(cal_days), frac, keep=kies)
+    print(f'{tag}: {len(days)} dagen, {len(Xf) + len(Xc)} rijen, {len(names)} kenmerken geladen in {time.time() - t0:.0f} s', flush=True)
     old = os.path.join(out_dir(), f'model_{tag}.json')
     meta = json.load(open(old, encoding='utf-8')) if only and os.path.exists(old) else {'drempels': {}, 'venster': {}, 'instelling': {}}
-    meta.update({'jaren': years, 'dagen': len(days), 'rijen': int(len(X)), 'namen': names})
+    meta.update({'jaren': years, 'dagen': len(days), 'rijen': int(len(Xf) + len(Xc)), 'namen': names, 'versie': kk.VERSION})
+    if lr:
+        meta['leersnelheid'] = lr
     meta.setdefault('instelling', {})
     for thr in only or THRESHOLDS:
-        y, w = m['y'] >= thr, m['gewicht'].astype(np.float64)
-        key = force or choice.get(str(thr), choice.get('1.0', 'A'))
+        yf, wf = mf['y'] >= thr, mf['gewicht'].astype(np.float64)
+        yc, wc = mc['y'] >= thr, mc['gewicht'].astype(np.float64)
+        key = force or (per_thr or {}).get(thr) or choice.get(str(thr), choice.get('1.0', 'A'))
         meta['instelling'][str(thr)] = key
-        model = fit(X, y, w, calib, PARAMS[key], list(range(len(names))))
-        p = predict(model, X, list(range(len(names))))
+        t1 = time.time()
+        model = fit_split(Xf, yf, wf, Xc, yc, wc, dict(PARAMS[key], **({'learning_rate': lr} if lr else {})))
+        p = model.booster_.predict(Xc, num_iteration=model.best_iteration_)
         model.booster_.save_model(model_path(tag, thr), num_iteration=model.best_iteration_)
-        meta['drempels'][str(thr)] = {str(L): bias_cut(p[calib & (m['minuten'] == L)], y[calib & (m['minuten'] == L)], w[calib & (m['minuten'] == L)]) for L in kk.LEADS}
-        v = baselines(X, names, m, thr)['venster (afgesteld)']
-        meta['venster'][str(thr)] = {str(L): bias_cut(v[calib & (m['minuten'] == L)], y[calib & (m['minuten'] == L)], w[calib & (m['minuten'] == L)]) for L in kk.LEADS}
-        print(f'{tag}: {thr} mm/u, instelling {key}, {model.best_iteration_} bomen', flush=True)
+        lc = mc['minuten']
+        meta['drempels'][str(thr)] = {str(L): bias_cut(p[lc == L], yc[lc == L], wc[lc == L]) for L in kk.LEADS}
+        v = baselines(Xc, names, mc, thr)['venster (afgesteld)']
+        meta['venster'][str(thr)] = {str(L): bias_cut(v[lc == L], yc[lc == L], wc[lc == L]) for L in kk.LEADS}
+        print(f'{tag}: {thr} mm/u, instelling {key}, {model.best_iteration_} bomen, {time.time() - t1:.0f} s', flush=True)
     with open(os.path.join(out_dir(), f'model_{tag}.json'), 'w', encoding='utf-8') as fh:
         json.dump(meta, fh)
 
@@ -327,12 +369,19 @@ def load_final(tag: str):
     return {thr: lgb.Booster(model_file=model_path(tag, thr)) for thr in THRESHOLDS}, meta
 
 
+def as_models(tag) -> dict:
+    """Een tag (fase C: één model, 'model') of {naam: tag} (ronde 4: meer modellen naast elkaar)."""
+    return {'model': tag} if isinstance(tag, str) else dict(tag)
+
+
 # ---------------------------------------------------------------- stap 5: de kaart
 def map_issue(args):
-    """De kaart van het model voor één uitgifte op alle cellen in Nederland, naast alleen verplaatsen en het venster."""
+    """De kaart van het model (of de modellen) voor één uitgifte op alle cellen in Nederland, naast alleen verplaatsen en
+    het venster. Het venster krijgt de drempel van het eerste model (die hangt alleen af van de rijen om af te stellen)."""
     t, tag, series = args
     from nowcast_eigen import fss_bin   # noqa: E402
-    boosters, meta = load_final(tag)
+    loaded = {name: load_final(tg) for name, tg in as_models(tag).items()}
+    first = next(iter(loaded.values()))[1]
     rad, har, eth, st = nk.Radar(keep=2), kk.Harmonie(series), nk.Hoogte(keep=2), kk.Stations()
     nl = nk.netherlands()
     rr, cc = np.nonzero(nl)
@@ -340,8 +389,6 @@ def map_issue(args):
     if res is None:
         return None
     f, cols, _, _ = res
-    names = meta['namen']
-    X = np.stack([f[n].ravel() for n in names], 1).astype(np.float32)
     lead = cols['minuten'].ravel()
     y = cols['y'].ravel()
     out = {}
@@ -352,7 +399,7 @@ def map_issue(args):
         valid = np.isfinite(truth)
         if valid.sum() < 0.8 * nl.sum():
             continue
-        fields = {'verplaatst': None, 'venster': None, 'model': None}
+        X = {name: np.stack([f[n].ravel()[s] for n in meta['namen']], 1).astype(np.float32) for name, (_, meta) in loaded.items()}
         row = {}
         for thr in THRESHOLDS:
             ob = (np.nan_to_num(truth) >= thr) & valid
@@ -360,12 +407,13 @@ def map_issue(args):
             moved[rr, cc] = np.nan_to_num(f['r_bron'].ravel()[s]) >= thr
             vv = f['venster_nat' if thr < 1 else 'venster_mm1'].ravel()[s]
             win = np.zeros(nl.shape, bool)
-            win[rr, cc] = np.nan_to_num(vv, nan=-1) >= meta['venster'][str(thr)][str(L)]
-            p = boosters[thr].predict(X[s])
-            mod = np.zeros(nl.shape, bool)
-            mod[rr, cc] = p >= meta['drempels'][str(thr)][str(L)]
-            # voor 5 mm/u bestaat geen venstergetal: daar alleen verplaatsen en het model
-            for name, fc in (('verplaatst', moved), ('venster', win), ('model', mod)) if thr < 5 else (('verplaatst', moved), ('model', mod)):
+            win[rr, cc] = np.nan_to_num(vv, nan=-1) >= first['venster'][str(thr)][str(L)]
+            fields = [('verplaatst', moved)] + ([('venster', win)] if thr < 5 else [])   # voor 5 mm/u bestaat geen venstergetal
+            for name, (boosters, meta) in loaded.items():
+                mod = np.zeros(nl.shape, bool)
+                mod[rr, cc] = boosters[thr].predict(X[name]) >= meta['drempels'][str(thr)][str(L)]
+                fields.append((name, mod))
+            for name, fc in fields:
                 fc = fc & valid
                 row[(name, thr)] = (fss_bin(fc.astype(np.float64), ob.astype(np.float64)), float(fc.sum()))
             row[('gemeten', thr)] = (None, float(ob.sum()))
@@ -373,15 +421,19 @@ def map_issue(args):
     return t, out
 
 
-def kaart(n_days: int, workers: int, tag_of_year: dict) -> None:
-    """Stap 5: per jaar de kaart van het model dat dat jaar niet zag, op de natste dagen, elke drie uur."""
+def kaart(n_days: int, workers: int, tag_of_year: dict, name: str = 'kaart') -> None:
+    """Stap 5: per jaar de kaart van het model dat dat jaar niet zag, op de natste dagen, elke drie uur. De dagen worden
+    altijd gekozen op de kenmerken van versie 2, zodat ronde 4 dezelfde uitgiften krijgt als fase C."""
     from concurrent.futures import ProcessPoolExecutor
+    src = os.path.join(os.path.dirname(kk.out_dir()), 'v2')
+    model_names = list(as_models(next(iter(tag_of_year.values()))))
     jobs = []
     for year in YEARS:
-        days = days_of(year)
+        lo, hi = YEARS[year]
+        days = sorted(os.path.basename(p)[:8] for p in glob.glob(os.path.join(src, '*.npz')) if '.part.' not in p and lo <= os.path.basename(p)[:8] <= hi)
         wet = []
         for d in days:
-            with np.load(os.path.join(kk.out_dir(), d + '.npz')) as z:
+            with np.load(os.path.join(src, d + '.npz')) as z:
                 wet.append((float(np.average(z['y'] >= 0.1, weights=z['gewicht'])), d))
         rng = np.random.default_rng(SEED)
         chosen = sorted(d for _, d in sorted(wet, reverse=True)[:3 * n_days])
@@ -391,20 +443,35 @@ def kaart(n_days: int, workers: int, tag_of_year: dict) -> None:
             for k in range(0, 24, 3):
                 jobs.append((kk.day_issues(day)[k], tag_of_year[year], 'herberekening'))
     print(f'{len(jobs)} uitgiften', flush=True)
-    sums = {}
-    done = 0
+    results = []
     with ProcessPoolExecutor(workers) as ex:
         for res in ex.map(map_issue, jobs, chunksize=2):
-            if res is None:
-                continue
-            done += 1
-            for L, row in res[1].items():
-                for key, (fss, area) in row.items():
-                    s = sums.setdefault((L,) + key, [np.zeros((4, 3)), 0.0])
-                    if fss is not None:
-                        s[0] += fss
-                    s[1] += area
-    lines = [f'Fase C, stap 5: de kaart ({done} uitgiften in Nederland, elke drie uur op {n_days} natte dagen per jaar; per jaar het model dat dat jaar niet zag)',
+            if res is not None:
+                results.append(res)
+                if len(results) % 20 == 0:
+                    print(f'  {len(results)} uitgiften', flush=True)
+    import pickle
+    with open(os.path.join(out_dir(), f'{name}.pkl'), 'wb') as fh:      # de ruwe tellingen, voor als het samenvatten misgaat
+        pickle.dump({'n_days': n_days, 'modellen': model_names, 'uitgiften': results}, fh)
+    kaart_text(results, n_days, model_names, name)
+
+
+def kaart_text(results, n_days: int, model_names: list[str], name: str) -> None:
+    sums = {}
+    per_issue = []            # per uitgifte de FSS-tellingen op 5 km, voor het gepaarde verschil tussen de modellen
+    done = len(results)
+    for t, res in results:
+        here = {}
+        for L, row in res.items():
+            for key, (fss, area) in row.items():
+                s = sums.setdefault((L,) + key, [np.zeros((4, 3)), 0.0])
+                if fss is not None:
+                    s[0] += fss
+                    here[(L,) + key] = np.asarray(fss)[1]
+                s[1] += area
+        per_issue.append((t, here))
+    title = 'Fase C, stap 5: de kaart' if name == 'kaart' else f'Ronde 4 van het toernooi: de kaart ({", ".join(model_names)})'
+    lines = [f'{title} ({done} uitgiften in Nederland, elke drie uur op {n_days} natte dagen per jaar; per jaar het model dat dat jaar niet zag)',
              'FSS per schaal (1, 5, 15, 45 km) en nat oppervlak gedeeld door gemeten']
     for thr in THRESHOLDS:
         lines.append(f'  {thr} mm/u')
@@ -413,22 +480,53 @@ def kaart(n_days: int, workers: int, tag_of_year: dict) -> None:
                 continue
             g = sums[(L, 'gemeten', thr)][1]
             parts = []
-            for name in ('verplaatst', 'venster', 'model') if thr < 5 else ('verplaatst', 'model'):
-                fs, area = sums[(L, name, thr)]
+            for nm in ['verplaatst'] + (['venster'] if thr < 5 else []) + model_names:
+                fs, area = sums[(L, nm, thr)]
                 val = 1 - fs[:, 0] / np.maximum(fs[:, 1] + fs[:, 2], 1e-12)
-                parts.append(f'{name} FSS ' + '/'.join(f'{v:.2f}' for v in val) + f' opp {area / max(g, 1):.2f}')
+                parts.append(f'{nm} FSS ' + '/'.join(f'{v:.2f}' for v in val) + f' opp {area / max(g, 1):.2f}')
             lines.append(f'    {L:3d} min: ' + ' | '.join(parts))
+    if len(model_names) > 1:
+        a_name, b_name = model_names[-1], model_names[0]
+        lines.append(f'Gepaard: FSS op 5 km van {a_name} min {b_name}, 90 %-interval over de uitgiften (bootstrap per dag)')
+        days_of_issue = np.array([dt.datetime.fromtimestamp(t, UTC).strftime('%Y%m%d') for t, _ in per_issue])
+        uniq = np.unique(days_of_issue)
+        rng = np.random.default_rng(SEED)
+        pick = rng.integers(0, len(uniq), (1000, len(uniq)))
+        for thr in THRESHOLDS:
+            parts = []
+            for L in (30, 60, 90, 120):
+                keys = [(L, a_name, thr), (L, b_name, thr)]
+                if not all(k in sums for k in keys):
+                    continue
+                per_day = {}
+                for (t, here), d in zip(per_issue, days_of_issue):
+                    if all(k in here for k in keys):
+                        acc = per_day.setdefault(d, np.zeros((2, 3)))
+                        acc += np.stack([here[k] for k in keys])
+                arr = np.stack([per_day.get(d, np.zeros((2, 3))) for d in uniq])          # (dag, model, 3)
+                fss = lambda A: 1 - A[..., 0] / np.maximum(A[..., 1] + A[..., 2], 1e-12)  # noqa: E731
+                tot = arr.sum(0)
+                diff = fss(tot[0]) - fss(tot[1])
+                bt = arr[pick].sum(1)
+                bd = fss(bt[:, 0]) - fss(bt[:, 1])
+                parts.append(f'{L} min {diff:+.3f} [{np.percentile(bd, 5):+.3f} {np.percentile(bd, 95):+.3f}]')
+            lines.append(f'  {thr} mm/u: ' + ', '.join(parts))
     text = '\n'.join(lines)
     print(text)
-    with open(os.path.join(out_dir(), 'kaart.txt'), 'w', encoding='utf-8') as fh:
+    with open(os.path.join(out_dir(), f'{name}.txt'), 'w', encoding='utf-8') as fh:
         fh.write(text + '\n')
 
 
 # ---------------------------------------------------------------- stap 6: 2026 naast het KNMI
+def pkey(name: str, thr: float) -> str:
+    """De kolom met de score van een model: 'p0.1' voor het ene model van fase C, 'p0.1_finale' enz. in ronde 4."""
+    return f'p{thr}' if name == 'model' else f'p{thr}_{name}'
+
+
 def stations_day(args):
     day_iso, tag = args
     import meet_nowcast as mn
-    boosters, meta = load_final(tag)
+    loaded = {name: load_final(tg) for name, tg in as_models(tag).items()}
     s = np.load(os.path.join(mn.out_dir(), day_iso + '.npz'))
     common = mn.Common(mn.BLEND_LAT, mn.BLEND_LON, nk.radar_grid())
     cells = [common.cell(float(a), float(b)) for a, b in zip(s['station_lat'], s['station_lon'])]
@@ -445,9 +543,12 @@ def stations_day(args):
         if res is None:
             continue
         f, cols, _, _ = res
-        X = np.stack([f[n].ravel() for n in meta['namen']], 1).astype(np.float32)
         lead = cols['minuten'].ravel()
-        pred = {thr: boosters[thr].predict(X) for thr in (0.1, 1.0)}
+        pred = {}
+        for name, (boosters, meta) in loaded.items():
+            X = np.stack([f[n].ravel() for n in meta['namen']], 1).astype(np.float32)
+            for thr in (0.1, 1.0):
+                pred[pkey(name, thr)] = boosters[thr].predict(X)
         ob = s['o_pt'][k][li_s]                       # (minuten, station): de radar zoals de steekproef hem mat
         knmi = s['f_pt'][k][li_s]
         mean = np.nanmean(s['b_pt'][k], 0)[li_s]
@@ -455,35 +556,39 @@ def stations_day(args):
         for li, L in enumerate(kk.LEADS):
             sel = lead == L
             row = {'dag': day_iso, 't': int(t), 'L': L, 'ob': ob[li], 'knmi': knmi[li], 'gemidd': mean[li], 'lid': member[li],
-                   'verplaatst': f['r_bron'].ravel()[sel], 'venster_nat': f['venster_nat'].ravel()[sel], 'venster_mm1': f['venster_mm1'].ravel()[sel],
-                   'p0.1': pred[0.1][sel], 'p1.0': pred[1.0][sel]}
+                   'verplaatst': f['r_bron'].ravel()[sel], 'venster_nat': f['venster_nat'].ravel()[sel], 'venster_mm1': f['venster_mm1'].ravel()[sel]}
+            row.update({k_: v[sel] for k_, v in pred.items()})
             rows.append(row)
     return rows
 
 
-def stations2026(tag: str, workers: int) -> None:
+def stations2026(tag, workers: int, name: str = 'stations2026') -> None:
     """Stap 6: de 50 kiesdagen van 2026 (januari tot en met mei), op de 52 stations van de steekproef, naast de nowcast en
-    de menging van het KNMI. De HARMONIE is hier de run van elk uur; het model leerde op de herberekening."""
+    de menging van het KNMI. De HARMONIE is hier de run van elk uur; het model leerde op de herberekening.
+    In ronde 4 meer modellen naast elkaar (tag = {naam: tag}), met het gepaarde verschil tussen het laatste en het eerste."""
     import csv
     from concurrent.futures import ProcessPoolExecutor
     import meet_nowcast as mn
+    models = as_models(tag)
     sample = [r for r in csv.DictReader(open(mn.SAMPLE, encoding='utf-8')) if r['deel'] == 'keuze']
     assert all(r['dag'] < '2026-06-01' for r in sample)
     days = [r['dag'] for r in sample if os.path.exists(os.path.join(mn.out_dir(), r['dag'] + '.npz'))]
     soort = {r['dag']: r['soort'] for r in sample}
-    _, meta = load_final(tag)
+    metas = {nm: load_final(tg)[1] for nm, tg in models.items()}
+    first = next(iter(metas.values()))
     rows = []
     with ProcessPoolExecutor(workers) as ex:
         for part in ex.map(stations_day, [(d, tag) for d in days]):
             rows += part
             print(f'  {len(rows)} rijen', flush=True)
-    keys = ('ob', 'knmi', 'gemidd', 'lid', 'verplaatst', 'venster_nat', 'venster_mm1', 'p0.1', 'p1.0')
-    np.savez_compressed(os.path.join(out_dir(), 'stations2026.npz'), dag=np.array([r['dag'] for r in rows]), t=np.array([r['t'] for r in rows]),
+    keys = ['ob', 'knmi', 'gemidd', 'lid', 'verplaatst', 'venster_nat', 'venster_mm1'] + [pkey(nm, thr) for nm in models for thr in (0.1, 1.0)]
+    np.savez_compressed(os.path.join(out_dir(), f'{name}.npz'), dag=np.array([r['dag'] for r in rows]), t=np.array([r['t'] for r in rows]),
                         L=np.array([r['L'] for r in rows]), **{k.replace('.', '_'): np.stack([r[k] for r in rows]).astype(np.float32) for k in keys})
-    lines = [f'Fase C, stap 6: de kiesdagen van 2026 ({len(days)} dagen) op de stations van de steekproef. Waarheid: de radar zoals de steekproef hem mat (zonder opschonen).']
+    title = 'Fase C, stap 6' if name == 'stations2026' else f'Ronde 4 van het toernooi ({", ".join(models)})'
+    lines = [f'{title}: de kiesdagen van 2026 ({len(days)} dagen) op de stations van de steekproef. Waarheid: de radar zoals de steekproef hem mat (zonder opschonen).']
     for thr in (0.1, 1.0):
         lines.append(f'  {thr} mm/u: CSI per minuten vooruit; daarna {LATE[0]} tot {LATE[1]} min samen (CSI trefkans vals-alarm verwacht/gemeten) en het verschil met het afgestelde venster [90 %]')
-        names = ['KNMI-nowcast', 'KNMI-menging, gemiddelde', 'KNMI-menging, één lid', 'alleen verplaatsen', 'venster (afgesteld)', 'model']
+        names = ['KNMI-nowcast', 'KNMI-menging, gemiddelde', 'KNMI-menging, één lid', 'alleen verplaatsen', 'venster (afgesteld)'] + list(models)
         per_lead = {n: {L: np.zeros(3) for L in kk.LEADS} for n in names}
         per_day = {n: {} for n in names}
         for r in rows:
@@ -492,19 +597,24 @@ def stations2026(tag: str, workers: int) -> None:
             vv = r['venster_nat' if thr < 1 else 'venster_mm1']
             fc = {'KNMI-nowcast': r['knmi'] >= thr, 'KNMI-menging, gemiddelde': r['gemidd'] >= thr, 'KNMI-menging, één lid': r['lid'] >= thr,
                   'alleen verplaatsen': np.nan_to_num(r['verplaatst']) >= thr,
-                  'venster (afgesteld)': np.nan_to_num(vv, nan=-1) >= meta['venster'][str(thr)][str(r['L'])],
-                  'model': r[f'p{thr}'] >= meta['drempels'][str(thr)][str(r['L'])]}
+                  'venster (afgesteld)': np.nan_to_num(vv, nan=-1) >= first['venster'][str(thr)][str(r['L'])]}
+            for nm in models:
+                fc[nm] = r[pkey(nm, thr)] >= metas[nm]['drempels'][str(thr)][str(r['L'])]
             w = good.astype(np.float64)
             for n in names:
                 c = counts(fc[n], ob, w)
                 per_lead[n][r['L']] += c
                 if LATE[0] <= r['L'] <= LATE[1]:
                     per_day[n][r['dag']] = per_day[n].get(r['dag'], np.zeros(3)) + c
-        order = sorted(per_day['model'])
+        order = sorted(per_day['venster (afgesteld)'])
         for n in names:
             pdn = np.stack([per_day[n][d] for d in order])
             b, lo, hi = boot_diff(pdn, np.stack([per_day['venster (afgesteld)'][d] for d in order]))
             lines.append(f'    {n:26s}' + ' '.join(f'{csi(per_lead[n][L]):6.3f}' for L in kk.LEADS) + f'   | {fmt(pdn.sum(0))} | {b:+.3f} [{lo:+.3f} {hi:+.3f}]')
+        if len(models) > 1:
+            a_, b_ = list(models)[-1], list(models)[0]
+            d, lo, hi = boot_diff(np.stack([per_day[a_][d] for d in order]), np.stack([per_day[b_][d] for d in order]))
+            lines.append(f'    gepaard, {a_} min {b_}: {d:+.3f} [{lo:+.3f} {hi:+.3f}]')
         for kind in ('buiig', 'aaneengesloten'):
             sel = [d for d in order if soort[d] == kind]
             if not sel:
@@ -513,48 +623,66 @@ def stations2026(tag: str, workers: int) -> None:
                 f'{n} {csi(np.stack([per_day[n][d] for d in sel]).sum(0)):.3f}' for n in names))
     text = '\n'.join(lines)
     print(text)
-    with open(os.path.join(out_dir(), 'stations2026.txt'), 'w', encoding='utf-8') as fh:
+    with open(os.path.join(out_dir(), f'{name}.txt'), 'w', encoding='utf-8') as fh:
         fh.write(text + '\n')
 
 
-def drempel2026() -> None:
+def drempel2026(tag='eind', name: str = 'stations2026') -> None:
     """De drempels van het model en van het venster opnieuw afstellen op de kiesdagen van 2026 (stations), zo dat er
     evenveel regen verwacht wordt als er viel. Het model zelf verandert niet. Om te zien of dat niet toevallig goed
-    uitpakt: afstellen op de even dagen en kijken op de oneven, en omgekeerd."""
-    z = np.load(os.path.join(out_dir(), 'stations2026.npz'))
-    _, meta = load_final('eind')
+    uitpakt: afstellen op de even dagen en kijken op de oneven, en omgekeerd. In ronde 4 per model, en het gepaarde
+    verschil tussen het laatste en het eerste model met de drempels die zo afgesteld zijn."""
+    z = np.load(os.path.join(out_dir(), f'{name}.npz'))
+    models = as_models(tag)
+    metas = {nm: load_final(tg)[1] for nm, tg in models.items()}
+    first = next(iter(metas.values()))
     dag, lead = z['dag'], z['L']
     days = np.unique(dag)
     half = np.isin(dag, days[::2])
     good = np.isfinite(z['ob']) & np.isfinite(z['knmi']) & np.isfinite(z['gemidd']) & np.isfinite(z['verplaatst'])
-    late = (lead >= LATE[0]) & (lead <= LATE[1])
-    new = {'model': {}, 'venster': {}}
+    new = {nm: {} for nm in list(models) + ['venster']}
     lines = [f'Drempels opnieuw afgesteld op de {len(days)} kiesdagen van 2026 (stations). CSI en verwacht/gemeten na {LATE[0]} tot {LATE[1]} min.']
     for thr in (0.1, 1.0):
         ob = np.nan_to_num(z['ob'], nan=-1) >= thr
-        score = {'model': z[f'p{thr}'.replace('.', '_')], 'venster': np.nan_to_num(z['venster_nat' if thr < 1 else 'venster_mm1'], nan=-1)}
-        old = {'model': meta['drempels'][str(thr)], 'venster': meta['venster'][str(thr)]}
-        for name in ('model', 'venster'):
+        score = {nm: z[pkey(nm, thr).replace('.', '_')] for nm in models}
+        score['venster'] = np.nan_to_num(z['venster_nat' if thr < 1 else 'venster_mm1'], nan=-1)
+        old = {nm: metas[nm]['drempels'][str(thr)] for nm in models}
+        old['venster'] = first['venster'][str(thr)]
+        cross_days = {}
+        for nm in list(models) + ['venster']:
             def cuts(sel):
-                return {L: bias_cut(score[name][sel & (lead == L)].ravel(), ob[sel & (lead == L)].ravel(), good[sel & (lead == L)].ravel().astype(np.float64)) for L in kk.LEADS}
+                return {L: bias_cut(score[nm][sel & (lead == L)].ravel(), ob[sel & (lead == L)].ravel(), good[sel & (lead == L)].ravel().astype(np.float64)) for L in kk.LEADS}
+
             def tally(cut, sel):
-                c = np.zeros(3)
+                c = {d: np.zeros(3) for d in days}
                 for L in kk.LEADS:
                     if LATE[0] <= L <= LATE[1]:
-                        m = sel & (lead == L)
-                        c += counts((score[name][m] >= cut[L]).ravel(), ob[m].ravel(), good[m].ravel().astype(np.float64))
+                        for d in days[np.isin(days, np.unique(dag[sel & (lead == L)]))]:
+                            m = sel & (lead == L) & (dag == d)
+                            c[d] += counts((score[nm][m] >= cut[L]).ravel(), ob[m].ravel(), good[m].ravel().astype(np.float64))
                 return c
             everything = np.ones(len(dag), bool)
-            before = tally({L: old[name][str(L)] for L in kk.LEADS}, everything)
-            cross = tally(cuts(half), ~half) + tally(cuts(~half), half)
-            new[name][str(thr)] = {str(L): v for L, v in cuts(everything).items()}
-            lines.append(f'  {thr} mm/u, {name:8s}: oude drempel {fmt(before)} | afgesteld op de ene helft van de dagen, gescoord op de andere {fmt(cross)}')
-            lines.append('      drempel per minuten vooruit, oud -> nieuw: ' + ', '.join(f'{L}: {old[name][str(L)]:.2f} -> {new[name][str(thr)][str(L)]:.2f}' for L in kk.LEADS))
-    with open(os.path.join(out_dir(), 'drempels_2026.json'), 'w', encoding='utf-8') as fh:
-        json.dump(new, fh)
+            before = sum(tally({L: old[nm][str(L)] for L in kk.LEADS}, everything).values())
+            c1, c2 = tally(cuts(half), ~half), tally(cuts(~half), half)
+            cross_days[nm] = np.stack([c1[d] + c2[d] for d in days])
+            new[nm][str(thr)] = {str(L): v for L, v in cuts(everything).items()}
+            lines.append(f'  {thr} mm/u, {nm:8s}: oude drempel {fmt(before)} | afgesteld op de ene helft van de dagen, gescoord op de andere {fmt(cross_days[nm].sum(0))}')
+            lines.append('      drempel per minuten vooruit, oud -> nieuw: ' + ', '.join(f'{L}: {old[nm][str(L)]:.2f} -> {new[nm][str(thr)][str(L)]:.2f}' for L in kk.LEADS))
+        if len(models) > 1:
+            a_, b_ = list(models)[-1], list(models)[0]
+            for ref in (b_, 'venster'):
+                d, lo, hi = boot_diff(cross_days[a_], cross_days[ref])
+                lines.append(f'    gepaard, afgesteld, {a_} min {ref}: {d:+.3f} [{lo:+.3f} {hi:+.3f}]')
+    suffix = name[len('stations2026'):]
+    if suffix:
+        out = new
+    else:      # fase C: dezelfde vorm als toen
+        out = {'model': new['model'], 'venster': new['venster']}
+    with open(os.path.join(out_dir(), f'drempels_2026{suffix}.json'), 'w', encoding='utf-8') as fh:
+        json.dump(out, fh)
     text = '\n'.join(lines)
     print(text)
-    with open(os.path.join(out_dir(), 'drempel2026.txt'), 'w', encoding='utf-8') as fh:
+    with open(os.path.join(out_dir(), f'drempel2026{suffix}.txt'), 'w', encoding='utf-8') as fh:
         fh.write(text + '\n')
 
 
@@ -567,8 +695,14 @@ def main() -> None:
     ap.add_argument('--processen', type=int, default=3)
     ap.add_argument('--drempel', type=float, help='eind: alleen dit model opnieuw')
     ap.add_argument('--instelling', choices=list(PARAMS), help='eind: deze instelling in plaats van de gekozen')
+    ap.add_argument('--ronde4', action='store_true', help='ronde 4 van het toernooi: de finalist naast het huidige model, op versie 3')
+    ap.add_argument('--alleen', choices=list(RONDE4), help='eind --ronde4: alleen dit model')
+    ap.add_argument('--jaren', choices=['alle', 'zonder', 'beide'], default='beide',
+                    help='eind --ronde4: alle jaren (voor 2026), steeds een jaar apart (voor de kaart), of beide')
     a = ap.parse_args()
-    if a.wat == 'kruis':
+    if a.ronde4:
+        ronde4(a)
+    elif a.wat == 'kruis':
         kruis(a.deel, not a.zonder_groepen)
     elif a.wat == 'eind' and a.drempel:
         train_final(a.deel, 'eind', list(YEARS), [a.drempel], a.instelling)
@@ -582,6 +716,31 @@ def main() -> None:
         kaart(a.dagen, a.processen, {y: f'zonder_{y}' for y in YEARS})
     else:
         stations2026('eind', a.processen)
+
+
+def ronde4(a) -> None:
+    """Ronde 4 van het toernooi. De modellen heten r4_<naam> (alle jaren) en r4_<naam>_zonder_<jaar>."""
+    if kk.VERSION != 'v3' or [m.__name__ for m in kk.EXTRA] != ['nowcast_extra_a', 'nowcast_extra_b']:
+        raise SystemExit('ronde 4: zet REGEN_KENMERKEN_VERSIE=v3 en REGEN_EXTRA=nowcast_extra_a,nowcast_extra_b')
+    if a.wat == 'eind':
+        for nm in [a.alleen] if a.alleen else list(RONDE4):
+            spec = RONDE4[nm]
+            jobs = ([(f'r4_{nm}', list(YEARS))] if a.jaren in ('alle', 'beide') else []) + \
+                   ([(f'r4_{nm}_zonder_{y}', [x for x in YEARS if x != y]) for y in YEARS] if a.jaren in ('zonder', 'beide') else [])
+            for tag, years in jobs:
+                done = os.path.join(out_dir(), f'model_{tag}.json')
+                if os.path.exists(done) and all(os.path.exists(model_path(tag, thr)) for thr in THRESHOLDS):
+                    print(f'{tag}: al klaar', flush=True)        # verder gaan na een pauze: wat er staat, blijft staan
+                    continue
+                train_final(a.deel, tag, years, kies=spec['kies'], lr=spec['lr'], per_thr=RONDE4_INSTELLING)
+    elif a.wat == 'kaart':
+        kaart(a.dagen, a.processen, {y: {nm: f'r4_{nm}_zonder_{y}' for nm in RONDE4} for y in YEARS}, name='kaart_ronde4')
+    elif a.wat == 'stations2026':
+        stations2026({nm: f'r4_{nm}' for nm in RONDE4}, a.processen, name='stations2026_ronde4')
+    elif a.wat == 'drempel2026':
+        drempel2026({nm: f'r4_{nm}' for nm in RONDE4}, name='stations2026_ronde4')
+    else:
+        raise SystemExit('ronde 4: eind, kaart, stations2026 of drempel2026')
 
 
 if __name__ == '__main__':

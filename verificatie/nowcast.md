@@ -1046,3 +1046,82 @@ Op verzoek stilgezet, omdat de laptop overdag nodig is. Er draait niets meer van
   versie 3, een keuze van kolommen en de afgeleide kenmerken kunnen leren.
 - De twee geplande taken van de laptop (radar en HARMONIE ophalen, de regenverwachting ophalen) horen niet bij het
   toernooi en lopen gewoon door, elk half uur.
+
+### Ronde 2 op de bevestigingsdagen (19 december 2026)
+
+Hervat op 19 december om 09:26 met `bash tools/toernooi_verder.sh`. De kenmerken van de laatste 522
+bevestigingsdagen waren om 16:35 klaar, ronde 2 om 19:11. Elke configuratie leerde op 25 % van de rijen van elke
+bevestigingsdag, steeds met één jaar apart: 728 dagen waarop in ronde 1 niets gekozen is.
+
+De basis: CSI 0,5129 bij 0,1 mm/u en 0,3309 bij 1 mm/u na 60 tot 120 minuten, +0,0476 boven het afgestelde venster.
+De ruis, nu vier keer de basis zonder steeds een ander tiende van de leerrijen: sd 0,0005 over alle dagen. De vier
+liggen gemiddeld 0,0013 onder de basis (minder rijen om van te leren). Op alleen de schone dagen lopen ze uiteen van
++0,0001 tot −0,0039.
+
+`python backend/tools/nowcast_toernooi.py stand --ronde 2` en `schoon --ronde 2`. De kolom ronde 1 is de winst op
+de zoekdagen (versie 3).
+
+| configuratie | winst | 90 % | ronde 1 | schone dagen | dagen met kopieën | vanaf februari 2023 | seconden |
+|---|---|---|---|---|---|---|---|
+| groep A en B, trager leren | +0,0085 | +0,0067 +0,0102 | +0,0084 | +0,0078 | +0,0089 | +0,0071 | 878 |
+| alle groepen, trager leren, gewicht gedempt | +0,0084 | +0,0067 +0,0101 | +0,0098 | +0,0078 | +0,0088 | +0,0088 | 914 |
+| alle groepen, nog trager leren (0,01) | +0,0083 | +0,0065 +0,0103 | +0,0091 | +0,0071 | +0,0090 | +0,0073 | 1851 |
+| alle groepen, trager leren | +0,0081 | +0,0063 +0,0099 | +0,0089 | +0,0078 | +0,0083 | +0,0085 | 966 |
+| alle groepen, trager leren, kernen dubbel | +0,0078 | +0,0059 +0,0096 | +0,0106 | +0,0075 | +0,0078 | +0,0080 | 1005 |
+| alle groepen, instelling 7 | +0,0071 | +0,0052 +0,0091 | +0,0071 | +0,0057 | +0,0080 | +0,0061 | 470 |
+| groep A, trager leren | +0,0058 | +0,0040 +0,0077 | +0,0064 | +0,0040 | +0,0069 | +0,0036 | 703 |
+| basis, trager leren | +0,0045 | +0,0028 +0,0063 | +0,0031 | +0,0024 | +0,0058 | −0,0001 | 701 |
+| instelling 7 | +0,0032 | +0,0016 +0,0048 | +0,0035 | +0,0034 | +0,0031 | +0,0024 | 332 |
+| alle groepen, gewone leersnelheid | +0,0025 | +0,0005 +0,0046 | +0,0032 | +0,0028 | +0,0022 | +0,0033 | 297 |
+| de 100 belangrijkste kenmerken | +0,0003 | −0,0018 +0,0025 | +0,0034 | +0,0003 | +0,0001 | −0,0009 | 150 |
+
+Gepaard tegen groep A en B met trager leren (90 %-interval over de dagen): alle groepen −0,0003 [−0,0015 +0,0009],
+gewicht gedempt −0,0000 [−0,0013 +0,0012], nog trager −0,0001 [−0,0012 +0,0010], kernen dubbel −0,0007 [−0,0019
++0,0005], instelling 7 −0,0013 [−0,0027 +0,0001], alleen groep A −0,0026 [−0,0042 −0,0010].
+
+Wat dit zegt:
+
+- De winst van ronde 1 houdt stand op 728 andere dagen: de nieuwe kenmerken met trager leren geven +0,008, even veel
+  als op de zoekdagen. Dat is geen toeval.
+- De beste vijf liggen binnen 0,0007 van elkaar en geen ervan verschilt aantoonbaar van groep A en B met trager leren.
+  Wat in ronde 1 bovenop leek te komen (kernen dubbel, het gedempte gewicht, nog trager leren: +0,001 tot +0,002),
+  was toeval.
+- Groep C voegt niets toe. Groep B wel, bovenop A: +0,0026, met het interval boven 0.
+- Trager leren alleen geeft +0,0045, maar vooral op de dagen met kopieën (+0,0058) en vanaf februari 2023 niets. De
+  nieuwe kenmerken met de gewone leersnelheid geven +0,0025. Samen +0,008, en dat houdt stand op de schone dagen
+  (+0,0078) en vanaf februari 2023 (+0,0071).
+- De 100 belangrijkste kenmerken zakken naar 0. Minder kenmerken is hier niet gratis.
+
+**Ronde 3 valt samen met ronde 2.** Volgens het plan bouwt ronde 3 combinaties van wat overleefde en wint een
+combinatie alleen van haar beste onderdeel als het verschil aantoonbaar is. Die combinaties zaten al in ronde 2 (alle
+groepen met kernen dubbel, gedempt gewicht, nog trager leren of instelling 7) en geen ervan wint. De finalist is dus de
+eenvoudigste van de beste vijf: **versie 2 plus de groepen A en B, met trager leren (0,02)**. Dat zijn 275 kenmerken,
+23 minder dan met C, en dus ook minder rekenwerk op de server.
+
+### Ronde 4: de finale (gestart 19 december 2026, 19:31)
+
+De finalist naast het huidige model, op de twee dingen die buiten de zoektocht bleven: de kiesdagen van 2026 en de
+kaart. Om eerlijk te vergelijken leert het huidige model opnieuw, op dezelfde gegevens van versie 3 (de kolommen van
+versie 2, met het herstel van de radarfout). Beide leren zoals het eindmodel van fase C: 35 % van de rijen van alle
+1.094 dagen, elke tiende dag apart om af te stellen, instelling B voor 0,1 en 1 mm/u en instelling A voor 5 mm/u. De
+finalist leert met snelheid 0,02.
+
+- **2026**: de 50 kiesdagen op de stations van de steekproef, met de drempels van het leren en opnieuw afgesteld op de
+  ene helft van de dagen en gescoord op de andere, zoals op 17 december. Met het gepaarde verschil tussen finalist en
+  huidig model.
+- **De kaart**: dezelfde uitgiften als in fase C (de dagen gekozen op de kenmerken van versie 2), per jaar de modellen
+  die dat jaar niet zagen, FSS en nat oppervlak, met het gepaarde verschil in FSS op 5 km (bootstrap over de dagen).
+
+Alles in `nowcast_fasec.py` met `--ronde4` (modellen `r4_huidig`, `r4_finale` en `..._zonder_J1` enz.), en in één keer:
+
+    bash tools/toernooi_ronde4.sh        # vanuit backend, met REGEN_EXTRA=nowcast_extra_a,nowcast_extra_b
+
+Volgorde: de twee modellen op alle jaren, dan 2026 (`stations2026_ronde4.txt`, `drempel2026_ronde4.txt`), dan de zes
+modellen met een jaar apart, dan de kaart (`kaart_ronde4.txt`, de ruwe tellingen in `kaart_ronde4.pkl`). Log in
+`data/onderzoek/fasec/toernooi/ronde4.log`. Het script slaat over wat klaar is. Een model telt pas als klaar als zijn
+beschrijving (`model_<tag>.json`) er staat.
+
+Vooraf gecontroleerd: de kenmerken van A en B, opnieuw berekend zonder C op de plekken van een opgeslagen uitgifte
+(18 juni 2022), zijn precies gelijk aan wat in versie 3 staat. Alleen `bew_verschil_kmu` is leeg, omdat de vorige
+uitgifte niet wordt meegegeven. Dat was in fase C bij de kaart en 2026 ook zo, en geldt voor beide modellen. Rekentijd:
+een kaartuitgifte 80 seconden (fase C: ongeveer 22), een dag van 2026 ongeveer 150 seconden.
