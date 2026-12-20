@@ -1,7 +1,7 @@
 # Voorstel voor de lat van de toetsperiode
 
-Voorstel van Claude, 17 december 2026. **Nog niet bevestigd door Ima.** Pas na haar bevestiging komt deze tekst in
-`lat.md` te staan, en pas dan laat `meet_nowcast.py --toets` de toetsdagen toe.
+Voorstel van Claude, 17 december 2026. **Bevestigd door Ima op 20 december 2026**: de tekst staat nu in `lat.md`, met
+wat er vastligt. Dit bestand blijft staan als het voorstel zoals het was.
 
 ## Wat er getoetst wordt
 
