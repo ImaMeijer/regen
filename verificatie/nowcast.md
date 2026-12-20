@@ -1275,3 +1275,114 @@ Volgens lat.md: een tweede poging alleen op nieuwe dagen, die het meedraaien op 
 - Een nieuwe lat-afspraak voor de tweede toets: welke dagen, hoeveel, en wanneer.
 
 Wat Ima daarover beslist, komt hier.
+
+## Nieuwe dagen ophalen (20 december 2026)
+
+Ima vroeg op 20 december om het ophalen niet op 31 december te laten stoppen. De tweede poging en een later model,
+zoals een neuraal netwerk, hebben dagen nodig die niemand heeft bekeken, met de KNMI-nowcast ernaast om tegen te
+vergelijken.
+
+**Wat de taak deed.** Niets meer. De steekproef van 200 dagen was op 17 december compleet, en `ophalen` haalde alleen
+dagen van de steekproef. Alleen de einddatum verzetten had dus niets opgeleverd.
+
+**Wat er nu gebeurt.** Elke dag vanaf 12 december 2026 wordt opgehaald, zonder keuze. De steekproef is gekozen uit de
+dagen tot en met 11 december, en lat.md noemt dezelfde grens. Alle dagen, zodat niemand achteraf de dagen kan uitzoeken
+waarop een methode wint.
+
+| Wat | Script en taak | Waar |
+|---|---|---|
+| KNMI-nowcast, KNMI-menging en de gemeten radar op de 52 stations | `meet_nowcast.py ophalen`, taak "Regen - regenverwachting ophalen" | `onderzoek/nowcast/nieuw/` |
+| Radar per dag, compact | `nowcast_archief.py ophalen`, taak "Regen - archief ophalen" | `onderzoek/archief/radar/` |
+| Hoogte van de buien | dezelfde taak | `onderzoek/archief/hoogte/` |
+| HARMONIE p1, 24 runs per radardag | dezelfde taak, nieuw: rechtstreeks van het KNMI | `onderzoek/archief/harmonie/p1/` |
+
+Beide taken lopen nu tot en met 31 december 2027 (dat was 31 december 2026 en 31 januari 2027). Ze starten elk half
+uur, alleen aan de stroom, en doen niets als alles er is. Een dag is beschikbaar vanaf twee dagen later.
+
+**De nieuwe dagen blijven dicht.** Ze staan in een eigen map, zodat geen bestaand script ze meetelt. `meet_nowcast.py
+score` weigert ze tot er een tweede lat ligt in `verificatie/nowcast/lat2.md`. De eerste lat opent ze niet.
+
+**HARMONIE.** De dienst op de server haalde HARMONIE voor de steekproef en is op 17 december opgeruimd. Voor de nieuwe
+dagen haalt de laptop het zelf: per run leest hij 50 tot 160 MB en bewaart hij ongeveer 6 MB. De taak vraagt de server
+niets meer (dat deed ze nog elk half uur, zonder nut).
+
+**Een fout hersteld.** De hoogte van de buien van gisteren werd vlak na middernacht opgevraagd, als het bestand er nog
+niet is. Na drie keer vragen gaf de taak die dag voorgoed op. Zo ontbraken 16, 17 en 19 december. Nu vraagt de taak een
+dag pas als hij voorbij is, en een bestand dat er nog niet is wacht zes uur en telt niet als mislukt. De drie dagen
+worden opnieuw gehaald. 12 januari 2026 ontbreekt echt bij het KNMI.
+
+**Hoe lang bewaart het KNMI dit?** Nagevraagd op 20 december, het oudste bestand per reeks:
+
+| Reeks | Oudste bestand | Zes dagen eerder |
+|---|---|---|
+| KNMI-nowcast (`radar_forecast` 2.0) | 14 augustus 2024 | hetzelfde |
+| KNMI-menging (proefproduct) | 8 april 2025 | hetzelfde |
+| HARMONIE p1 | 7 januari 2026 | hetzelfde |
+| Radar per dag | 19 december 2018 | hetzelfde |
+| Hoogte van de buien | 2008 | |
+
+Er is in die zes dagen niets verdwenen. De nowcast en de menging blijven dus lang staan, en een dag die de laptop mist
+is later nog op te halen. Bij HARMONIE is dat niet zeker: het archief begint op 7 januari 2026, en of het KNMI daar na
+een jaar gaat opruimen, blijkt pas na 7 januari 2027. Daarom haalt de laptop HARMONIE nu op terwijl het er is. De
+menging is een proefproduct en kan stoppen. De eisen van de lat hangen daar niet van af.
+
+**Wat het kost.** Per dag ongeveer 4 GB aan verkeer en een kwartier tot een half uur, en 0,16 GB op de schijf. Dat is
+ongeveer 60 GB in een jaar. Er is 215 GB vrij.
+
+## Na de toets: de drempels uitgezocht (20 december 2026)
+
+De vraag: verwacht het model in het ene seizoen te veel regen en in het andere te weinig? Dan zou een drempel per
+seizoen helpen. Of is het de gewone schommeling van een half jaar? Script `backend/tools/nowcast_seizoen.py`, de hele
+uitvoer in `verificatie/nowcast/seizoen.txt`. Alles is verwacht/gemeten na 60 tot 120 minuten, met een interval van
+90 % (bootstrap over hele dagen).
+
+**De trainingsjaren.** Elk jaar met het model dat dat jaar niet zag (`r4_finale_zonder_J*`), en de drempels van dat
+model. Een kwart van de rijen, 1.094 dagen.
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| Alles | 1,00 [0,98 1,01] | 1,02 [0,99 1,05] |
+| Januari tot en met mei | 1,00 [0,98 1,02] | 0,98 [0,93 1,03] |
+| Juni tot en met september | 0,96 [0,94 0,99] | 1,04 [0,99 1,09] |
+| Oktober tot en met december | 1,02 [1,00 1,05] | 1,03 [0,98 1,09] |
+
+Per jaar, bij 1 mm/u, in dezelfde drie delen: 1,00, 1,05 en 1,08 (oktober 2020 tot september 2021), 0,85, 0,97 en 1,05
+(het jaar erna), 1,04, 1,13 en 0,97 (het derde jaar). Er is dus geen vast patroon per seizoen. Een deel van het jaar
+schommelt wel van jaar tot jaar, tussen 0,85 en 1,13.
+
+**2026.** De 109 dagen van de steekproef (50 kiesdagen, 59 dagen van de toets, die nu ook kiesdagen zijn), 52
+stations, het model `r4_finale`. Bij 1 mm/u:
+
+| Drempels | Alles | Januari tot en met mei | Juni tot en met september | Oktober tot en met december |
+|---|---|---|---|---|
+| Van het leren | 0,99 [0,89 1,08] | 0,78 [0,62 0,92] | 1,12 [1,03 1,20] | 1,10 [0,88 1,25] |
+| Afgesteld op januari tot en met mei (de toets) | 1,21 [1,11 1,29] | 1,00 [0,83 1,15] | 1,32 [1,23 1,42] | 1,34 [1,13 1,48] |
+| Een drempel per halfjaar, uit de trainingsjaren | 0,99 | 0,78 | 1,11 | 1,09 |
+| Afgesteld op heel 2026, kruislings over halve dagen | 1,00 | 0,81 | 1,11 | 1,11 |
+
+Bij 0,1 mm/u is het met de drempels van het leren 1,02, 1,01 en 1,03 in de drie delen.
+
+**Wat dit zegt.**
+
+- Over het hele jaar 2026 kloppen de drempels van het leren (0,99). Ze hoefden niet bijgesteld te worden.
+- De 0,78 van januari tot en met mei was de schommeling van een deel van het jaar, geen eigenschap van 2026. Het
+  bijstellen daarop (17 december, mijn voorstel) schoof het hele jaar 21 % op, en de toetsdagen 33 %.
+- De 1,33 van de toets was geen pech. Op de 59 toetsdagen is het interval 1,23 tot 1,42.
+- Een drempel per seizoen helpt niet, en afstellen op heel 2026 komt op hetzelfde uit als de drempels van het leren.
+- De raakscore hangt er nauwelijks van af: 0,332 met de drempels van het leren tegen 0,338 over de 109 dagen.
+
+**Hoe lang moet een toets zijn voor eis 3?** In de trainingsjaren, elk tijdvak van N dagen achter elkaar (elke week
+een nieuw begin), met de drempels van het leren:
+
+| Tijdvak | 0,1 mm/u, laagste en hoogste | 1 mm/u, laagste en hoogste | 1 mm/u buiten 0,8 tot 1,25 |
+|---|---|---|---|
+| 60 dagen | 0,70 tot 1,10 | 0,59 tot 1,26 | 7 % van 148 |
+| 93 dagen | 0,82 tot 1,07 | 0,73 tot 1,15 | 3 % van 144 |
+| 120 dagen | 0,85 tot 1,07 | 0,82 tot 1,14 | 0 % van 140 |
+| 180 dagen | 0,86 tot 1,06 | 0,83 tot 1,11 | 0 % van 131 |
+| 365 dagen | 0,95 tot 1,04 | 0,90 tot 1,06 | 0 % van 105 |
+
+Vanaf 120 dagen valt een model met een goede drempel niet meer door toeval buiten de band.
+
+**Het voorstel.** In `verificatie/nowcast/lat2-voorstel.md`: hetzelfde model met de drempels van het leren, alle dagen
+van 12 december 2026 tot en met 10 april 2027, dezelfde eisen, één keer open. Nog niet bevestigd door Ima.
