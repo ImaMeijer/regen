@@ -527,7 +527,7 @@ def stations_day(args):
     day_iso, tag = args
     import meet_nowcast as mn
     loaded = {name: load_final(tg) for name, tg in as_models(tag).items()}
-    s = np.load(os.path.join(mn.out_dir(), day_iso + '.npz'))
+    s = np.load(mn.day_file(dt.date.fromisoformat(day_iso)))     # de nieuwe dagen staan in een eigen map
     common = mn.Common(mn.BLEND_LAT, mn.BLEND_LON, nk.radar_grid())
     cells = [common.cell(float(a), float(b)) for a, b in zip(s['station_lat'], s['station_lon'])]
     pr = np.array([common.rows[j, i] for j, i in cells])

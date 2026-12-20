@@ -519,6 +519,8 @@ FIRST_DAY = dt.date(2025, 4, 8)          # de eerste dag van de mengverwachting
 SEEN = {dt.date(2026, 12, 1), dt.date(2026, 12, 10)}   # bekeken bij het beproeven van dit script: niet in de steekproef
 LEARN_END, CHOOSE_END = dt.date(2025, 12, 31), dt.date(2026, 5, 31)   # daarna de toetsperiode
 NEW_FROM = dt.date(2026, 12, 12)         # de nieuwe dagen: na de laatste dag waaruit de steekproef gekozen is
+NEW_LAST = dt.date(2027, 4, 10)          # de laatste dag van de tweede toets (verificatie/nowcast/lat2.md)
+NEW_OPEN = dt.date(2027, 4, 12)          # pas vanaf deze dag gaan de nieuwe dagen open: dan is 10 april er ook
 PER_SEASON, DRY_PER_SEASON = 100, 10
 WET_SHARE, SHORT_SHARE, THUNDER_HOURS = 0.02, 0.5, 3
 SEED = 20261214
@@ -830,10 +832,15 @@ def open_test_period() -> None:
 
 def open_new_days() -> None:
     """De nieuwe dagen (vanaf 12 december 2026) zijn voor de tweede toets van het model en voor de toets van een later
-    model, zoals een neuraal netwerk. Ze blijven dicht tot daarvoor een eigen lat vastligt; de eerste lat opent ze niet."""
+    model, zoals een neuraal netwerk. Ze blijven dicht tot daarvoor een eigen lat vastligt (de eerste lat opent ze niet),
+    en volgens die lat (bevestigd op 20 december 2026) tot de laatste dag van de toets er is: niemand kijkt ernaar, ook
+    niet naar de KNMI-nowcast op die dagen."""
     if not os.path.exists(LAT2):
         sys.exit('De nieuwe dagen blijven dicht. Leg eerst de lat van de tweede toets vast in verificatie/nowcast/lat2.md '
                  '(een besluit van Ima).')
+    if dt.date.today() < NEW_OPEN:
+        sys.exit(f'De nieuwe dagen blijven dicht tot {NEW_OPEN} (verificatie/nowcast/lat2.md): de tweede toets loopt tot en '
+                 f'met {NEW_LAST}, en tot dan kijkt niemand naar die dagen.')
 
 
 def main() -> None:

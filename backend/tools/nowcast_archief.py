@@ -40,6 +40,8 @@ De nieuwe dagen (sinds 20 december 2026). Voor elke dag vanaf 12 december 2026 (
 tweede toets en voor een later model) haalt de taak, na de radar en de hoogte, ook HARMONIE p1 rechtstreeks bij het KNMI
 op: per radardag 24 runs, dezelfde als voor de dagen van de steekproef, ±6 MB per run bewaard. Het KNMI heeft p1 terug
 tot 7 januari 2026; of het daar ouder dan een jaar weggooit, is niet bekend. Daarom halen we het op terwijl het er is.
+Daarna de uurgegevens van alle stations (daggegevens.knmi.nl, alle grootheden, per maand in stations/<JJJJMM>.json.gz,
+zoals de kenmerken ze lezen): een maand die nog niet rond is wordt hoogstens eens per twaalf uur opnieuw gehaald.
 
 Loopt als geplande taak "Regen - archief ophalen", elk half uur, alleen aan de stroom. Zonder internet of op een bundel
 wacht het (zoals meet_nowcast.py); het logboek is <data>/onderzoek/archief/archief.log."""
@@ -448,6 +450,7 @@ def ophalen(everything: bool, max_days: int | None) -> None:
     if not todo:
         heights(days, fails_path)       # de radar is rond: dan de hoogte van de buien
         harmonie_new(fails_path)        # en HARMONIE voor de nieuwe dagen
+        stations_new()                  # en de uurgegevens van de stations
         return
     tmp = os.path.join(settings().data_dir, 'onderzoek', 'kdp-archief')
     for leftover in glob.glob(os.path.join(tmp, '*'), include_hidden=True):
@@ -576,6 +579,61 @@ def harmonie_new(fails_path: str) -> None:
     print(f'{stamp()} harmonie p1 voor de nieuwe dagen: {n} runs opgehaald, nog {left} te gaan', flush=True)
 
 
+UURGEGEVENS = 'https://www.daggegevens.knmi.nl/klimatologie/uurgegevens'
+
+
+def station_path(month: dt.date) -> str:
+    return os.path.join(root(), 'stations', f'{month:%Y%m}.json.gz')
+
+
+def station_last(path: str) -> dt.datetime | None:
+    """Het einde van het laatste uur in een maandbestand (UTC, naief), None als het er niet is of kapot is."""
+    import gzip
+    try:
+        rows = json.load(gzip.open(path))
+    except Exception:  # noqa: BLE001
+        return None
+    return max((dt.datetime.fromisoformat(r['date'][:10]) + dt.timedelta(hours=r['hour']) for r in rows), default=None)
+
+
+def stations_new() -> None:
+    """De uurgegevens van alle stations voor de maanden met nieuwe dagen (vanaf meet_nowcast.NEW_FROM). Het KNMI zet ze
+    er met een paar dagen vertraging neer; een maand die nog niet rond is, halen we hoogstens eens per twaalf uur opnieuw.
+    Hetzelfde verzoek als waarmee het archief op 16 december 2026 is gevuld (alle stations, alle grootheden)."""
+    import gzip
+    import urllib.parse
+    import urllib.request
+    if mn.metered() or not mn.reachable():
+        return
+    today = dt.date.today()
+    m = mn.NEW_FROM.replace(day=1)
+    while m <= today:
+        nxt = (m.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        path = station_path(m)
+        last = station_last(path) if os.path.exists(path) else None
+        complete = last is not None and last >= dt.datetime(nxt.year, nxt.month, nxt.day)
+        fresh = os.path.exists(path) and time.time() - os.path.getmtime(path) < 12 * 3600
+        if not complete and not fresh:
+            end = min(nxt - dt.timedelta(days=1), today)
+            body = urllib.parse.urlencode({'stns': 'ALL', 'start': f'{m:%Y%m%d}01', 'end': f'{end:%Y%m%d}24',
+                                           'vars': 'ALL', 'fmt': 'json'}).encode()
+            try:
+                req = urllib.request.Request(UURGEGEVENS, data=body, headers={'User-Agent': 'regen-onderzoek/0.1'})
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    rows = json.loads(r.read())
+                if not isinstance(rows, list) or not rows:
+                    raise ValueError(f'geen uurgegevens in het antwoord ({str(rows)[:120]})')
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with gzip.open(path + '.part', 'wt', encoding='utf-8') as fh:
+                    json.dump(rows, fh)
+                os.replace(path + '.part', path)
+                print(f'{stamp()} stations {m:%Y-%m}: {len(rows)} uurwaarden, tot {station_last(path)}', flush=True)
+            except Exception as e:  # noqa: BLE001 - volgende keer opnieuw
+                print(f'{stamp()} stations {m:%Y-%m} mislukt: {e!r}', flush=True)
+            time.sleep(2)
+        m = nxt
+
+
 def stand() -> None:
     days = wanted_days(True)
     have = [d for d in days if day_done(d)]
@@ -596,6 +654,9 @@ def stand() -> None:
           f'{sum(1 for d in new if os.path.exists(mn.day_file(d)))}, radar {sum(1 for d in new if day_done(d))}, hoogte '
           f'{sum(1 for d in new if eth_done(d) and eth_done(d + dt.timedelta(days=1)))}, harmonie p1 '
           f'{sum(1 for r in runs if os.path.exists(nh.run_path("p1", r)))} van {len(runs)} runs')
+    if new:
+        last = station_last(station_path(new[-1].replace(day=1)))
+        print(f'stations: uurgegevens tot {last} UTC (nodig tot {new[-1] + dt.timedelta(days=1)} 09:00)')
 
 
 def main() -> None:

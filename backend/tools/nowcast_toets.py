@@ -12,11 +12,23 @@ verificatie/nowcast/lat.md (bevestigd door Ima op 20 december 2026).
 `toets` weigert zolang lat.md er niet is, als een modelbestand of de drempels een ander controlegetal hebben dan in
 lat.md staat, of als een van de scripts anders is dan in de commit die lat.md noemt. Is de toets al gedaan
 (`toets.txt` bestaat), dan toont hij alleen de uitslag. Uitkomsten in <data>/onderzoek/fasec/ (toets.npz, toets.txt).
+
+De tweede toets (verificatie/nowcast/lat2.md, bevestigd door Ima op 20 december 2026): hetzelfde model met de drempels
+van het leren (die in model_r4_finale.json), op alle nieuwe dagen van 12 december 2026 tot en met 10 april 2027.
+
+    python -I tools/nowcast_toets.py gereed2                 # per nieuwe dag: is alles er? (alleen tellen, geen scores)
+    python -I tools/nowcast_toets.py proef2 [--processen 4]  # de hele weg op kiesdagen, niets van de nieuwe dagen
+    python -I tools/nowcast_toets.py toets2 [--processen 4]  # de tweede toets, één keer, vanaf 12 april 2027
+
+`toets2` weigert zolang lat2.md er niet is, vóór 12 april 2027, als een modelbestand een ander controlegetal heeft dan
+in lat2.md staat, of als een rekenscript (SCRIPTS2) anders is dan in de commit die lat2.md noemt. De scripts die alleen
+ophalen (OPHALEN2) mogen tussendoor veranderen als het KNMI iets verandert; de toets zet elke wijziging in zijn uitvoer.
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import datetime as dt
 import hashlib
 import json
 import os
@@ -43,6 +55,14 @@ THR = (0.1, 1.0)
 METHODS = ['KNMI-nowcast', 'KNMI-menging, gemiddelde', 'KNMI-menging, één lid', 'alleen verplaatsen', 'venster (afgesteld)', 'model']
 SEASONS = {'juni tot en met september': ('06', '07', '08', '09'), 'oktober tot en met december': ('10', '11', '12')}
 KEYS = ['ob', 'knmi', 'gemidd', 'lid', 'verplaatst', 'venster_nat', 'venster_mm1', 'p0.1_finale', 'p1.0_finale', 'aandeel0.1', 'aandeel1.0']
+
+# ---- de tweede toets (lat2.md)
+FROZEN2 = ['model_r4_finale.json', 'model_r4_finale_0.1.txt', 'model_r4_finale_1.0.txt', 'model_r4_finale_5.0.txt']
+SCRIPTS2 = ['backend/tools/' + n for n in ('nowcast_toets.py', 'nowcast_fasec.py', 'nowcast_kenmerken.py', 'nowcast_kern.py',
+                                           'nowcast_extra_a.py', 'nowcast_extra_b.py')] + ['backend/regen_backend/geo.py']
+OPHALEN2 = ['backend/tools/' + n for n in ('meet_nowcast.py', 'nowcast_archief.py', 'nowcast_harmonie.py')]
+PARTS2 = {'12 december 2026 tot en met 9 februari 2027': lambda d: '2026-12-12' <= d <= '2027-02-09',
+          '10 februari tot en met 10 april 2027': lambda d: '2027-02-10' <= d <= '2027-04-10'}
 
 
 def check_env() -> None:
@@ -82,7 +102,7 @@ def toets_day(args):
     """De rijen van een dag zoals bij de kiesdagen (fc.stations_day), plus het deel van de leden van de KNMI-menging dat
     regen geeft (voor de Brier-score)."""
     rows = fc.stations_day(args)
-    s = np.load(os.path.join(mn.out_dir(), args[0] + '.npz'))
+    s = np.load(mn.day_file(dt.date.fromisoformat(args[0])))
     sl = list(s['leads'])
     index = {int(t): k for k, t in enumerate(s['issues'])}
     for r in rows:
@@ -107,8 +127,9 @@ def bereken(days: list[str], workers: int, name: str) -> str:
     return path
 
 
-def beoordeel(path: str, drempels: dict, soort: dict, title: str) -> str:
-    """De eisen van lat.md op een bestand met rijen (uitgifte en minuten vooruit) en kolommen (stations)."""
+def beoordeel(path: str, drempels: dict, soort: dict, title: str, parts: dict | None = None, lat: str = 'lat.md') -> str:
+    """De eisen van lat.md op een bestand met rijen (uitgifte en minuten vooruit) en kolommen (stations). parts: de delen
+    van eis 5 ({naam: toets op de dag als JJJJ-MM-DD}); zonder: juni tot en met september en oktober tot en met december."""
     z = np.load(path)
     dag, lead = z['dag'], z['L']
     days = sorted(np.unique(dag))
@@ -176,14 +197,14 @@ def beoordeel(path: str, drempels: dict, soort: dict, title: str) -> str:
         eisen.append((4, thr, cm30 >= ck30 - slack - 1e-12, f'na 30 minuten {cm30:.3f} tegen {ck30:.3f}' + (' (eis: niet lager)' if slack == 0 else ' (eis: hoogstens 0,01 lager)')))
     # eis 5: zomer en najaar apart, bij 0,1 mm/u
     pd_ = found[0.1][1]
-    for label, months in SEASONS.items():
-        sel = [i for i, d in enumerate(days) if d[5:7] in months]
+    for label, pick in (parts or {k: (lambda d, m=m: d[5:7] in m) for k, m in SEASONS.items()}).items():
+        sel = [i for i, d in enumerate(days) if pick(str(d))]
         if not sel:
             eisen.append((5, 0.1, None, f'{label}: geen dagen, niet na te gaan'))
             continue
         cm_, ck_ = fc.csi(pd_['model'][sel].sum(0)), fc.csi(pd_['KNMI-nowcast'][sel].sum(0))
         eisen.append((5, 0.1, cm_ > ck_, f'{label} ({len(sel)} dagen): {cm_:.3f} tegen {ck_:.3f} voor de KNMI-nowcast (eis: hoger)'))
-    lines.append('De eisen van lat.md (CSI na 60 tot 120 minuten tenzij anders vermeld):')
+    lines.append(f'De eisen van {lat} (CSI na 60 tot 120 minuten tenzij anders vermeld):')
     for nr, thr, ok, why in eisen:
         mark = 'niet na te gaan' if ok is None else 'gehaald' if ok else 'NIET GEHAALD'
         lines.append(f'  eis {nr}, {thr} mm/u: {mark}. {why}')
@@ -200,12 +221,96 @@ def soorten() -> dict:
     return {r['dag']: r['soort'] for r in csv.DictReader(open(mn.SAMPLE, encoding='utf-8'))}
 
 
+# ---------------------------------------------------------------- de tweede toets
+def check_frozen2() -> str:
+    """Wat lat2.md vastlegt, moet zo op de schijf staan. Geeft de wijzigingen in de ophaalscripts sinds die commit terug
+    (die mogen, maar komen in de uitvoer)."""
+    mn.open_new_days()
+    text = open(mn.LAT2, encoding='utf-8').read()
+    for name in FROZEN2:
+        m = re.search(re.escape(name) + r'`?\s*\|?\s*`?([0-9a-f]{64})', text)
+        if not m:
+            raise SystemExit(f'lat2.md noemt geen controlegetal voor {name}: de toets gaat niet open.')
+        if sha256(os.path.join(fc.out_dir(), name)) != m.group(1):
+            raise SystemExit(f'{name} is anders dan in lat2.md is vastgelegd: de toets gaat niet open.')
+    m = re.search(r'commit `([0-9a-f]{7,40})`', text)
+    if not m:
+        raise SystemExit('lat2.md noemt geen commit van de scripts: de toets gaat niet open.')
+    if subprocess.run(['git', '-C', REPO, 'diff', '--quiet', m.group(1), '--', *SCRIPTS2]).returncode != 0:
+        raise SystemExit(f'De rekenscripts zijn veranderd sinds commit {m.group(1)}: de toets gaat niet open.')
+    log = subprocess.run(['git', '-C', REPO, 'log', '--format=%h %ad %s', '--date=short', f'{m.group(1)}..HEAD', '--', *OPHALEN2],
+                         capture_output=True, text=True, encoding='utf-8').stdout.strip()
+    dirty = subprocess.run(['git', '-C', REPO, 'diff', '--stat', 'HEAD', '--', *OPHALEN2], capture_output=True, text=True,
+                           encoding='utf-8').stdout.strip()
+    print(f'Vastgelegd en gecontroleerd: {len(FROZEN2)} bestanden en de rekenscripts van commit {m.group(1)}.', flush=True)
+    return ('Wijzigingen in de ophaalscripts sinds commit ' + m.group(1) + ': '
+            + ('geen.' if not log and not dirty else '\n' + '\n'.join(x for x in (log, dirty) if x)))
+
+
+def soorten2(days: list[str]) -> dict:
+    """Buiig, aaneengesloten of droog per dag, met dezelfde regel als de steekproef (meet_nowcast.kind_of), uit de
+    uurgegevens van de stations in het archief."""
+    import gzip
+    import nowcast_archief as na
+    obs = {}
+    for key in sorted({d[:4] + d[5:7] for d in days} | {(dt.date.fromisoformat(d) + dt.timedelta(days=1)).strftime('%Y%m') for d in days}):
+        path = os.path.join(na.root(), 'stations', key + '.json.gz')
+        if not os.path.exists(path):
+            continue
+        for r in json.load(gzip.open(path)):
+            if r.get('RH') is not None:
+                end = dt.datetime.fromisoformat(r['date'][:10]) + dt.timedelta(hours=r['hour'])
+                obs.setdefault(end, {})[r['station_code']] = (r['RH'], r.get('DR'), r.get('O'))
+    out = {}
+    for d in days:
+        f = mn.day_features(obs, dt.date.fromisoformat(d))
+        out[d] = mn.kind_of(f) if f else 'onbekend'
+    return out
+
+
+def gereed2() -> None:
+    """Per nieuwe dag van de tweede toets: is alles er wat het model en de toets nodig hebben? Alleen of de bestanden er
+    zijn; er wordt niets uitgerekend en niets geteld."""
+    import nowcast_archief as na
+    import nowcast_harmonie as nh
+    days = [d for d in mn.new_days() if d <= mn.NEW_LAST]
+    total = (mn.NEW_LAST - mn.NEW_FROM).days + 1
+    last_st = na.station_last(na.station_path(days[-1].replace(day=1))) if days else None
+    missing = {}
+    for d in days:
+        why = []
+        if not os.path.exists(mn.day_file(d)):
+            why.append('KNMI-verwachtingen')
+        if not na.day_done(d):
+            why.append('radar')
+        if not (na.eth_done(d) and na.eth_done(d + dt.timedelta(days=1))):
+            why.append('hoogte')
+        runs = [r for r, _ in nh.p1_runs([d])]
+        n_runs = sum(1 for r in runs if os.path.exists(nh.run_path('p1', r)))
+        if n_runs < len(runs):
+            why.append(f'HARMONIE {n_runs} van {len(runs)} runs')
+        if last_st is None or last_st < dt.datetime(d.year, d.month, d.day, 8) + dt.timedelta(days=1):
+            why.append('stations')
+        if why:
+            missing[d] = why
+    print(f'Tweede toets: {len(days)} van de {total} dagen zijn voorbij (tot en met eergisteren), '
+          f'{len(days) - len(missing)} daarvan compleet.')
+    for d, why in missing.items():
+        print(f'  {d}: ontbreekt {", ".join(why)}')
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['proef', 'toets'])
+    ap.add_argument('wat', choices=['proef', 'toets', 'gereed2', 'proef2', 'toets2'])
     ap.add_argument('--processen', type=int, default=4)
     a = ap.parse_args()
+    if a.wat == 'gereed2':
+        gereed2()
+        return
     check_env()
+    if a.wat in ('proef2', 'toets2'):
+        toets2(a)
+        return
     sample = list(csv.DictReader(open(mn.SAMPLE, encoding='utf-8')))
     with open(os.path.join(fc.out_dir(), DREMPELS), encoding='utf-8') as fh:
         drempels = json.load(fh)
@@ -237,6 +342,53 @@ def main() -> None:
     if not os.path.exists(path):          # na een onderbreking tijdens het samenvatten: niet opnieuw rekenen
         path = bereken(days, a.processen, 'toets')
     text = beoordeel(path, drempels, soorten(), f'De toets (verificatie/nowcast/lat.md): de finalist van het toernooi op de toetsdagen van de steekproef')
+    print(text)
+    with open(done, 'w', encoding='utf-8') as fh:
+        fh.write(text + '\n')
+
+
+
+def toets2(a) -> None:
+    meta = fc.load_final('r4_finale')[1]
+    leren = {'finale': meta['drempels'], 'venster': meta['venster']}       # de drempels van het leren (lat2.md)
+    sample = list(csv.DictReader(open(mn.SAMPLE, encoding='utf-8')))
+    if a.wat == 'proef2':
+        # 1. de hele weg op twee kiesdagen: rijen uitrekenen via mn.day_file, met de drempels van het leren
+        keuze = [r['dag'] for r in sample if r['deel'] == 'keuze' and os.path.exists(mn.day_file(dt.date.fromisoformat(r['dag'])))][:2]
+        path = bereken(keuze, min(a.processen, 2), 'toets2_proef')
+        parts = {f'alleen {d}': (lambda x, d=d: x == d) for d in keuze}
+        text = beoordeel(path, leren, soorten2(keuze), f'Proef 2: twee kiesdagen ({", ".join(keuze)}), drempels van het leren',
+                         parts=parts, lat='lat2.md')
+        # 2. de oude toetsdagen (nu kiesdagen) met de drempels van het leren: vergelijk verificatie/nowcast.md,
+        #    "Waarom te nat" (bij 1 mm/u CSI 0,351 en verwacht/gemeten 1,11)
+        text2 = beoordeel(os.path.join(fc.out_dir(), 'toets.npz'), leren, soorten(),
+                          'Proef 2: de dagen van de eerste toets (nu kiesdagen), drempels van het leren', lat='lat2.md')
+        # 3. de indeling in soorten uit het archief tegen die van de steekproef
+        old = {r['dag']: r['soort'] for r in sample if r['deel'] != 'leer'}
+        new = soorten2(sorted(old))
+        same = sum(1 for d in old if new[d] == old[d])
+        text3 = f'Proef 2: de soort dag uit de uurgegevens van het archief is op {same} van de {len(old)} dagen van 2026 dezelfde als in de steekproef.'
+        out = '\n\n'.join((text, text2, text3))
+        print(out)
+        with open(os.path.join(fc.out_dir(), 'toets2_proef.txt'), 'w', encoding='utf-8') as fh:
+            fh.write(out + '\n')
+        return
+    done = os.path.join(fc.out_dir(), 'toets2.txt')
+    if os.path.exists(done):
+        print('De tweede toets is al gedaan. De uitslag:\n')
+        print(open(done, encoding='utf-8').read())
+        return
+    changes = check_frozen2()
+    total = (mn.NEW_LAST - mn.NEW_FROM).days + 1
+    days = [d.isoformat() for d in mn.new_days() if d <= mn.NEW_LAST and os.path.exists(mn.day_file(d))]
+    print(f'De tweede toets gaat open: {len(days)} van de {total} dagen.', flush=True)
+    path = os.path.join(fc.out_dir(), 'toets2.npz')
+    if not os.path.exists(path):          # na een onderbreking tijdens het samenvatten: niet opnieuw rekenen
+        path = bereken(days, a.processen, 'toets2')
+    text = beoordeel(path, leren, soorten2(days), f'De tweede toets (verificatie/nowcast/lat2.md): het model van het toernooi '
+                     f'met de drempels van het leren, op {len(days)} van de {total} dagen van 12 december 2026 tot en met 10 april 2027',
+                     parts=PARTS2, lat='lat2.md')
+    text += '\n\n' + changes
     print(text)
     with open(done, 'w', encoding='utf-8') as fh:
         fh.write(text + '\n')
