@@ -1447,3 +1447,29 @@ drempel voor elke methode zo dat evenveel nat verwacht wordt als er nat was. Daa
 
 Een proef op twee maanden per jaar (twee rondes leren, 97.000 rijen) gaf op oktober en november 2022: netwerk 0,511 en
 0,302, beslisbomen 0,542 en 0,331, venster 0,476 en 0,263. Dat is alleen een proef van de keten.
+
+### Tussenstand N2: het eerste toetsjaar (20 december 2026, 23:38)
+
+Het netwerk leerde op J1 en J2 (594.716 rijen, 6 rondes van ruim 8 minuten, de beste was ronde 5) en werd beoordeeld
+op J3 (oktober 2022 tot en met september 2023, 364 dagen, 169.980 rijen na 60 tot 120 minuten). De beslisbomen zijn
+`r4_finale_zonder_J3`, op dezelfde rijen.
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| Beslisbomen | 0,567 | 0,357 |
+| Netwerk | 0,562 | 0,352 |
+| Netwerk min beslisbomen | −0,005 [−0,009 −0,001] | −0,006 [−0,013 +0,002] |
+| Menging van beide (gewicht kruislings gekozen) | 0,571 | 0,357 |
+| Menging min beslisbomen | +0,005 [+0,003 +0,007] | +0,000 [−0,005 +0,005] |
+| Venster | 0,512 | 0,286 |
+| Alleen verplaatsen | 0,482 | 0,248 |
+
+- Het netwerk komt tot op 0,005 à 0,006 van de beslisbomen, met een derde van hun rijen en zonder de stations en de
+  uitgerekende kenmerken van de bui.
+- Het is zwakker in het eerste half uur (0,765 tegen 0,801 na 15 minuten bij 0,1 mm/u) en even goed na anderhalf tot
+  twee uur.
+- De menging wint bij 0,1 mm/u: het netwerk ziet iets wat de beslisbomen missen. Bij 1 mm/u niet.
+- Brier-score bij 0,1 mm/u: netwerk 0,0355, beslisbomen 0,0345. Het netwerk verwacht iets te vaak regen
+  (gemiddelde kans 1,08 en 1,19 keer hoe vaak het regende).
+
+De andere jaren en de variant met alle kenmerken volgen in de nacht.

@@ -32,7 +32,8 @@ En een menging van netwerk en beslisbomen, met het gewicht gekozen op de ene hel
     python -I tools/nowcast_netwerk.py stand                                    # de vergelijking, naar netwerk/stand.txt
 
 De variant `alles` krijgt naast de beelden alle 275 kenmerken van de beslisbomen in plaats van de paar getallen: voegen
-de beelden binnen één model nog iets toe?
+de beelden binnen één model nog iets toe? De variant `half` is het gewone netwerk met de helft van de leerrijen: hoeveel
+hangt het af van de hoeveelheid data (en wat zou meer data opleveren)?
 
 Alleen de trainingsjaren; 2026 en de nieuwe dagen komen hier niet voor."""
 from __future__ import annotations
@@ -298,6 +299,8 @@ def leer(test: str, rounds: int, threads: int, variant: str = 'beeld') -> None:
     tr = np.flatnonzero((year != test) & good & ~np.isin(day, val_days))
     va = np.flatnonzero((year != test) & good & np.isin(day, val_days))
     te = np.flatnonzero(year == test)
+    if variant == 'half':          # de helft van de leerrijen, een vaste trekking
+        tr = tr[np.random.default_rng(SEED + 1).random(len(tr)) < 0.5]
     # de getallen: gemiddelde en spreiding van de leerrijen, ontbrekend = 0, plus een vlag als HARMONIE ontbreekt
     mu = np.nanmean(sc[tr], 0)
     sd = np.nanstd(sc[tr], 0) + 1e-6
@@ -433,6 +436,7 @@ def stand() -> None:
     opzet = json.load(open(os.path.join(root(), 'opzet.json'), encoding='utf-8'))
     lines.append(f'Leerdata: {opzet["deel"]:.0%} van de rijen van de kenmerken (versie 3), {len(z["idx"])} rijen, uitsneden van '
                  f'{SIZE} x {SIZE} cellen van {CELL} km, kanalen: {", ".join(CHANNELS)}.')
+    pooled = {}
     for test in tests:
         v = np.load(os.path.join(root(), f'voorspelling_{test}.npz'))
         ix = v['rijen']
@@ -451,11 +455,12 @@ def stand() -> None:
             scores = {'beslisbomen (r4_finale)': bz['p' + k][ix], 'netwerk': v['p' + k],
                       'venster': base['venster_nat' if thr < 1 else 'venster_mm1'][ix],
                       'alleen verplaatsen': base['r_bron'][ix]}
-            alles = os.path.join(root(), f'voorspelling_alles_{test}.npz')
-            if os.path.exists(alles):
-                va_ = np.load(alles)
-                assert np.array_equal(va_['rijen'], ix)
-                scores['netwerk met alle kenmerken'] = va_['p' + k]
+            for var, label in (('alles', 'netwerk met alle kenmerken'), ('half', 'netwerk, de helft van de rijen')):
+                path_ = os.path.join(root(), f'voorspelling_{var}_{test}.npz')
+                if os.path.exists(path_):
+                    va_ = np.load(path_)
+                    assert np.array_equal(va_['rijen'], ix)
+                    scores[label] = va_['p' + k]
             # menging: gewicht op de ene helft van de dagen kiezen, op de andere tellen
             lb, ln = logit(scores['beslisbomen (r4_finale)']), logit(scores['netwerk'])
             mix = np.zeros(len(ix), np.float32)
@@ -487,7 +492,7 @@ def stand() -> None:
                     per_lead.append(csi(counts(fc_[m], ob[m], w[m])))
                 pd_[nm] = per_day(days, day[late], fc_[late], ob[late], w[late])
                 extra = ''
-                if nm in ('beslisbomen (r4_finale)', 'netwerk', 'netwerk met alle kenmerken'):
+                if nm in ('beslisbomen (r4_finale)', 'netwerk', 'netwerk met alle kenmerken', 'netwerk, de helft van de rijen'):
                     p = np.clip(s[late], 1e-6, 1 - 1e-6)
                     o = ob[late].astype(np.float64)
                     brier = float((w[late] * (p - o) ** 2).sum() / w[late].sum())
@@ -496,9 +501,22 @@ def stand() -> None:
                 lines.append(f'    {nm:42s} CSI {csi(pd_[nm].sum(0)):.3f}   per minuten vooruit ' + ' '.join(f'{c:.3f}' for c in per_lead) + extra)
             ref = pd_['beslisbomen (r4_finale)']
             for nm in pd_:
+                pooled.setdefault(thr, {}).setdefault(nm.split(' (gewicht')[0], {})[test] = pd_[nm]
+            for nm in pd_:
                 if nm != 'beslisbomen (r4_finale)':
                     d, lo, hi = boot(pd_[nm], ref)
                     lines.append(f'    {nm} min beslisbomen: {d:+.3f} [{lo:+.3f} {hi:+.3f}]')
+    if len(tests) > 1:
+        lines += ['', f'ALLE TOETSJAREN SAMEN ({", ".join(tests)}): elke dag met het model dat dat jaar niet zag.']
+        for thr, by_name in pooled.items():
+            lines.append(f'  {thr} mm/u')
+            ref = np.concatenate([by_name['beslisbomen (r4_finale)'][t] for t in tests])
+            for nm, per_test in by_name.items():
+                if set(per_test) != set(tests):
+                    continue
+                a = np.concatenate([per_test[t] for t in tests])
+                d = '' if nm.startswith('beslisbomen') else '   min beslisbomen {:+.3f} [{:+.3f} {:+.3f}]'.format(*boot(a, ref))
+                lines.append(f'    {nm:42s} CSI {csi(a.sum(0)):.3f}{d}')
     text = '\n'.join(lines)
     print(text)
     with open(os.path.join(root(), 'stand.txt'), 'w', encoding='utf-8') as fh:
@@ -513,7 +531,7 @@ def main() -> None:
     ap.add_argument('--test', default='J3', choices=list(YEARS))
     ap.add_argument('--rondes', type=int, default=8)
     ap.add_argument('--draden', type=int, default=8)
-    ap.add_argument('--variant', default='beeld', choices=['beeld', 'alles'])
+    ap.add_argument('--variant', default='beeld', choices=['beeld', 'alles', 'half'])
     a = ap.parse_args()
     if a.wat == 'leerdata':
         leerdata(a.deel, a.processen)
