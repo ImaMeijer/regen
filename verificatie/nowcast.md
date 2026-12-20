@@ -1386,3 +1386,64 @@ Vanaf 120 dagen valt een model met een goede drempel niet meer door toeval buite
 
 **Het voorstel.** In `verificatie/nowcast/lat2-voorstel.md`: hetzelfde model met de drempels van het leren, alle dagen
 van 12 december 2026 tot en met 10 april 2027, dezelfde eisen, één keer open. Nog niet bevestigd door Ima.
+
+## De lat van de tweede toets bevestigd (20 december 2026, avond)
+
+Ima ging akkoord met het voorstel ("Ik ga akkoord"). De tekst staat in `verificatie/nowcast/lat2.md`: hetzelfde model
+met de drempels van het leren, alle dagen van 12 december 2026 tot en met 10 april 2027, dezelfde eisen, eis 5 over
+de twee helften. Eén keer open, op of na 12 april 2027.
+
+**Wat er vastligt.** De vier modelbestanden met dezelfde controlegetallen als in `lat.md` (het model is bit voor bit
+hetzelfde). De drempels zitten in `model_r4_finale.json`. De rekenscripts liggen vast op commit `6b03f7216eb2`. De
+ophaalscripts mogen nog veranderen als het KNMI iets verandert. Elke wijziging komt hier en in de uitvoer van de
+toets.
+
+**Het slot.** `meet_nowcast.py score` en `nowcast_toets.py toets2` weigeren de nieuwe dagen vóór 12 april 2027, ook nu
+`lat2.md` er is. `nowcast_toets.py gereed2` telt alleen of de bestanden er zijn.
+
+**De proef** (`verificatie/nowcast/toets2_proef.txt`), alleen op kiesdagen:
+
+- De hele weg op twee kiesdagen werkt, ook het vinden van een dag in de map van de nieuwe dagen.
+- Op de 59 dagen van de eerste toets (nu kiesdagen) geeft het script met de drempels van het leren precies de
+  getallen van "Waarom te nat": bij 1 mm/u CSI 0,351 en verwacht/gemeten 1,11.
+- De soort dag (buiig, aaneengesloten, droog) uit de uurgegevens in het archief is op alle 109 dagen van 2026 dezelfde
+  als in de steekproef. Zo kan de toets ook de nieuwe dagen indelen.
+
+**Nog een gat in het ophalen, gedicht.** Het model gebruikt de uurgegevens van de stations (de st_-kenmerken). Die
+waren op 16 december één keer opgehaald, tot en met 13 december. Nu haalt de taak ze ook op: per maand, een maand die
+nog niet rond is hoogstens eens per twaalf uur opnieuw. Het KNMI zet ze er met ongeveer een dag vertraging neer. Bij
+het opnieuw halen van december bleken 73 van de ruim 86.000 waarden sinds 16 december door het KNMI nagecorrigeerd.
+
+## Het neurale netwerk, stap N1 en N2 (20 en 21 december 2026)
+
+Ima vroeg op 20 december om stap N1 en N2 meteen 's nachts uit te voeren. PyTorch 2.16 (alleen de processor) staat
+sinds 20 december 22:20 op de laptop, als deel van de groep `onderzoek` in `backend/pyproject.toml`. Script:
+`backend/tools/nowcast_netwerk.py`, N2 in één keer met `backend/tools/netwerk_n2.sh`.
+
+**N1, de leerdata.** Dezelfde rijen als de beslisbomen (plek, uitgifte, minuten vooruit), een tiende van de rijen van
+de kenmerken van versie 3, uit de drie trainingsjaren. Per rij zes uitsneden van 32 bij 32 cellen van 2 km:
+
+| Kanaal | Wat |
+|---|---|
+| 0 tot en met 3 | De radar nu, 15, 30 en 60 minuten terug, meebewegend: rond het stukje lucht dat op het doeltijdstip boven de plek is |
+| 4 | De radar nu, rond de plek zelf |
+| 5 | De hoogte van de buien nu, rond het bronpunt |
+
+Daarnaast een paar getallen: minuten vooruit, de verplaatsing, de tijd van de dag en het jaar, de plek, en HARMONIE
+(de 39 h_-kenmerken). Het netwerk ziet dus de radar en de hoogte als beeld, en HARMONIE alleen als getallen.
+
+Het bronpunt komt uit de beweging die al in de kenmerken staat: plek min beweging maal tijd. Op 4 juli 2021
+nagerekend: de regen in het midden van het meebewegende beeld komt in 96 van de 100 gevallen overeen met die bij het
+bronpunt van de kenmerken (samenhang 0,96). Een dag kost 3 seconden.
+
+**N2, het netwerk.** Een klein convolutienetwerk met ongeveer 210.000 gewichten en twee uitkomsten: de kans op 0,1 en
+op 1 mm/u. Het leert op twee jaren en wordt beoordeeld op het derde, net als de beslisbomen (`r4_finale_zonder_J*`,
+die leerden op 35 % van de rijen, het netwerk op 10 %). Vergeleken op dezelfde rijen, na 60 tot 120 minuten, met de
+drempel voor elke methode zo dat evenveel nat verwacht wordt als er nat was. Daarnaast:
+
+- een menging van netwerk en beslisbomen, met het gewicht gekozen op de ene helft van de dagen en geteld op de andere.
+  Wint die, dan ziet het netwerk iets wat de beslisbomen missen.
+- een variant die naast de beelden alle 275 kenmerken van de beslisbomen krijgt.
+
+Een proef op twee maanden per jaar (twee rondes leren, 97.000 rijen) gaf op oktober en november 2022: netwerk 0,511 en
+0,302, beslisbomen 0,542 en 0,331, venster 0,476 en 0,263. Dat is alleen een proef van de keten.
