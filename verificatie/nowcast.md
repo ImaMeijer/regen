@@ -1207,3 +1207,71 @@ hele kaart (fase D) telt het wel.
 
 Volgende stap volgens het plan: Ima bevestigt de lat (`verificatie/nowcast/lat-voorstel.md`), daarna gaat de
 toetsperiode één keer open, met de finalist.
+
+## De toets (20 december 2026)
+
+Ima bevestigde de lat op 20 december ("Lat akkoord"). De tekst staat in `verificatie/nowcast/lat.md`, met de
+controlegetallen van de modelbestanden en de drempels en de commit van de scripts (`c0283f8677aa`). De toets is gedaan
+met `backend/tools/nowcast_toets.py toets`, dat dit alles eerst controleerde. Voor het openen draaide hetzelfde script
+op de kiesdagen van ronde 4 en gaf daar precies de getallen van `stations2026_ronde4.txt`. De hele uitvoer staat in
+`verificatie/nowcast/toets.txt`.
+
+59 dagen (2 juni tot en met 11 december 2026), 1.311 uitgiften, 340.619 keer een station na 60 tot 120 minuten. CSI
+na 60 tot 120 minuten en verwacht gedeeld door gemeten:
+
+| | 0,1 mm/u | verwacht/gemeten | 1 mm/u | verwacht/gemeten |
+|---|---|---|---|---|
+| KNMI-nowcast | 0,443 | 0,85 | 0,241 | 0,77 |
+| KNMI-menging, gemiddelde | 0,473 | 1,23 | 0,276 | 1,00 |
+| KNMI-menging, één lid | 0,429 | 0,92 | 0,216 | 0,90 |
+| Alleen verplaatsen | 0,448 | 0,91 | 0,243 | 0,81 |
+| Venster (afgesteld) | 0,486 | 0,95 | 0,284 | 1,03 |
+| Model | **0,540** | 1,00 | **0,352** | **1,33** |
+
+De eisen:
+
+| Eis | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| 1. Minstens 10 % beter dan de KNMI-nowcast, interval boven 0 | +22 %, +0,097 [+0,088 +0,106]. Gehaald | +46 %, +0,112 [+0,096 +0,126]. Gehaald |
+| 2. Minstens +0,02 boven het venster | +0,054 [+0,047 +0,062]. Gehaald | +0,068 [+0,057 +0,080]. Gehaald |
+| 3. Verwacht/gemeten tussen 0,8 en 1,25 | 1,00. Gehaald | **1,33. Niet gehaald** |
+| 4. Na 30 minuten niet slechter dan de KNMI-nowcast | 0,710 tegen 0,654. Gehaald | 0,550 tegen 0,478. Gehaald |
+| 5. Juni tot en met september en oktober tot en met december apart beter dan de KNMI-nowcast | 0,524 tegen 0,421 en 0,556 tegen 0,466. Gehaald | (geen eis) |
+
+**Uitkomst: de lat is niet gehaald.** Negen van de tien delen wel, ruim, maar bij 1 mm/u verwacht het model 33 % vaker
+regen dan er valt, en de grens was 25 %. Zo was het afgesproken: alle vijf de eisen moeten gehaald worden. Volgens
+lat.md komt het model op deze basis niet in de app, worden de toetsdagen gewone kiesdagen, en kan een tweede poging
+alleen op nieuwe dagen.
+
+Gemeld zonder eis:
+
+- Buiige dagen (31): 0,464 en 0,300 voor het model, 0,359 en 0,198 voor de KNMI-nowcast, 0,402 en 0,230 voor het
+  venster. Aaneengesloten regen (24): 0,597 en 0,393, tegen 0,508 en 0,276 en 0,550 en 0,329.
+- Tegen het gemiddelde van de KNMI-menging: +0,067 [+0,058 +0,077] en +0,076 [+0,065 +0,089].
+- Brier-score na 60 tot 120 minuten: model 0,0545 en 0,0232, KNMI-menging (deel van de leden met regen) 0,0668 en
+  0,0273, KNMI-nowcast als ja of nee 0,0939 en 0,0396.
+- Het vals alarm bij 1 mm/u is 0,54, even hoog als bij de KNMI-nowcast (0,55). Het model verwacht vaker regen en
+  vindt daardoor veel meer van de regen die valt (trefkans 0,61 tegen 0,34).
+
+### Waarom te nat (uitgezocht na de toets, telt niet mee)
+
+- Met de drempels van het leren (2020 tot 2023) was verwacht/gemeten bij 1 mm/u op deze dagen 1,11, bij dezelfde CSI
+  (0,351 tegen 0,352). In juni tot en met september 1,12, in oktober tot en met december 1,10.
+- De kansen van het model kloppen hier: gemiddeld 0,036 tegen 3,7 % van de keren nat.
+- Het te natte komt dus van het bijstellen van de drempels op de kiesdagen van januari tot en met mei 2026 (17
+  december, en opnieuw in ronde 4). Daar was het model bij 1 mm/u te droog (0,78), dus gingen de drempels omlaag. In
+  juni tot en met december was dat niet nodig. Vijf maanden winter en voorjaar waren te weinig om de drempel voor een
+  heel jaar op af te stellen. Het venster had dat probleem niet (1,03).
+- Dit verandert de uitslag niet. Achteraf de drempels van het leren kiezen omdat die hier beter uitkomen, is precies
+  wat een toets moet voorkomen.
+
+### Wat nu
+
+Volgens lat.md: een tweede poging alleen op nieuwe dagen, die het meedraaien op de server oplevert. Daarvoor eerst:
+
+- De drempel niet meer afstellen op een deel van het jaar. Of de drempels van het leren houden, of afstellen op een
+  heel jaar 2026 (de kiesdagen en de oude toetsdagen samen), of een drempel per seizoen.
+- Het model laten meedraaien op de server, zonder dat de app het toont. Dat levert de nieuwe dagen.
+- Een nieuwe lat-afspraak voor de tweede toets: welke dagen, hoeveel, en wanneer.
+
+Wat Ima daarover beslist, komt hier.

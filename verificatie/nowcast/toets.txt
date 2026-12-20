@@ -1,0 +1,48 @@
+De toets (verificatie/nowcast/lat.md): de finalist van het toernooi op de toetsdagen van de steekproef
+59 dagen, 1311 uitgiften, 340619 keer een station na 60 tot 120 min.
+Waarheid: de radar zoals de steekproef hem mat. Intervallen 90 %, bootstrap over hele dagen.
+
+0.1 mm/u. CSI per minuten vooruit (15, 30, 45, 60, 75, 90, 105, 120), dan 60 tot 120 min samen: CSI, trefkans, vals alarm, verwacht/gemeten
+  KNMI-nowcast               0.770  0.654  0.579  0.519  0.469  0.440  0.411  0.381   | 0.443  0.57  0.33  0.85
+  KNMI-menging, gemiddelde   0.753  0.656  0.592  0.537  0.491  0.472  0.451  0.422   | 0.473  0.71  0.42  1.23
+  KNMI-menging, één lid      0.715  0.614  0.546  0.496  0.449  0.429  0.401  0.375   | 0.429  0.58  0.37  0.92
+  alleen verplaatsen         0.774  0.662  0.584  0.523  0.474  0.446  0.419  0.384   | 0.448  0.59  0.35  0.91
+  venster (afgesteld)        0.784  0.679  0.604  0.549  0.507  0.486  0.460  0.431   | 0.486  0.64  0.33  0.95
+  model                      0.803  0.710  0.653  0.598  0.556  0.540  0.520  0.491   | 0.540  0.70  0.30  1.00
+  model min KNMI-nowcast +0.097 [+0.088 +0.106], +22 %
+  model min venster +0.054 [+0.047 +0.062]
+  model min KNMI-menging, gemiddelde +0.067 [+0.058 +0.077]
+  buiig (31 dagen): KNMI-nowcast 0.359, KNMI-menging, gemiddelde 0.397, KNMI-menging, één lid 0.359, alleen verplaatsen 0.365, venster (afgesteld) 0.402, model 0.464
+  aaneengesloten (24 dagen): KNMI-nowcast 0.508, KNMI-menging, gemiddelde 0.534, KNMI-menging, één lid 0.484, alleen verplaatsen 0.514, venster (afgesteld) 0.550, model 0.597
+  droog (4 dagen): KNMI-nowcast 0.056, KNMI-menging, gemiddelde 0.067, KNMI-menging, één lid 0.000, alleen verplaatsen 0.043, venster (afgesteld) 0.000, model 0.000
+  Brier-score model 0.0545, KNMI-nowcast 0.0939, KNMI-menging, deel van de leden 0.0668 (klimatologie 0.131 nat)
+
+1.0 mm/u. CSI per minuten vooruit (15, 30, 45, 60, 75, 90, 105, 120), dan 60 tot 120 min samen: CSI, trefkans, vals alarm, verwacht/gemeten
+  KNMI-nowcast               0.624  0.478  0.374  0.308  0.268  0.237  0.208  0.187   | 0.241  0.34  0.55  0.77
+  KNMI-menging, gemiddelde   0.611  0.499  0.408  0.348  0.302  0.273  0.238  0.222   | 0.276  0.43  0.57  1.00
+  KNMI-menging, één lid      0.498  0.388  0.303  0.259  0.241  0.212  0.192  0.178   | 0.216  0.34  0.62  0.90
+  alleen verplaatsen         0.622  0.482  0.375  0.315  0.274  0.238  0.206  0.188   | 0.243  0.35  0.56  0.81
+  venster (afgesteld)        0.644  0.508  0.409  0.355  0.316  0.280  0.245  0.232   | 0.284  0.45  0.56  1.03
+  model                      0.670  0.550  0.480  0.423  0.382  0.349  0.315  0.304   | 0.352  0.61  0.54  1.33
+  model min KNMI-nowcast +0.112 [+0.096 +0.126], +46 %
+  model min venster +0.068 [+0.057 +0.080]
+  model min KNMI-menging, gemiddelde +0.076 [+0.065 +0.089]
+  buiig (31 dagen): KNMI-nowcast 0.198, KNMI-menging, gemiddelde 0.218, KNMI-menging, één lid 0.171, alleen verplaatsen 0.199, venster (afgesteld) 0.230, model 0.300
+  aaneengesloten (24 dagen): KNMI-nowcast 0.276, KNMI-menging, gemiddelde 0.325, KNMI-menging, één lid 0.253, alleen verplaatsen 0.279, venster (afgesteld) 0.329, model 0.393
+  droog (4 dagen): KNMI-nowcast 0.000, KNMI-menging, gemiddelde 0.000, KNMI-menging, één lid 0.000, alleen verplaatsen 0.000, venster (afgesteld) 0.000, model 0.000
+  Brier-score model 0.0232, KNMI-nowcast 0.0396, KNMI-menging, deel van de leden 0.0273 (klimatologie 0.037 nat)
+
+De eisen van lat.md (CSI na 60 tot 120 minuten tenzij anders vermeld):
+  eis 1, 0.1 mm/u: gehaald. 0.540 tegen 0.443, +22 % (eis +10 %), verschil +0.097 [+0.088 +0.106] (eis: boven 0)
+  eis 2, 0.1 mm/u: gehaald. +0.054 [+0.047 +0.062] (eis: +0,02, interval boven 0)
+  eis 3, 0.1 mm/u: gehaald. verwacht/gemeten 1.00 (eis: 0,8 tot 1,25)
+  eis 1, 1.0 mm/u: gehaald. 0.352 tegen 0.241, +46 % (eis +10 %), verschil +0.112 [+0.096 +0.126] (eis: boven 0)
+  eis 2, 1.0 mm/u: gehaald. +0.068 [+0.057 +0.080] (eis: +0,02, interval alleen gemeld)
+  eis 3, 1.0 mm/u: NIET GEHAALD. verwacht/gemeten 1.33 (eis: 0,8 tot 1,25)
+  eis 4, 0.1 mm/u: gehaald. na 30 minuten 0.710 tegen 0.654 (eis: niet lager)
+  eis 4, 1.0 mm/u: gehaald. na 30 minuten 0.550 tegen 0.478 (eis: hoogstens 0,01 lager)
+  eis 5, 0.1 mm/u: gehaald. juni tot en met september (34 dagen): 0.524 tegen 0.421 voor de KNMI-nowcast (eis: hoger)
+  eis 5, 0.1 mm/u: gehaald. oktober tot en met december (25 dagen): 0.556 tegen 0.466 voor de KNMI-nowcast (eis: hoger)
+
+Uitkomst: 1 van de 10 delen niet gehaald.
+Na 15 minuten toont de app de verplaatste radar. De kolom van 15 minuten van het model staat er ter informatie.
