@@ -1,0 +1,115 @@
+# De lat van de tweede toets
+
+**Bevestigd door Ima op 20 december 2026** ("Ik ga akkoord"), op het voorstel van dezelfde dag in
+`lat2-voorstel.md`. Daar staat ook waarom: de drempels, en waarom 120 dagen.
+
+De eerste toets (20 december 2026, `lat.md`) haalde vier van de vijf eisen. Bij 1 mm per uur verwachtte het model 1,33
+keer zo vaak regen als er viel, en de grens is 1,25. Dit is de tweede en laatste poging met dit model.
+
+## Wat er getoetst wordt
+
+De verwachting op een plek, één keer, op alle dagen van 12 december 2026 tot en met 10 april 2027 (120 dagen), zonder
+keuze. Een dag telt als het KNMI de gegevens heeft. Dezelfde 52 stations en dezelfde waarheid als in de hele meting:
+de radar zoals `meet_nowcast.py` hem meet. Een uitgifte per heel uur. Het model kijkt 30 tot 120 minuten vooruit; het
+eerste kwartier blijft de verplaatste radar.
+
+Het model is hetzelfde als bij de eerste toets, tot op het bestand: de finalist van het toernooi (versie 2 plus de
+groepen A en B, 275 kenmerken, trager leren), geleerd op de 1.094 dagen van oktober 2020 tot en met september 2023.
+De drempels zijn die van het leren, die in `model_r4_finale.json` staan. Er wordt niets afgesteld op 2026. Het
+venster krijgt ook zijn drempels van het leren, uit hetzelfde bestand.
+
+De dagen komen van de laptop, die sinds 20 december alles ophaalt wat het model en de toets nodig hebben (zie
+`verificatie/nowcast.md`, "Nieuwe dagen ophalen"). Het model rekent ze achteraf na, met alleen wat op dat moment
+beschikbaar was, zoals bij de eerste toets.
+
+## Wat vastligt
+
+De modelbestanden staan in `backend/data/onderzoek/fasec/` (niet in git). Hun controlegetal (SHA-256), hetzelfde als
+in `lat.md`:
+
+| Bestand | SHA-256 |
+|---|---|
+| `model_r4_finale.json` | `d0746477f8545e245040d18738cda2d1838f92bc0bda87ca78dca4adb0dc49a1` |
+| `model_r4_finale_0.1.txt` | `893da2d85930f9c0ee03d04c25d9e43591aa324796b9fecada1e14862924c2f5` |
+| `model_r4_finale_1.0.txt` | `7f36808fe25b33d71048b6433284c74a282ae1eb65b0afbec3357c702a22661b` |
+| `model_r4_finale_5.0.txt` | `98f78aacd95609e546114eed4698de90337258879c03f065b031ef280b365069` |
+
+De drempels van het model en van het venster staan in `model_r4_finale.json` en vallen dus onder het eerste
+controlegetal.
+
+De rekenscripts zijn die van commit `6b03f7216eb2`: `nowcast_toets.py`, `nowcast_fasec.py`, `nowcast_kenmerken.py`,
+`nowcast_kern.py`, `nowcast_extra_a.py`, `nowcast_extra_b.py` en `regen_backend/geo.py`. Wijkt een ervan af, dan gaat
+de toets niet open.
+
+De scripts die alleen ophalen (`meet_nowcast.py`, `nowcast_archief.py`, `nowcast_harmonie.py`) mogen tot de toets nog
+veranderen, als het KNMI iets aan zijn bestanden verandert of het ophalen hapert. Zo'n wijziging verandert niet hoe
+bestaande gegevens gelezen worden, staat met de reden in `verificatie/nowcast.md`, en `nowcast_toets.py toets2` zet
+elke wijziging sinds deze commit in zijn uitvoer.
+
+De toets, vanuit `backend`, met `REGEN_KENMERKEN_VERSIE=v3` en `REGEN_EXTRA=nowcast_extra_a,nowcast_extra_b`, op of
+na 12 april 2027:
+
+    python -I tools/nowcast_toets.py toets2 --processen 4
+
+Ervoor kan `python -I tools/nowcast_toets.py gereed2` laten zien welke dagen compleet zijn. Dat telt alleen bestanden
+en rekent niets uit. De proef op kiesdagen staat in `toets2_proef.txt`.
+
+## Tot 10 april
+
+Niemand kijkt naar de nieuwe dagen. Niet naar het model, en ook niet naar de KNMI-nowcast op die dagen.
+`meet_nowcast.py score` en `nowcast_toets.py toets2` weigeren ze vóór 12 april 2027.
+
+## De eisen
+
+Alle vijf moeten gehaald worden. De raakscore (CSI) is die na 60 tot 120 minuten, tenzij er iets anders staat. Het
+interval is 90 %, uit een bootstrap over hele dagen.
+
+1. **Beter dan wat de app nu toont.** De raakscore is minstens 10 % hoger dan die van de KNMI-nowcast, bij 0,1 en bij
+   1 mm per uur, en het interval van het verschil blijft boven 0.
+2. **Beter dan het venster.** Bij 0,1 mm per uur is het verschil minstens +0,02 en blijft het interval boven 0. Bij
+   1 mm per uur is het verschil minstens +0,02; het interval wordt gemeld maar is geen eis.
+3. **Niet te nat en niet te droog.** Het aantal keren dat regen verwacht wordt, gedeeld door het aantal keren dat het
+   regende, ligt tussen 0,8 en 1,25, bij beide drempels.
+4. **Het eerste half uur niet slechter.** Na 30 minuten is de raakscore bij 0,1 mm per uur niet lager dan die van de
+   KNMI-nowcast, en bij 1 mm per uur hoogstens 0,01 lager.
+5. **Beide helften.** In 12 december tot en met 9 februari en in 10 februari tot en met 10 april apart is de raakscore
+   bij 0,1 mm per uur hoger dan die van de KNMI-nowcast.
+
+## Wat gemeld wordt zonder eis
+
+Buiige en aaneengesloten dagen apart (met dezelfde regel als de steekproef, uit de uurgegevens van de stations), de
+vergelijking met het gemiddelde en één lid van de KNMI-menging, de score per aantal minuten vooruit, en de
+Brier-score.
+
+## Wat de uitkomst betekent
+
+- **Gehaald:** het model mag meedraaien op de server, zonder dat de app het toont. Na een goede proef mag het de app
+  in. Tijdens de proef wordt verwacht/gemeten elke maand geteld. De zomer zit niet in deze toets. Valt juni tot en met
+  september 2027 buiten 0,8 tot 1,25, dan gaat het model niet de app in voordat dat is opgelost.
+- **Niet gehaald:** dit model komt niet in de app. Er komt geen derde poging met dit model. Een volgende toets is voor
+  een ander model, op weer nieuwe dagen.
+
+## Een tweede model op dezelfde dagen
+
+Een ander model, zoals een neuraal netwerk, mag op dezelfde dagen en met dezelfde eisen getoetst worden, als het vóór
+12 april 2027 op dezelfde manier is vastgelegd: een aanvulling op dit bestand met de controlegetallen en de commit van
+zijn scripts. Halen beide de lat, dan wint het tweede model alleen als zijn raakscore bij 0,1 mm per uur hoger is dan
+die van de beslisbomen en het interval van het verschil boven 0 blijft. Anders blijft het bij de beslisbomen: bij
+gelijke score wint het eenvoudigste model. Is het tweede model niet op tijd klaar, dan krijgt het een eigen toets op
+dagen na 10 april 2027.
+
+## Wat er niet in zit
+
+- De kaart. Die wordt later getoetst, op nieuwe dagen.
+- De zomer en het najaar. De eerste toets ging over juni tot en met 11 december 2026 en haalde daar alles behalve eis
+  3. Met de drempels van het leren was verwacht/gemeten daar 1,11 geweest. Dat is achteraf vastgesteld en telt niet als
+  toets. Daarom de bewaking in de proef.
+
+## Wat afwijkt van lat.md
+
+`lat.md` zegt dat de nieuwe dagen uit het meedraaien op de server komen. Hier komen ze van de laptop, die alle
+gegevens ophaalt en waarop het model de dagen achteraf narekent. Voor de eerlijkheid van de toets maakt dat niet uit:
+het zijn dagen die niemand heeft gezien, en het model krijgt alleen wat op dat moment beschikbaar was. Het meedraaien
+op de server komt na de toets, als proef.
+
+De uitkomst wordt vastgelegd in `verificatie/nowcast.md`.

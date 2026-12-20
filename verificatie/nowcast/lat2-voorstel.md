@@ -1,7 +1,7 @@
 # Voorstel voor de lat van de tweede toets
 
-**Een voorstel van 20 december 2026, nog niet bevestigd.** Pas als Ima het bevestigt, komt de tekst in `lat2.md` en
-ligt alles vast. Tot dan blijven de nieuwe dagen dicht: `meet_nowcast.py score` weigert ze zolang `lat2.md` er niet is.
+**Bevestigd door Ima op 20 december 2026** ("Ik ga akkoord"): de tekst staat nu in `lat2.md`, met de
+controlegetallen en de commit van de scripts. Dit bestand blijft staan als het voorstel zoals het is voorgelegd.
 
 De eerste toets (20 december 2026, `lat.md`) haalde vier van de vijf eisen. Bij 1 mm per uur verwachtte het model 1,33
 keer zo vaak regen als er viel, en de grens is 1,25. Volgens `lat.md` kan een tweede poging alleen op nieuwe dagen.
