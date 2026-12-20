@@ -12,6 +12,10 @@ De steekproef (`verificatie/nowcast/steekproef.csv`, in git) is gekozen uit de u
 zonder naar een verwachting te kijken; zie `kies`. De dagen van de toetsperiode tellen pas mee met --toets, en dat
 werkt pas als de lat vastligt in verificatie/nowcast/lat.md.
 
+Sinds 20 december 2026 haalt `ophalen` na de steekproef ook de nieuwe dagen op: elke dag vanaf 12 december 2026, zonder
+keuze, naar de map `nieuw`. Die dagen zijn voor de tweede toets van het model en voor de toets van een later model. Geen
+script telt ze mee: `score` weigert ze tot er een tweede lat ligt in verificatie/nowcast/lat2.md.
+
 Een radardag loopt van 08:05 UTC tot 08:00 UTC de dag erna, zoals de dagbestanden van het KNMI
 (`nl_rdr_data_rtcor_5m_tar`). Per dag 23 uitgiften, elk heel uur van 08:00 tot en met 06:00; elke verwachting wordt
 5 tot 120 minuten vooruit vergeleken. Per uitgifte komen twee bestanden van het KNMI: de radarverwachting
@@ -294,24 +298,36 @@ def read_day_radar(tar_path: str):
     return fields, grid
 
 
+def day_tar(client: OpenDataClient, day: dt.date) -> str | None:
+    """De naam van het dagbestand van de radar: de naam begint met de dag (oude namen zonder T, nieuwe met). None als
+    het KNMI het (nog) niet heeft."""
+    names = client.after('nl_rdr_data_rtcor_5m_tar', '1.0', f'RAD25_OPER_R___TARRRT__L2__{day:%Y%m%d}', 1)
+    return names[0] if names and f'{day:%Y%m%d}' in names[0].split('__')[-1][:9] else None
+
+
+def day_file(day: dt.date) -> str:
+    """Waar de uitkomst van een dag staat: de steekproef in de map zelf, de nieuwe dagen (vanaf NEW_FROM) in de map
+    nieuw, zodat geen enkel script ze per ongeluk meetelt."""
+    return os.path.join(out_dir(), *(['nieuw'] if day >= NEW_FROM else []), f'{day:%Y-%m-%d}.npz')
+
+
 def haal(day: dt.date, client: OpenDataClient, keep_raw: bool = False, hours: list[int] | None = None) -> str | None:
     # met --uren (een proef met een paar uitgiften) gaat de uitkomst naar de map proef, buiten de telling
-    target = os.path.join(out_dir(), *(['proef'] if hours else []), f'{day:%Y-%m-%d}.npz')
+    target = os.path.join(out_dir(), 'proef', f'{day:%Y-%m-%d}.npz') if hours else day_file(day)
     if os.path.exists(target):
         print(f'{day}: is er al')
         return target
     raw = os.path.join(settings().data_dir, 'onderzoek', 'kdp')
     os.makedirs(os.path.dirname(target), exist_ok=True)
     start = dt.datetime(day.year, day.month, day.day, 8, tzinfo=UTC)
-    # het dagbestand: de naam begint met de dag (oude namen zonder T, nieuwe met)
-    names = client.after('nl_rdr_data_rtcor_5m_tar', '1.0', f'RAD25_OPER_R___TARRRT__L2__{day:%Y%m%d}', 1)
-    if not names or f'{day:%Y%m%d}' not in names[0].split('__')[-1][:9]:
-        print(f'{day}: geen dagbestand van de radar ({names})')
+    name = day_tar(client, day)
+    if name is None:
+        print(f'{day}: geen dagbestand van de radar')
         return None
     t0 = time.time()
-    tar_path = fetch(client, 'nl_rdr_data_rtcor_5m_tar', '1.0', names[0], raw)
+    tar_path = fetch(client, 'nl_rdr_data_rtcor_5m_tar', '1.0', name, raw)
     truth, rgrid = read_day_radar(tar_path)
-    print(f'{day}: {len(truth)} gemeten beelden uit {names[0]} ({os.path.getsize(tar_path) / 1e6:.0f} MB)', flush=True)
+    print(f'{day}: {len(truth)} gemeten beelden uit {name} ({os.path.getsize(tar_path) / 1e6:.0f} MB)', flush=True)
     sts = stations()
     issues = [start + dt.timedelta(hours=h) for h in range(23)]
     n_i, n_l, n_s = len(issues), len(LEADS), len(sts)
@@ -502,6 +518,7 @@ def score(paths: list[str]) -> None:
 FIRST_DAY = dt.date(2025, 4, 8)          # de eerste dag van de mengverwachting
 SEEN = {dt.date(2026, 12, 1), dt.date(2026, 12, 10)}   # bekeken bij het beproeven van dit script: niet in de steekproef
 LEARN_END, CHOOSE_END = dt.date(2025, 12, 31), dt.date(2026, 5, 31)   # daarna de toetsperiode
+NEW_FROM = dt.date(2026, 12, 12)         # de nieuwe dagen: na de laatste dag waaruit de steekproef gekozen is
 PER_SEASON, DRY_PER_SEASON = 100, 10
 WET_SHARE, SHORT_SHARE, THUNDER_HOURS = 0.02, 0.5, 3
 SEED = 20261214
@@ -509,7 +526,16 @@ UURGEGEVENS = 'https://www.daggegevens.knmi.nl/klimatologie/uurgegevens'
 
 
 def part_of(day: dt.date) -> str:
+    if day >= NEW_FROM:
+        return 'nieuw'
     return 'leer' if day <= LEARN_END else 'keuze' if day <= CHOOSE_END else 'toets'
+
+
+def new_days(today: dt.date | None = None) -> list[dt.date]:
+    """De nieuwe dagen: elke radardag vanaf NEW_FROM tot en met eergisteren (het dagbestand van de radar komt de dag
+    erna rond 10 UTC). Alle dagen, zonder keuze: zo kan niemand achteraf de dagen uitzoeken waarop een methode wint."""
+    last = (today or dt.date.today()) - dt.timedelta(days=2)
+    return [NEW_FROM + dt.timedelta(days=i) for i in range((last - NEW_FROM).days + 1)]
 
 
 def hourly_obs(last_day: dt.date) -> dict:
@@ -638,11 +664,12 @@ def in_window(window: str, now: dt.datetime) -> dt.datetime | None:
 
 
 def nacht(window: str, max_days: int | None = None) -> None:
-    """Haal de dagen van de steekproef op die er nog niet zijn, in de volgorde van de steekproef, zolang het venster
-    duurt. Begint geen dag meer als er minder dan 15 minuten over zijn. Na 3 mislukte pogingen slaat het een dag over;
-    na 2 mislukte dagen op rij stopt het voor nu. Is alles er, dan stopt het zonder iets te schrijven (de geplande taak
-    start elk half uur). Zolang het loopt mag Windows niet uit zichzelf gaan slapen; de klep dicht doen kan wel, dan
-    pauzeert het. Logboek: backend/data/onderzoek/nowcast/ophalen.log."""
+    """Haal de dagen van de steekproef op die er nog niet zijn, in de volgorde van de steekproef, en daarna de nieuwe
+    dagen (elke dag vanaf NEW_FROM, naar de map nieuw), zolang het venster duurt. Begint geen dag meer als er minder dan
+    15 minuten over zijn. Na 3 mislukte pogingen slaat het een dag over; na 2 mislukte dagen op rij stopt het voor nu.
+    Is alles er, dan stopt het zonder iets te schrijven (de geplande taak start elk half uur). Zolang het loopt mag
+    Windows niet uit zichzelf gaan slapen; de klep dicht doen kan wel, dan pauzeert het. Logboek:
+    backend/data/onderzoek/nowcast/ophalen.log."""
     import json
     os.makedirs(out_dir(), exist_ok=True)
     log = open(os.path.join(out_dir(), 'ophalen.log'), 'a', encoding='utf-8', buffering=1)
@@ -673,22 +700,34 @@ def nacht(window: str, max_days: int | None = None) -> None:
 
     sample = read_sample()
     todo = [r for r in sample if not os.path.exists(os.path.join(out_dir(), r['dag'] + '.npz')) and fails.get(r['dag'], 0) < 3]
-    if not todo:
+    # daarna de nieuwe dagen (zie new_days): een dag waarvan het dagbestand er nog niet was, wacht zes uur ('wacht <dag>')
+    fresh = [d for d in new_days() if not os.path.exists(day_file(d)) and fails.get(d.isoformat(), 0) < 3
+             and fails.get('wacht ' + d.isoformat(), 0) < time.time()]
+    if not todo and not fresh:
         return
     clean()   # van een run die halverwege stopte
     until = 'zonder eindtijd' if end == FOREVER else f'venster tot {end:%H:%M}'
-    print(f'{stamp()} start: {len(sample) - len(todo)} van {len(sample)} dagen zijn er, {len(todo)} te gaan; {until}', flush=True)
+    print(f'{stamp()} start: {len(sample) - len(todo)} van {len(sample)} dagen van de steekproef zijn er, {len(todo)} te gaan; '
+          f'{len(fresh)} nieuwe dagen te gaan; {until}', flush=True)
     if os.name == 'nt':   # niet uit zichzelf gaan slapen zolang dit proces loopt (ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
         import ctypes
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
     client = PacedClient(settings().api_key, timeout=300)
+    jobs = [(dt.date.fromisoformat(r['dag']), f'{r["deel"]}, {r["seizoen"]}, {r["soort"]}') for r in todo] + [(d, 'nieuw') for d in fresh]
     done = failed_in_row = 0
-    for r in todo:
+    for day, label in jobs:
         if dt.datetime.now() > end - dt.timedelta(minutes=15) or (max_days and done >= max_days):
             break
-        day = dt.date.fromisoformat(r['dag'])
-        print(f'{stamp()} {day} ({r["deel"]}, {r["seizoen"]}, {r["soort"]})', flush=True)
+        key = day.isoformat()
+        print(f'{stamp()} {day} ({label})', flush=True)
         try:
+            if label == 'nieuw' and (dt.date.today() - day).days <= 7 and day_tar(client, day) is None:
+                # het KNMI is laat met het dagbestand: geen mislukking, later opnieuw
+                print(f'{stamp()} {day}: het dagbestand van de radar is er nog niet; over zes uur opnieuw', flush=True)
+                fails['wacht ' + key] = int(time.time()) + 6 * 3600
+                with open(fails_path, 'w', encoding='utf-8') as fh:
+                    json.dump(fails, fh)
+                continue
             ok = haal(day, client) is not None
         except Exception as e:  # noqa: BLE001 - een dag mag de nacht niet stoppen
             print(f'{stamp()} {day} mislukt: {e!r}', flush=True)
@@ -696,10 +735,11 @@ def nacht(window: str, max_days: int | None = None) -> None:
         if ok:
             done += 1
             failed_in_row = 0
-            fails.pop(r['dag'], None)
+            fails.pop(key, None)
+            fails.pop('wacht ' + key, None)
         else:
             failed_in_row += 1
-            fails[r['dag']] = fails.get(r['dag'], 0) + 1
+            fails[key] = fails.get(key, 0) + 1
         clean()
         with open(fails_path, 'w', encoding='utf-8') as fh:
             json.dump(fails, fh)
@@ -707,7 +747,9 @@ def nacht(window: str, max_days: int | None = None) -> None:
             print(f'{stamp()} twee dagen op rij mislukt; stop voor nu', flush=True)
             break
     left = sum(1 for r in sample if not os.path.exists(os.path.join(out_dir(), r['dag'] + '.npz')))
-    print(f'{stamp()} klaar voor nu: {done} dagen opgehaald, nog {left} van {len(sample)} te gaan', flush=True)
+    left_new = sum(1 for d in new_days() if not os.path.exists(day_file(d)))
+    print(f'{stamp()} klaar voor nu: {done} dagen opgehaald, nog {left} van {len(sample)} van de steekproef en {left_new} nieuwe dagen te gaan',
+          flush=True)
 
 
 def day_counts(d, thr: float) -> np.ndarray:
@@ -775,6 +817,7 @@ def uncertainty(days: list, n_boot: int = 2000) -> None:
 
 
 LAT = os.path.join(REPO, 'verificatie', 'nowcast', 'lat.md')
+LAT2 = os.path.join(REPO, 'verificatie', 'nowcast', 'lat2.md')
 
 
 def open_test_period() -> None:
@@ -783,6 +826,14 @@ def open_test_period() -> None:
     if not os.path.exists(LAT):
         sys.exit('De toetsperiode blijft dicht. Leg eerst vast wanneer een methode wint, in verificatie/nowcast/lat.md '
                  '(een besluit van Ima). Daarna telt --toets de toetsdagen mee.')
+
+
+def open_new_days() -> None:
+    """De nieuwe dagen (vanaf 12 december 2026) zijn voor de tweede toets van het model en voor de toets van een later
+    model, zoals een neuraal netwerk. Ze blijven dicht tot daarvoor een eigen lat vastligt; de eerste lat opent ze niet."""
+    if not os.path.exists(LAT2):
+        sys.exit('De nieuwe dagen blijven dicht. Leg eerst de lat van de tweede toets vast in verificatie/nowcast/lat2.md '
+                 '(een besluit van Ima).')
 
 
 def main() -> None:
@@ -810,13 +861,15 @@ def main() -> None:
         if a.toets:
             open_test_period()
         if a.dagen:
-            paths = [d if d.endswith('.npz') else os.path.join(out_dir(), d + '.npz') for d in a.dagen]
+            paths = [d if d.endswith('.npz') else day_file(dt.date.fromisoformat(d)) for d in a.dagen]
             for q in paths:      # ook een toetsdag bij naam vraagt om --toets en een vastgelegde lat
                 try:
-                    closed = part_of(dt.date.fromisoformat(os.path.basename(q)[:10])) == 'toets'
+                    part = part_of(dt.date.fromisoformat(os.path.basename(q)[:10]))
                 except ValueError:
-                    closed = False
-                if closed and not a.toets:
+                    part = 'nieuw' if os.path.basename(os.path.dirname(os.path.abspath(q))) == 'nieuw' else ''
+                if part == 'nieuw':
+                    open_new_days()
+                if part == 'toets' and not a.toets:
                     sys.exit(f'{os.path.basename(q)[:10]} ligt in de toetsperiode: die telt alleen mee met --toets.')
         else:
             rows = [r for r in read_sample() if (a.toets or r['deel'] != 'toets') and (not a.soort or r['soort'] == a.soort)

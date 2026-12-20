@@ -33,7 +33,13 @@ september 2023), dan 2026, dan oktober 2023 tot en met 2025. Met --alles ook dec
 radar rond is, haalt dezelfde taak de hoogte van de buien op voor de trainingsjaren en 2026 (±9 MB per dag).
 
 HARMONIE. De server zet per afgeronde maand <reeks>/<JJJJMM>.klaar neer (naam en grootte per bestand). `ophalen` haalt
-zo'n maand met scp, legt de groottes ernaast, en ruimt hem dan pas op de server op (de server heeft 50 GB vrij).
+zo'n maand met scp, legt de groottes ernaast, en ruimt hem dan pas op de server op (de server heeft 50 GB vrij). Die
+dienst op de server is op 17 december 2026 opgeruimd; sindsdien vraagt de taak de server niets meer (SERVER_PULL).
+
+De nieuwe dagen (sinds 20 december 2026). Voor elke dag vanaf 12 december 2026 (meet_nowcast.new_days: de dagen voor de
+tweede toets en voor een later model) haalt de taak, na de radar en de hoogte, ook HARMONIE p1 rechtstreeks bij het KNMI
+op: per radardag 24 runs, dezelfde als voor de dagen van de steekproef, ±6 MB per run bewaard. Het KNMI heeft p1 terug
+tot 7 januari 2026; of het daar ouder dan een jaar weggooit, is niet bekend. Daarom halen we het op terwijl het er is.
 
 Loopt als geplande taak "Regen - archief ophalen", elk half uur, alleen aan de stroom. Zonder internet of op een bundel
 wacht het (zoals meet_nowcast.py); het logboek is <data>/onderzoek/archief/archief.log."""
@@ -59,6 +65,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..'))
 import meet_nowcast as mn  # noqa: E402
+import nowcast_harmonie as nh  # noqa: E402
 from regen_backend.config import settings  # noqa: E402
 from regen_backend.radar import _num, _text, parse_knmi_time  # noqa: E402
 
@@ -71,6 +78,7 @@ SHAPE = (765, 700)
 REMOTE = '/var/lib/regen/onderzoek/archief/harmonie'
 SERVER_FILE = os.path.join(HERE, '..', 'deploy', 'server.local')   # gebruiker@adres, niet in git
 SSH_KEY = os.path.join(os.path.expanduser('~'), '.ssh', 'regen_server')
+SERVER_PULL = False  # de dienst op de server is op 17 december 2026 opgeruimd; weer True als hij terugkomt
 
 
 def root() -> str:
@@ -364,7 +372,7 @@ def pull_harmonie() -> int:
     """Haal elke afgeronde maand van de server, leg de groottes naast <JJJJMM>.klaar en ruim hem dan daar op. Geeft het
     aantal maanden dat binnenkwam."""
     host = server()
-    if not host or mn.metered() or not mn.reachable():
+    if not SERVER_PULL or not host or mn.metered() or not mn.reachable():
         return 0
     listing = ssh(host, f'cd {REMOTE} 2>/dev/null && for m in */*.klaar; do [ -f "$m" ] && echo "== $m" && cat "$m"; done; '
                         f'echo "== einde"; echo "stand $(systemctl show regen-onderzoek-harmonie -p ActiveState -p MemoryPeak --value | tr "\\n" " ")'
@@ -439,6 +447,7 @@ def ophalen(everything: bool, max_days: int | None) -> None:
     todo = [d for d in days if not day_done(d) and fails.get(d.isoformat(), 0) < 3]
     if not todo:
         heights(days, fails_path)       # de radar is rond: dan de hoogte van de buien
+        harmonie_new(fails_path)        # en HARMONIE voor de nieuwe dagen
         return
     tmp = os.path.join(settings().data_dir, 'onderzoek', 'kdp-archief')
     for leftover in glob.glob(os.path.join(tmp, '*'), include_hidden=True):
@@ -473,8 +482,11 @@ def ophalen(everything: bool, max_days: int | None) -> None:
 
 
 def heights(radar_days: list[dt.date], fails_path: str) -> None:
-    """De hoogte van de buien voor de trainingsjaren en 2026, in dezelfde volgorde als de radar. Een radardag loopt van
-    08:05 tot 08:00 de dag erna, dus elke radardag vraagt twee kalenderdagen."""
+    """De hoogte van de buien voor de trainingsjaren en vanaf 2026, in dezelfde volgorde als de radar. Een radardag loopt
+    van 08:05 tot 08:00 de dag erna, dus elke radardag vraagt twee kalenderdagen. Het bestand van een kalenderdag (tot
+    24 UTC) komt pas in de loop van de dag erna: een dag die nog niet voorbij is vragen we niet, en een bestand dat er
+    in de eerste week nog niet is (404) wacht zes uur ('wacht hoogte <dag>') en telt niet als mislukt. Tot 20 december
+    2026 telde dat wel, en gaf de taak elke nacht na drie keer vragen de dag van gisteren op."""
     wanted, seen = [], set()
     for d in radar_days:
         if not (dt.date(2020, 10, 1) <= d <= dt.date(2023, 9, 30) or d.year >= 2026):
@@ -484,10 +496,12 @@ def heights(radar_days: list[dt.date], fails_path: str) -> None:
                 seen.add(x)
                 wanted.append(x)
     fails = json.load(open(fails_path, encoding='utf-8')) if os.path.exists(fails_path) else {}
-    todo = [d for d in wanted if not eth_done(d) and fails.get('hoogte ' + d.isoformat(), 0) < 3]
+    utc_today = dt.datetime.now(UTC).date()
+    todo = [d for d in wanted if not eth_done(d) and fails.get('hoogte ' + d.isoformat(), 0) < 3 and d < utc_today
+            and fails.get('wacht hoogte ' + d.isoformat(), 0) < time.time()]
     if not todo:
         return
-    print(f'{stamp()} hoogte: {len(wanted) - len(todo)} van {len(wanted)} dagen zijn er, {len(todo)} te gaan', flush=True)
+    print(f'{stamp()} hoogte: {len(wanted) - len(todo)} van {len(wanted)} dagen zijn er of wachten, {len(todo)} te gaan', flush=True)
     client = mn.PacedClient(settings().api_key, timeout=300)
     tmp = os.path.join(settings().data_dir, 'onderzoek', 'kdp-hoogte')
     failed_in_row, last_pull = 0, time.monotonic()
@@ -495,7 +509,16 @@ def heights(radar_days: list[dt.date], fails_path: str) -> None:
         try:
             fetch_eth_day(client, day, tmp)
             failed_in_row = 0
+            if fails.pop('wacht hoogte ' + day.isoformat(), None) is not None:
+                with open(fails_path, 'w', encoding='utf-8') as fh:
+                    json.dump(fails, fh)
         except Exception as e:  # noqa: BLE001 - een dag mag de rest niet stoppen
+            if getattr(e, 'code', None) == 404 and (utc_today - day).days <= 7:
+                print(f'{stamp()} hoogte {day}: het bestand is er nog niet; over zes uur opnieuw', flush=True)
+                fails['wacht hoogte ' + day.isoformat()] = int(time.time()) + 6 * 3600
+                with open(fails_path, 'w', encoding='utf-8') as fh:
+                    json.dump(fails, fh)
+                continue
             print(f'{stamp()} hoogte {day} mislukt: {e!r}', flush=True)
             failed_in_row += 1
             fails['hoogte ' + day.isoformat()] = fails.get('hoogte ' + day.isoformat(), 0) + 1
@@ -507,6 +530,50 @@ def heights(radar_days: list[dt.date], fails_path: str) -> None:
         if time.monotonic() - last_pull > 1800:
             pull_harmonie()
             last_pull = time.monotonic()
+
+
+def harmonie_new(fails_path: str) -> None:
+    """HARMONIE (p1) voor de nieuwe dagen, rechtstreeks van het KNMI naar harmonie/p1 op de laptop: per radardag de 24
+    runs van nowcast_harmonie.p1_runs. Een run leest 50 tot 160 MB en bewaart ±6 MB. Op een bundel begint het niet aan
+    een run; wat mislukt terwijl de verbinding weg is, telt niet als mislukt. Na 3 keer mislukken blijft een run weg."""
+    fails = json.load(open(fails_path, encoding='utf-8')) if os.path.exists(fails_path) else {}
+    runs = [(r, s) for r, s in nh.p1_runs(mn.new_days()) if not os.path.exists(nh.run_path('p1', r))]
+    todo = [(r, s) for r, s in runs if fails.get(f'p1 {r:%Y%m%d%H}', 0) < 3]
+    if not todo or mn.metered() or not mn.reachable():
+        return
+    print(f'{stamp()} harmonie p1 voor de nieuwe dagen: {len(todo)} runs te gaan', flush=True)
+    api = nh.Api(settings().api_key, timeout=60)
+    n = failed_in_row = 0
+    for run, steps in todo:
+        if mn.metered():
+            print(f'{stamp()} harmonie p1: de verbinding is een bundel, later verder', flush=True)
+            break
+        key = f'p1 {run:%Y%m%d%H}'
+        try:
+            status = nh.fetch_run(api, 'p1', run, steps)
+        except Exception as e:  # noqa: BLE001 - een run mag de rest niet stoppen
+            if mn.metered() or not mn.reachable():
+                print(f'{stamp()} harmonie {key}: de verbinding viel weg, later verder', flush=True)
+                break
+            status = repr(e)
+        if status == 'ok':
+            n += 1
+            failed_in_row = 0
+            if fails.pop(key, None) is None:
+                time.sleep(2)
+                continue
+        else:
+            failed_in_row += 1
+            fails[key] = fails.get(key, 0) + 1
+            print(f'{stamp()} harmonie {key} mislukt ({fails[key]}e keer): {status}', flush=True)
+        with open(fails_path, 'w', encoding='utf-8') as fh:
+            json.dump(fails, fh)
+        if failed_in_row >= 5:
+            print(f'{stamp()} vijf runs op rij mislukt; stop voor nu', flush=True)
+            break
+        time.sleep(2)
+    left = sum(1 for r, _ in nh.p1_runs(mn.new_days()) if not os.path.exists(nh.run_path('p1', r)))
+    print(f'{stamp()} harmonie p1 voor de nieuwe dagen: {n} runs opgehaald, nog {left} te gaan', flush=True)
 
 
 def stand() -> None:
@@ -523,6 +590,12 @@ def stand() -> None:
         print(f'harmonie {series}: {len(files)} runs, {sum(os.path.getsize(f) for f in files) / 1e9:.1f} GB')
     files = glob.glob(os.path.join(root(), 'hoogte', '*', '*.npz'))
     print(f'hoogte van de buien: {len(files)} dagen, {sum(os.path.getsize(f) for f in files) / 1e9:.2f} GB')
+    new = mn.new_days()
+    runs = [r for r, _ in nh.p1_runs(new)]
+    print(f'nieuwe dagen (vanaf {mn.NEW_FROM}, tot en met eergisteren): {len(new)}; KNMI-verwachtingen '
+          f'{sum(1 for d in new if os.path.exists(mn.day_file(d)))}, radar {sum(1 for d in new if day_done(d))}, hoogte '
+          f'{sum(1 for d in new if eth_done(d) and eth_done(d + dt.timedelta(days=1)))}, harmonie p1 '
+          f'{sum(1 for r in runs if os.path.exists(nh.run_path("p1", r)))} van {len(runs)} runs')
 
 
 def main() -> None:
