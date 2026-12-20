@@ -1125,3 +1125,85 @@ Vooraf gecontroleerd: de kenmerken van A en B, opnieuw berekend zonder C op de p
 (18 juni 2022), zijn precies gelijk aan wat in versie 3 staat. Alleen `bew_verschil_kmu` is leeg, omdat de vorige
 uitgifte niet wordt meegegeven. Dat was in fase C bij de kaart en 2026 ook zo, en geldt voor beide modellen. Rekentijd:
 een kaartuitgifte 80 seconden (fase C: ongeveer 22), een dag van 2026 ongeveer 150 seconden.
+
+### Ronde 4: de uitslag (klaar 20 december 2026, 02:13)
+
+Alles samen 6 uur en 42 minuten. Het huidige model op alle jaren heeft 150, 129 en 118 bomen (0,1, 1 en 5 mm/u), de
+finalist 990, 550 en 330. Trager leren geeft dus vier tot zeven keer zoveel bomen: 47 MB aan modelbestanden tegen 9 MB.
+
+**2026, de 50 kiesdagen** (`stations2026_ronde4.txt`). CSI na 60 tot 120 minuten met de drempels van het leren, en
+verwacht gedeeld door gemeten:
+
+| | 0,1 mm/u | verwacht/gemeten | 1 mm/u | verwacht/gemeten |
+|---|---|---|---|---|
+| KNMI-nowcast | 0,450 | 0,87 | 0,193 | 0,72 |
+| KNMI-menging, gemiddelde | 0,500 | 0,96 | 0,253 | 0,83 |
+| Venster (afgesteld) | 0,491 | 1,05 | 0,230 | 0,88 |
+| Huidig model | 0,533 | 1,04 | 0,274 | 0,75 |
+| Finalist | **0,537** | 1,02 | **0,295** | 0,78 |
+
+- Gepaard, finalist min huidig: +0,004 [+0,001 +0,007] bij 0,1 en +0,021 [+0,014 +0,029] bij 1 mm/u.
+- Met de drempels opnieuw afgesteld (op de ene helft van de dagen, gescoord op de andere, `drempel2026_ronde4.txt`):
+  huidig 0,529 en 0,294, finalist 0,535 en 0,312, venster 0,487 en 0,234. Verwacht gedeeld door gemeten wordt dan
+  1,01 en 1,06 voor de finalist. Gepaard finalist min huidig +0,006 [+0,004 +0,009] en +0,019 [+0,013 +0,024],
+  finalist min venster +0,048 [+0,034 +0,061] en +0,078 [+0,053 +0,099]. De nieuwe drempels staan in
+  `drempels_2026_ronde4.json`.
+- Bij 1 mm/u op buiige dagen (24): finalist 0,212, huidig 0,188, venster 0,191, KNMI-menging 0,189. Op dagen met
+  aaneengesloten regen (19): 0,371, 0,352, 0,272 en 0,323.
+- Na 30 minuten: finalist 0,714 en 0,506, KNMI-nowcast 0,666 en 0,445.
+- Het opnieuw geleerde huidige model scoort hier hetzelfde als het eindmodel van fase C (0,533 en 0,274 tegen 0,532
+  en 0,272). Het herstel van de radarfout in de leergegevens verandert het huidige model dus niet merkbaar.
+
+**De kaart** (`kaart_ronde4.txt`): dezelfde 441 uitgiften als in fase C, per jaar de modellen die dat jaar niet zagen.
+FSS op 5 km en nat oppervlak gedeeld door gemeten:
+
+| | 0,1 mm/u FSS | oppervlak | 1 mm/u FSS | oppervlak | 5 mm/u FSS | oppervlak |
+|---|---|---|---|---|---|---|
+| 30 min, verplaatst | 0,90 | 0,98 | 0,77 | 0,96 | 0,46 | 0,87 |
+| 30 min, huidig | 0,91 | 1,04 | 0,80 | 1,04 | 0,39 | 0,57 |
+| 30 min, finalist | 0,91 | 1,04 | 0,80 | 1,04 | **0,47** | 0,75 |
+| 60 min, verplaatst | 0,82 | 0,95 | 0,63 | 0,94 | 0,28 | 0,84 |
+| 60 min, huidig | 0,85 | 1,09 | 0,70 | 1,11 | 0,35 | 1,25 |
+| 60 min, finalist | 0,85 | 1,08 | 0,70 | 1,13 | 0,37 | 1,31 |
+| 120 min, verplaatst | 0,72 | 0,91 | 0,45 | 0,80 | 0,13 | 0,72 |
+| 120 min, huidig | 0,78 | 1,13 | 0,60 | 1,18 | 0,20 | 0,93 |
+| 120 min, finalist | 0,79 | 1,14 | 0,60 | 1,13 | 0,23 | 0,89 |
+
+Gepaard verschil in FSS op 5 km, finalist min huidig (bootstrap over de dagen):
+
+| | 30 min | 60 min | 90 min | 120 min |
+|---|---|---|---|---|
+| 0,1 mm/u | +0,000 [-0,000 +0,001] | +0,001 [+0,000 +0,002] | +0,003 [+0,001 +0,004] | +0,001 [-0,001 +0,003] |
+| 1 mm/u | +0,006 [+0,003 +0,009] | +0,005 [+0,002 +0,008] | +0,004 [-0,002 +0,009] | +0,006 [+0,000 +0,011] |
+| 5 mm/u | +0,081 [+0,051 +0,111] | +0,028 [+0,004 +0,052] | +0,056 [+0,028 +0,084] | +0,028 [+0,004 +0,052] |
+
+- De kaart van de finalist is nergens vager dan die van het huidige model, en bij zware regen duidelijk scherper. Het
+  zwakke punt van fase C, zware regen na 30 minuten, is bijna weg: FSS 0,47 tegen 0,46 voor verplaatsen (huidig
+  0,39). Het natte oppervlak boven 5 mm/u blijft daar wel kleiner dan bij verplaatsen (0,75 tegen 0,87).
+- Te nat op natte dagen blijft de kaart, net als het huidige model: 4 tot 14 % meer nat oppervlak dan gemeten bij
+  0,1 en 1 mm/u. Bij 5 mm/u na 60 minuten 31 % te veel. Dat is werk voor fase D.
+- Op de grootste schaal (45 km) bij 5 mm/u scoort de finalist van 60 tot 120 minuten iets lager dan het huidige
+  model (0,59 tegen 0,63 na 60 minuten, 0,47 tegen 0,51 na 120), wel steeds hoger dan verplaatsen.
+- Verplaatsen scoort hier iets hoger dan in fase C (0,90 tegen 0,88 bij 0,1 mm/u na 30 minuten). Dat komt door het
+  herstel van de radarfout: bij een gekopieerd beeld komt de beweging nu uit beelden met tien minuten ertussen.
+
+### De keuze (20 december 2026)
+
+De afspraak uit het toernooiplan: de finalist vervangt het huidige model als hij op de bevestigingsdagen aantoonbaar
+beter is, en op de kaart en op 2026 niet slechter.
+
+- Bevestigingsdagen: +0,0085 [+0,0067 +0,0102]. **Aantoonbaar beter.**
+- 2026: +0,004 en +0,021, beide intervallen boven 0, ook na het opnieuw afstellen. **Niet slechter, beter.**
+- De kaart: FSS op 5 km nergens aantoonbaar lager, bij zware regen hoger. **Niet slechter.**
+
+**De finalist wordt het model**: versie 2 plus de groepen A en B (275 kenmerken), met trager leren (0,02), instelling
+B voor 0,1 en 1 mm/u en instelling A voor 5 mm/u, geleerd op alle 1.094 dagen van de drie jaren
+(`model_r4_finale_*.txt`, `model_r4_finale.json`). Voor de toets gelden de drempels van de finalist uit
+`drempels_2026_ronde4.json`. Het toernooi leverde daarmee 0,008 op de trainingsjaren en 0,012 op 2026 (gemiddeld over
+beide drempels), binnen de verwachting van vooraf (0,005 tot 0,02).
+
+Wat het kost: vier tot zeven keer zoveel bomen en 86 kenmerken meer. Voor een plek blijft dat direct klaar, voor de
+hele kaart (fase D) telt het wel.
+
+Volgende stap volgens het plan: Ima bevestigt de lat (`verificatie/nowcast/lat-voorstel.md`), daarna gaat de
+toetsperiode één keer open, met de finalist.

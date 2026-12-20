@@ -56,3 +56,13 @@ KNMI-nowcast (+18 % en +41 %) en 0,491 en 0,230 voor het venster (+0,041 en +0,0
 1,04 en 0,74. Die 0,74 valt buiten eis 3. Daarom zijn op 17 december de drempels bijgesteld op de kiesdagen (het model
 zelf niet). Afgesteld op de ene helft van de dagen en gescoord op de andere: 0,527 en 0,293, met verwacht gedeeld door
 gemeten 1,01 en 1,07. Met die drempels wordt de toetsperiode gescoord.
+
+## Na het toernooi (20 december 2026)
+
+De eisen blijven zoals hierboven. Wat verandert is het model dat getoetst wordt: de finalist van het toernooi
+(versie 2 plus de groepen A en B, trager leren, `model_r4_finale_*`), met zijn drempels uit
+`drempels_2026_ronde4.json`. Op de kiesdagen van 2026, afgesteld op de ene helft van de dagen en gescoord op de
+andere: 0,535 en 0,312, tegen 0,450 en 0,193 voor de KNMI-nowcast (+19 % en +62 %) en 0,487 en 0,234 voor het venster
+(+0,048 en +0,078). Verwacht gedeeld door gemeten 1,01 en 1,06. Na 30 minuten 0,714 en 0,506, tegen 0,666 en 0,445
+voor de KNMI-nowcast. Eis 1 tot en met 4 worden daar dus gehaald. Eis 5 is op de kiesdagen niet na te gaan, die
+lopen van januari tot en met mei.
