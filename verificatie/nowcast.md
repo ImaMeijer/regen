@@ -1550,7 +1550,8 @@ evenveel data krijgt?
   meer data een gepaarde vergelijking. Nagerekend: die netwerken geven op hun eigen rijen precies hun eigen
   voorspellingen terug.
 - Alles draait op lagere voorrang, zodat de laptop bruikbaar blijft, en houdt Windows wakker zolang het loopt.
-- Verwacht: de leerdata in ruim 20 minuten, daarna ongeveer 3 uur per jaar. Klaar rond 07:00 op 22 december.
+- De leerdata waren in 31 minuten klaar (3.258.967 rijen, 20 GB aan beelden), samenvoegen en de beslisbomen in 5
+  minuten. Een ronde leren duurt 39 minuten, een jaar dus bijna 4 uur. Klaar rond 09:00 op 22 december.
 
 ## Live vóór de toets (besloten 21 december 2026)
 
@@ -1579,3 +1580,100 @@ Nagegaan voor het bouwplan:
 
 Het bouwplan (stappen L1 tot en met L5) staat in de vault: Regenapp - Onderzoek regenverwachting twee uur, live zetten
 21 december 2026.
+
+## Wanneer verliest het model? (21 december 2026)
+
+Op Ima's vraag na de kaartvoorbeelden van 20 december: wat leren de voorbeelden, en waar verliest het model als je
+over alle metingen kijkt? Script `backend/tools/nowcast_verlies.py`; uitvoer in `verificatie/nowcast/verlies.txt`
+(2026, snel), `verlies-diep.txt` (per plek), `verlies-dagen.txt` (per dag en per uitgifte) en `verlies-weertype.txt`.
+Alleen dagen die open zijn: de drie trainingsjaren en de 109 dagen van 2026 tot en met 11 december. De nieuwe dagen
+vanaf 12 december zijn niet aangeraakt; het model, de drempels en de rekenscripts van de toets ook niet. Het model is
+r4_finale met de drempels van het leren, zoals in de tweede toets en live. In de trainingsjaren rekent per jaar het
+model dat dat jaar niet zag, tegen alleen verplaatsen (dat in 2026 even goed scoort als de KNMI-nowcast); in 2026
+tegen de KNMI-nowcast zelf, op de 52 stations.
+
+### Wat de zes kaartvoorbeelden lieten zien
+
+Het model wint als regen aankomt, groeit of ontstaat; de nowcast kan dan alleen verplaatsen. Het verliest op twee
+manieren: het tekent een groot gebied met zware regen te groot (13 september, ruim twee keer zoveel oppervlak vanaf
+1 mm/u als er viel), en het laat lichte buien verdwijnen die bleven komen (26 oktober). Op de kaart is het model een
+verzachter: losse buien worden kleiner of verdwijnen, grote gebieden worden groter.
+
+### Hoe we zochten
+
+Het model kan twee dingen die verplaatsen niet kan: regen bijtekenen waar de verplaatste radar droog is, en regen
+weghalen waar die nat is. Elk gaat soms mis: bijgetekend en het bleef droog (te nat), weggehaald en het regende toch
+(te droog). Per plek, per dag en per weertype is gekeken welke omstandigheden bij de fouten horen.
+
+### Per plek: geen duidelijke zwakke plek
+
+Na 60 tot 120 minuten, bij 0,1 mm/u, in de trainingsjaren:
+
+- Bijtekenen gebeurt bij 2,2 % van alle keren en is in 54 % terecht. Fout vaker als er weinig regen rond het bronpunt
+  is en HARMONIE droog is (53 % fout), zelden als het rond het bronpunt breed regent en HARMONIE ook nat is (17 tot
+  26 % fout).
+- Weghalen gebeurt bij 1,7 % van alle keren en is in 79 % terecht. Fout vaker als het breed regent, als verplaatsen het
+  afgelopen uur goed werkte, en bij korrelhagel in HARMONIE (buien): 27 tot 28 % fout; bij een losse bui zonder
+  korrelhagel 5 tot 9 %.
+- Geen enkel kenmerk scheidt de fouten scherp (onderscheidend vermogen 0,40 tot 0,61, waar 0,50 niets is). De fouten
+  zitten verspreid aan de randen van regengebieden, waar het model per definitie twijfelt.
+- Bij 1 mm/u is bijtekenen in 55 % fout, vooral als het rond het bronpunt licht regent, HARMONIE weinig geeft en de
+  regen niet toeneemt (60 % fout, 70 % van het bijtekenen). Daar komt het te nat bij 1 mm/u vandaan.
+
+### Per dag en per weertype: losse buien
+
+De trainingsjaren per dag (605 natte dagen bij 0,1 mm/u, 445 bij 1 mm/u). Het weertype komt uit de omstandigheden
+van die dag, gemiddeld over de plekken met regen in de buurt:
+
+| Weertype | Dagen | Model slechter dan verplaatsen, 0,1 mm/u | 1 mm/u | Verwacht/gemeten model (0,1 mm/u) |
+|---|---|---|---|---|
+| Grote regengebieden (meer dan een kwart van het beeld nat) | 129 | 0 % | 5 % | 1,09 |
+| Buiig, middelgrote buien (100 tot 2.000 km2) | 264 | 3 % | 19 % | 0,93 |
+| Koude buien (tot 6 °C, korrelhagel in HARMONIE) | 109 | 11 % | 25 % | 0,88 |
+| Kleine zomerbuien (vanaf 12 °C, buien tot 100 km2) | 26 | 31 % | 29 % (7 dagen) | 0,52 |
+| Weinig regen, kleine buien (beeld minder dan 7 % nat) | 70 | 31 % | 36 % (11 dagen) | 0,44 |
+| Alle natte dagen | 605 | 5 % | 13 % | |
+
+- Op alle 31 dagen waar het model bij 0,1 mm/u verliest, is het te droog: het verwacht minder regen dan verplaatsen.
+  Het laat losse buien verdwijnen. Meestal klopt dat (een kleine losse bui is na een uur vaak weg), maar op sommige
+  dagen blijven ze bestaan of komen er steeds nieuwe bij.
+- Over de dagen volgt het model wel hoe lang buien die dag blijven bestaan (samenhang 0,84 tussen wat er bleef en wat
+  het model zegt). Het mist vooral de dagen met heel weinig, heel kleine buien: daar zegt het bijna niets.
+- Per maand wint het model overal (bij 0,1 mm/u +0,074 in april tot +0,113 in februari).
+- De slechtste dagen zijn van twee soorten: zomerdagen met trage, kleine buien (1 en 7 juni 2021) en koude dagen met
+  snelle buien uit zee (2 tot 5 °C, korrelhagel, ongeveer 30 tot 75 km/u; 5 januari 2021, 20 januari 2022, 30 januari 2023).
+
+### 2026 tegen de KNMI-nowcast (snel, zonder kenmerken)
+
+525 natte uitgiften: model slechter op 6 %, gelijk 12 %, beter 82 %. Van de 15 slechtste uitgiften is het model in 10
+te droog (koude buien in januari, lichte buien op 26 oktober en 1 november) en in 5 te nat (13 september, 21 januari,
+6 februari). Bij 1 mm/u is het model te nat waar het al matig regent (verwacht/gemeten 1,27 als het op het station
+matig regent, tegen 0,82 voor de nowcast) en verwacht te weinig waar het nog droog is (0,83): het smeert de sterkte uit.
+
+### Zonder HARMONIE: te droog
+
+Zes van de vijftien slechtste uitgiften van 2026 vallen op 1 tot en met 4 januari. Het KNMI-archief van HARMONIE
+begint pas op 7 januari: op die dagen rekende het model zonder HARMONIE. Daar was het bij 1 mm/u slechter dan de
+nowcast (0,103 tegen 0,151) en verwachtte het maar 0,21 keer zoveel regen als er viel. Om weer en ontbrekende
+HARMONIE uit elkaar te halen: hetzelfde model op dezelfde rijen, met en zonder HARMONIE (150 willekeurige dagen uit de
+trainingsjaren, 60 tot 120 minuten):
+
+| | Met HARMONIE | Zonder | Alleen verplaatsen |
+|---|---|---|---|
+| 0,1 mm/u: raakscore (verwacht/gemeten) | 0,547 (1,05) | 0,489 (0,73) | 0,449 (0,95) |
+| 1 mm/u | 0,359 (1,06) | 0,290 (0,62) | 0,240 (0,87) |
+
+Zonder HARMONIE wint het model nog van verplaatsen, maar het wordt veel te droog: het heeft nooit zonder geleerd. Het
+bouwplan voor live valt bij een ontbrekende bron terug op de KNMI-nowcast; dat is dus terecht, ook voor HARMONIE.
+
+### Wat we ervan leren
+
+- Het model is het sterkst bij grote regengebieden en het zwakst bij losse, kleine buien. Daar is het te droog.
+- Voor live: dit is precies het weer van de komende weken (koude buien uit zee). De maandmeting kan de dagen met
+  losse buien apart laten zien, zodat een tegenvaller daar opvalt.
+- Voor een later model (niet dit model, dat tot april vastligt): kenmerken die zeggen of er vandaag steeds nieuwe buien
+  ontstaan. Bijvoorbeeld hoeveel buien er het afgelopen uur in het beeld zijn ontstaan, en welk deel van de buien van een
+  uur geleden nog bestaat. Het netwerk op radarbeelden kan dat misschien zelf zien; de toets op deze weertypen is
+  daarvoor een goede maat.
+
+2026 per uitgifte met de kenmerken (de weertypen tegen de KNMI-nowcast) rekent nog; zie hieronder.
