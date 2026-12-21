@@ -1473,3 +1473,34 @@ op J3 (oktober 2022 tot en met september 2023, 364 dagen, 169.980 rijen na 60 to
   (gemiddelde kans 1,08 en 1,19 keer hoe vaak het regende).
 
 De andere jaren en de variant met alle kenmerken volgen in de nacht.
+
+### N2 op alle drie de toetsjaren (21 december 2026, 02:06)
+
+Per jaar het netwerk dat dat jaar niet zag, naast `r4_finale_zonder_J*` op dezelfde rijen (CSI na 60 tot 120 minuten,
+bij gelijke verwacht/gemeten):
+
+| Toetsjaar | Beslisbomen 0,1 | Netwerk 0,1 | Menging 0,1 | Beslisbomen 1 | Netwerk 1 | Menging 1 |
+|---|---|---|---|---|---|---|
+| J1 (okt 2020 tot sep 2021) | 0,519 | 0,508 | 0,522 | 0,349 | 0,333 | 0,354 |
+| J2 (okt 2021 tot sep 2022) | 0,490 | 0,484 | 0,495 | 0,344 | 0,341 | 0,352 |
+| J3 (okt 2022 tot sep 2023) | 0,567 | 0,562 | 0,571 | 0,357 | 0,352 | 0,357 |
+
+Alle drie samen (1.094 dagen):
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| Beslisbomen | 0,527 | 0,351 |
+| Netwerk | 0,519, verschil −0,008 [−0,010 −0,005] | 0,342, verschil −0,008 [−0,013 −0,004] |
+| Menging | 0,531, verschil +0,004 [+0,003 +0,005] | 0,354, verschil +0,004 [+0,001 +0,007] |
+| Venster | 0,465 | 0,281 |
+| Alleen verplaatsen | 0,431 | 0,237 |
+
+- Het netwerk haalt van de voorsprong van de beslisbomen op het venster (0,061 en 0,070) ongeveer 87 %. Dat met een
+  derde van hun rijen, zonder stations en zonder de uitgerekende kenmerken van de bui, in ongeveer 50 minuten leren
+  per jaar op de processor van de laptop.
+- De menging is in elk jaar minstens zo goed als de beslisbomen, en over de drie jaren samen bij beide drempels beter.
+  Het netwerk ziet dus iets wat de beslisbomen missen. In het toernooi leverde stapelen niets op (ronde 1). Dat maakt
+  het aannemelijk dat de winst niet alleen van het middelen van twee modellen komt, maar uitgesloten is het niet.
+- De winst van de menging (+0,004) is ongeveer half zo groot als die van het hele toernooi (+0,008).
+- Het netwerk is het zwakst in het eerste half uur en het sterkst na anderhalf tot twee uur. Het verwacht bij 1 mm/u
+  wat te vaak regen (gemiddelde kans 1,03 tot 1,19 keer hoe vaak het regende). Dat vangt de drempel op.
