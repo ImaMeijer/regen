@@ -30,6 +30,12 @@ En een menging van netwerk en beslisbomen, met het gewicht gekozen op de ene hel
     python -I tools/nowcast_netwerk.py leer --test J3 [--rondes 8]              # N2: leren zonder J3, voorspellen op J3
     python -I tools/nowcast_netwerk.py leer --test J3 --variant alles          # idem, met alle kenmerken van de bomen erbij
     python -I tools/nowcast_netwerk.py stand                                    # de vergelijking, naar netwerk/stand.txt
+    python -I tools/nowcast_netwerk.py klein --van netwerk                      # de netwerken van een andere map op deze rijen
+
+De map is <data>/onderzoek/netwerk, of die in REGEN_NETWERK (21 december 2026: netwerk35, met 35 % van de rijen, zoveel
+als de beslisbomen). `klein` laat de netwerken uit een andere map (met minder rijen geleerd) rekenen op de toetsrijen van
+deze map: zo is het effect van meer data een gepaarde vergelijking op dezelfde rijen. Alles draait op lagere voorrang,
+zodat de laptop bruikbaar blijft, en houdt Windows wakker zolang het loopt (de klep dicht doen pauzeert het).
 
 De variant `alles` krijgt naast de beelden alle 275 kenmerken van de beslisbomen in plaats van de paar getallen: voegen
 de beelden binnen één model nog iets toe? De variant `half` is het gewone netwerk met de helft van de leerrijen: hoeveel
@@ -67,8 +73,8 @@ SCAL = ['minuten', 'bron_afstand_km', 'bew_oost_kmu', 'bew_zuid_kmu', 'zon_uur_s
 PAD = 80                              # rand in cellen van 2 km rond het beeld, voor bronpunten buiten het rooster
 
 
-def root() -> str:
-    d = os.path.join(na.settings().data_dir, 'onderzoek', 'netwerk')
+def root(name: str | None = None) -> str:
+    d = os.path.join(na.settings().data_dir, 'onderzoek', name or os.environ.get('REGEN_NETWERK', 'netwerk'))
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -278,6 +284,39 @@ def tag_of(variant: str, test: str) -> str:
     return test if variant == 'beeld' else f'{variant}_{test}'
 
 
+def split(day, y, test: str, variant: str):
+    """De rijen om van te leren, om te stoppen (elke tiende dag, zoals de bomen) en om te toetsen."""
+    year = np.array([year_of(str(d)) for d in day])
+    good = np.isfinite(y)
+    days_train = np.unique(day[(year != test) & good])
+    val_days = days_train[5::10]
+    tr = np.flatnonzero((year != test) & good & ~np.isin(day, val_days))
+    va = np.flatnonzero((year != test) & good & np.isin(day, val_days))
+    te = np.flatnonzero(year == test)
+    if variant == 'half':          # de helft van de leerrijen, een vaste trekking
+        tr = tr[np.random.default_rng(SEED + 1).random(len(tr)) < 0.5]
+    return tr, va, te
+
+
+def scale(sc, tr):
+    """Gemiddelde en spreiding van de getallen op de leerrijen (ontbrekend telt niet mee)."""
+    return np.nanmean(sc[tr], 0), np.nanstd(sc[tr], 0) + 1e-6
+
+
+def scal_input(sc, ix, mu, sd, h_col):
+    """De getallen voor het netwerk: geschaald, ontbrekend = 0, plus een vlag als HARMONIE ontbreekt."""
+    a = (sc[ix] - mu) / sd
+    miss = ~np.isfinite(sc[ix, h_col:h_col + 1])
+    return np.concatenate([np.nan_to_num(a, nan=0.0), miss.astype(np.float32)], 1).astype(np.float32)
+
+
+def img_input(img, ix):
+    import torch
+    x = torch.from_numpy(np.asarray(img[ix], dtype=np.float32) / 64.0)
+    x[:, 5] *= 64.0 / 140.0                                   # hoogte: km / 10
+    return x
+
+
 def leer(test: str, rounds: int, threads: int, variant: str = 'beeld') -> None:
     import torch
     torch.set_num_threads(threads)
@@ -292,30 +331,13 @@ def leer(test: str, rounds: int, threads: int, variant: str = 'beeld') -> None:
     else:
         sc = z['getallen']
         names = json.load(open(os.path.join(root(), 'opzet.json'), encoding='utf-8'))['getallen']
-    year = np.array([year_of(str(d)) for d in day])
-    good = np.isfinite(y)
-    days_train = np.unique(day[(year != test) & good])
-    val_days = days_train[5::10]                                      # elke tiende dag om te stoppen, zoals de bomen
-    tr = np.flatnonzero((year != test) & good & ~np.isin(day, val_days))
-    va = np.flatnonzero((year != test) & good & np.isin(day, val_days))
-    te = np.flatnonzero(year == test)
-    if variant == 'half':          # de helft van de leerrijen, een vaste trekking
-        tr = tr[np.random.default_rng(SEED + 1).random(len(tr)) < 0.5]
-    # de getallen: gemiddelde en spreiding van de leerrijen, ontbrekend = 0, plus een vlag als HARMONIE ontbreekt
-    mu = np.nanmean(sc[tr], 0)
-    sd = np.nanstd(sc[tr], 0) + 1e-6
+    tr, va, te = split(day, y, test, variant)
+    mu, sd = scale(sc, tr)
     h_col = names.index('h_regen')
-
-    def scal(ix):
-        a = (sc[ix] - mu) / sd
-        miss = ~np.isfinite(sc[ix, h_col:h_col + 1])
-        return np.concatenate([np.nan_to_num(a, nan=0.0), miss.astype(np.float32)], 1).astype(np.float32)
 
     def batch(ix):
         ix = np.sort(ix)
-        x = torch.from_numpy(np.asarray(img[ix], dtype=np.float32) / 64.0)
-        x[:, 5] *= 64.0 / 140.0                                   # hoogte: km / 10
-        return x, torch.from_numpy(scal(ix)), ix
+        return img_input(img, ix), torch.from_numpy(scal_input(sc, ix, mu, sd, h_col)), ix
 
     net = build_net(sc.shape[1] + 1)
     print(f'netwerk ({variant}): {sum(p.numel() for p in net.parameters())} gewichten, {sc.shape[1]} getallen; leren {len(tr)} '
@@ -376,12 +398,51 @@ def leer(test: str, rounds: int, threads: int, variant: str = 'beeld') -> None:
     net.load_state_dict(best_state)
     tag = tag_of(variant, test)
     torch.save(best_state, os.path.join(root(), f'netwerk_zonder_{tag}.pt'))
+    np.savez(os.path.join(root(), f'schaal_{tag}.npz'), mu=mu, sd=sd, h_col=h_col)
     pt = predict(te)
     np.savez(os.path.join(root(), f'voorspelling_{tag}.npz'), rijen=te, **{f'p{thr}'.replace('.', '_'): pt[:, i] for i, thr in enumerate(THR)})
     with open(os.path.join(root(), f'leren_{tag}.json'), 'w', encoding='utf-8') as fh:
         json.dump({'test': test, 'variant': variant, 'rijen_leren': int(len(tr)), 'rijen_stoppen': int(len(va)), 'rijen_toets': int(len(te)),
                    'beste_stoppen': best, 'rondes': history}, fh, indent=1)
     print(f'klaar: beste verlies bij stoppen {best:.4f}', flush=True)
+
+
+def klein(other: str, threads: int) -> None:
+    """Laat de netwerken (variant beeld) uit map `other` rekenen op de toetsrijen van deze map. De schaal van de getallen
+    wordt uit die map overgenomen of, als die niet bewaard is, opnieuw uitgerekend op dezelfde leerrijen."""
+    import torch
+    torch.set_num_threads(threads)
+    img = np.load(os.path.join(root(), 'beelden.npy'), mmap_mode='r')
+    z = np.load(os.path.join(root(), 'rijen.npz'))
+    sc = z['getallen']
+    names = json.load(open(os.path.join(root(), 'opzet.json'), encoding='utf-8'))['getallen']
+    assert names == json.load(open(os.path.join(root(other), 'opzet.json'), encoding='utf-8'))['getallen']
+    h_col = names.index('h_regen')
+    zo = None
+    for test in YEARS:
+        model = os.path.join(root(other), f'netwerk_zonder_{test}.pt')
+        if not os.path.exists(model) or not os.path.exists(os.path.join(root(), f'voorspelling_{test}.npz')):
+            continue
+        stats = os.path.join(root(other), f'schaal_{test}.npz')
+        if os.path.exists(stats):
+            st = np.load(stats)
+            mu, sd = st['mu'], st['sd']
+        else:
+            zo = zo if zo is not None else np.load(os.path.join(root(other), 'rijen.npz'))
+            tr, _, _ = split(zo['dag'], zo['y'], test, 'beeld')
+            mu, sd = scale(zo['getallen'], tr)
+        te = np.load(os.path.join(root(), f'voorspelling_{test}.npz'))['rijen']
+        net = build_net(sc.shape[1] + 1)
+        net.load_state_dict(torch.load(model))
+        net.eval()
+        out = np.zeros((len(te), len(THR)), np.float32)
+        with torch.no_grad():
+            for k in range(0, len(te), 4096):
+                ix = te[k:k + 4096]
+                out[k:k + 4096] = torch.sigmoid(net(img_input(img, ix), torch.from_numpy(scal_input(sc, ix, mu, sd, h_col)))).numpy()
+        np.savez(os.path.join(root(), f'voorspelling_klein_{test}.npz'), rijen=te,
+                 **{f'p{thr}'.replace('.', '_'): out[:, i] for i, thr in enumerate(THR)})
+        print(f'{test}: het netwerk uit {other} op {len(te)} rijen', flush=True)
 
 
 # ---------------------------------------------------------------- de vergelijking
@@ -455,7 +516,8 @@ def stand() -> None:
             scores = {'beslisbomen (r4_finale)': bz['p' + k][ix], 'netwerk': v['p' + k],
                       'venster': base['venster_nat' if thr < 1 else 'venster_mm1'][ix],
                       'alleen verplaatsen': base['r_bron'][ix]}
-            for var, label in (('alles', 'netwerk met alle kenmerken'), ('half', 'netwerk, de helft van de rijen')):
+            for var, label in (('alles', 'netwerk met alle kenmerken'), ('half', 'netwerk, de helft van de rijen'),
+                               ('klein', 'netwerk van 20 december (10 % van de rijen)')):
                 path_ = os.path.join(root(), f'voorspelling_{var}_{test}.npz')
                 if os.path.exists(path_):
                     va_ = np.load(path_)
@@ -492,7 +554,7 @@ def stand() -> None:
                     per_lead.append(csi(counts(fc_[m], ob[m], w[m])))
                 pd_[nm] = per_day(days, day[late], fc_[late], ob[late], w[late])
                 extra = ''
-                if nm in ('beslisbomen (r4_finale)', 'netwerk', 'netwerk met alle kenmerken', 'netwerk, de helft van de rijen'):
+                if nm.startswith(('beslisbomen', 'netwerk')):
                     p = np.clip(s[late], 1e-6, 1 - 1e-6)
                     o = ob[late].astype(np.float64)
                     brier = float((w[late] * (p - o) ** 2).sum() / w[late].sum())
@@ -525,7 +587,8 @@ def stand() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['leerdata', 'samen', 'bomen', 'leer', 'stand'])
+    ap.add_argument('wat', choices=['leerdata', 'samen', 'bomen', 'leer', 'stand', 'klein'])
+    ap.add_argument('--van', default='netwerk', help='klein: de map met de netwerken die op deze rijen moeten rekenen')
     ap.add_argument('--deel', type=float, default=0.10)
     ap.add_argument('--processen', type=int, default=3)
     ap.add_argument('--test', default='J3', choices=list(YEARS))
@@ -533,7 +596,14 @@ def main() -> None:
     ap.add_argument('--draden', type=int, default=8)
     ap.add_argument('--variant', default='beeld', choices=['beeld', 'alles', 'half'])
     a = ap.parse_args()
-    if a.wat == 'leerdata':
+    if os.name == 'nt':
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.SetPriorityClass(k32.GetCurrentProcess(), 0x4000)        # lager dan normaal (de processen eronder erven het)
+        k32.SetThreadExecutionState(0x80000000 | 0x00000001)          # niet uit zichzelf gaan slapen zolang dit loopt
+    if a.wat == 'klein':
+        klein(a.van, a.draden)
+    elif a.wat == 'leerdata':
         leerdata(a.deel, a.processen)
     elif a.wat == 'samen':
         samen()
