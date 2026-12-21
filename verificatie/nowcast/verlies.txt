@@ -1,0 +1,123 @@
+Wanneer verliest het model van de KNMI-nowcast? 2026, de 52 stations (109 dagen, januari tot en met 11 december).
+Model r4_finale met de drempels van het leren (zoals in de tweede toets). Waarheid: de radar zoals de steekproef hem mat.
+Winst: het model heeft gelijk en de nowcast niet. Verlies: andersom. Te nat: het model zei regen, de nowcast droog,
+en het bleef droog. Te droog: het model zei droog, de nowcast regen, en het regende.
+
+=== 0.1 mm/u ===
+  alles, 15 tot 120 min               1007652 keer, nat 127254 | winst  30520 verlies  19511 (te nat 15057, te droog  4454) | raakscore model 0.602 KNMI 0.523 | verwacht/gemeten model 1.01 KNMI 0.88
+  alles, 60 tot 120 min                629561 keer, nat  79591 | winst  23373 verlies  14890 (te nat 11545, te droog  3345) | raakscore model 0.539 KNMI 0.446 | verwacht/gemeten model 1.02 KNMI 0.86
+Per aantal minuten vooruit:
+  15 min                               125996 keer, nat  15723 | winst   1579 verlies   1130 (te nat   854, te droog   276) | raakscore model 0.804 KNMI 0.772 | verwacht/gemeten model 1.00 KNMI 0.92
+  30 min                               126048 keer, nat  15900 | winst   2436 verlies   1597 (te nat  1262, te droog   335) | raakscore model 0.713 KNMI 0.659 | verwacht/gemeten model 1.02 KNMI 0.91
+  45 min                               126047 keer, nat  16040 | winst   3132 verlies   1894 (te nat  1396, te droog   498) | raakscore model 0.653 KNMI 0.585 | verwacht/gemeten model 1.00 KNMI 0.89
+  60 min                               126029 keer, nat  15871 | winst   3830 verlies   2346 (te nat  1752, te droog   594) | raakscore model 0.600 KNMI 0.521 | verwacht/gemeten model 1.01 KNMI 0.89
+  75 min                               125929 keer, nat  15756 | winst   4330 verlies   2859 (te nat  2252, te droog   607) | raakscore model 0.559 KNMI 0.473 | verwacht/gemeten model 1.04 KNMI 0.87
+  90 min                               125925 keer, nat  15947 | winst   4750 verlies   3114 (te nat  2466, te droog   648) | raakscore model 0.538 KNMI 0.445 | verwacht/gemeten model 1.04 KNMI 0.86
+  105 min                              125863 keer, nat  16109 | winst   5082 verlies   3175 (te nat  2386, te droog   789) | raakscore model 0.513 KNMI 0.415 | verwacht/gemeten model 0.99 KNMI 0.84
+  120 min                              125815 keer, nat  15908 | winst   5381 verlies   3396 (te nat  2689, te droog   707) | raakscore model 0.489 KNMI 0.383 | verwacht/gemeten model 1.02 KNMI 0.83
+Wat alleen verplaatsen zegt, tegen wat er viel (60 tot 120 min):
+  verplaatst nat, gevallen              47730 keer, nat  47730 | winst   1504 verlies   3343 (te nat     0, te droog  3343) | raakscore model 0.918 KNMI 0.956 | verwacht/gemeten model 0.92 KNMI 0.96
+  verplaatst nat, droog gebleven        25886 keer, nat      0 | winst   9416 verlies   1041 (te nat  1041, te droog     0) | raakscore model 0.000 KNMI 0.000 | verwacht/gemeten model 14307.00 KNMI 22682.00
+  verplaatst droog, toch gevallen       31861 keer, nat  31861 | winst  12446 verlies      2 (te nat     0, te droog     2) | raakscore model 0.391 KNMI 0.000 | verwacht/gemeten model 0.39 KNMI 0.00
+  verplaatst droog, droog gebleven     524084 keer, nat      0 | winst      7 verlies  10504 (te nat 10504, te droog     0) | raakscore model 0.000 KNMI 0.000 | verwacht/gemeten model 10505.00 KNMI 8.00
+Regen op het station bij de uitgifte (60 tot 120 min):
+  droog (< 0,1)                        550595 keer, nat  42582 | winst  15011 verlies   9478 (te nat  7141, te droog  2337) | raakscore model 0.447 KNMI 0.351 | verwacht/gemeten model 0.95 KNMI 0.82
+  licht (0,1 tot 1)                     59607 keer, nat  26676 | winst   6216 verlies   4034 (te nat  3267, te droog   767) | raakscore model 0.637 KNMI 0.553 | verwacht/gemeten model 1.10 KNMI 0.90
+  matig (1 tot 5)                       17302 keer, nat   9372 | winst   1892 verlies   1231 (te nat  1024, te droog   207) | raakscore model 0.692 KNMI 0.615 | verwacht/gemeten model 1.09 KNMI 0.89
+  zwaar (5 en meer)                      2057 keer, nat    961 | winst    254 verlies    147 (te nat   113, te droog    34) | raakscore model 0.639 KNMI 0.534 | verwacht/gemeten model 1.05 KNMI 0.85
+Wat de verplaatste radar op het station brengt (60 tot 120 min):
+  droog (< 0,1)                        555945 keer, nat  31861 | winst  12453 verlies  10506 (te nat 10504, te droog     2) | raakscore model 0.294 KNMI 0.000 | verwacht/gemeten model 0.72 KNMI 0.00
+  licht (0,1 tot 1)                     57967 keer, nat  34876 | winst  10244 verlies   4076 (te nat  1041, te droog  3035) | raakscore model 0.664 KNMI 0.599 | verwacht/gemeten model 1.25 KNMI 1.51
+  matig (1 tot 5)                       14129 keer, nat  11504 | winst    656 verlies    297 (te nat     0, te droog   297) | raakscore model 0.832 KNMI 0.814 | verwacht/gemeten model 1.15 KNMI 1.23
+  zwaar (5 en meer)                      1520 keer, nat   1350 | winst     20 verlies     11 (te nat     0, te droog    11) | raakscore model 0.893 KNMI 0.888 | verwacht/gemeten model 1.10 KNMI 1.13
+Soort dag (60 tot 120 min):
+  buiig                                320757 keer, nat  35657 | winst  12343 verlies   7558 (te nat  5475, te droog  2083) | raakscore model 0.465 KNMI 0.371 | verwacht/gemeten model 0.94 KNMI 0.84
+  aaneengesloten                       248556 keer, nat  43690 | winst  10941 verlies   7253 (te nat  5996, te droog  1257) | raakscore model 0.602 KNMI 0.515 | verwacht/gemeten model 1.08 KNMI 0.87
+  droog                                 60248 keer, nat    244 | winst     89 verlies     79 (te nat    74, te droog     5) | raakscore model 0.315 KNMI 0.227 | verwacht/gemeten model 1.14 KNMI 0.84
+Maand (60 tot 120 min):
+  maand 1                               58500 keer, nat  11421 | winst   3124 verlies   2081 (te nat  1305, te droog   776) | raakscore model 0.545 KNMI 0.478 | verwacht/gemeten model 0.96 KNMI 0.89
+  maand 2                               41860 keer, nat   7429 | winst   1969 verlies   1317 (te nat  1087, te droog   230) | raakscore model 0.558 KNMI 0.474 | verwacht/gemeten model 1.03 KNMI 0.86
+  maand 3                               62626 keer, nat   5768 | winst   1781 verlies   1241 (te nat  1047, te droog   194) | raakscore model 0.541 KNMI 0.442 | verwacht/gemeten model 1.07 KNMI 0.84
+  maand 4                               56305 keer, nat   2055 | winst    815 verlies    529 (te nat   429, te droog   100) | raakscore model 0.384 KNMI 0.287 | verwacht/gemeten model 0.98 KNMI 0.84
+  maand 5                               69651 keer, nat   8134 | winst   2432 verlies   1463 (te nat  1189, te droog   274) | raakscore model 0.545 KNMI 0.443 | verwacht/gemeten model 1.06 KNMI 0.88
+  maand 6                               41548 keer, nat   6180 | winst   2045 verlies   1388 (te nat  1111, te droog   277) | raakscore model 0.483 KNMI 0.382 | verwacht/gemeten model 1.00 KNMI 0.80
+  maand 7                               22880 keer, nat   1259 | winst    373 verlies    240 (te nat   173, te droog    67) | raakscore model 0.304 KNMI 0.222 | verwacht/gemeten model 0.65 KNMI 0.55
+  maand 8                               64220 keer, nat   6424 | winst   1942 verlies   1104 (te nat   856, te droog   248) | raakscore model 0.528 KNMI 0.431 | verwacht/gemeten model 1.04 KNMI 0.91
+  maand 9                               70720 keer, nat   8834 | winst   2591 verlies   1427 (te nat  1178, te droog   249) | raakscore model 0.584 KNMI 0.469 | verwacht/gemeten model 1.04 KNMI 0.85
+  maand 10                              74955 keer, nat  14645 | winst   3968 verlies   2392 (te nat  1839, te droog   553) | raakscore model 0.571 KNMI 0.475 | verwacht/gemeten model 1.01 KNMI 0.84
+  maand 11                              47836 keer, nat   4744 | winst   1427 verlies   1042 (te nat   843, te droog   199) | raakscore model 0.553 KNMI 0.478 | verwacht/gemeten model 1.11 KNMI 0.95
+  maand 12                              18460 keer, nat   2698 | winst    906 verlies    666 (te nat   488, te droog   178) | raakscore model 0.482 KNMI 0.401 | verwacht/gemeten model 0.94 KNMI 0.79
+Uur van uitgifte, UTC (60 tot 120 min):
+  00 tot 06 UTC                        162467 keer, nat  22118 | winst   5746 verlies   3968 (te nat  3209, te droog   759) | raakscore model 0.570 KNMI 0.486 | verwacht/gemeten model 1.05 KNMI 0.86
+  06 tot 12 UTC                        136673 keer, nat  16944 | winst   5328 verlies   3328 (te nat  2553, te droog   775) | raakscore model 0.520 KNMI 0.423 | verwacht/gemeten model 1.01 KNMI 0.86
+  12 tot 18 UTC                        165178 keer, nat  20914 | winst   6520 verlies   4246 (te nat  3344, te droog   902) | raakscore model 0.507 KNMI 0.411 | verwacht/gemeten model 1.02 KNMI 0.84
+  18 tot 24 UTC                        165243 keer, nat  19615 | winst   5779 verlies   3348 (te nat  2439, te droog   909) | raakscore model 0.556 KNMI 0.461 | verwacht/gemeten model 0.99 KNMI 0.88
+
+=== 1.0 mm/u ===
+  alles, 15 tot 120 min               1007652 keer, nat  31162 | winst  11803 verlies   8563 (te nat  7096, te droog  1467) | raakscore model 0.405 KNMI 0.310 | verwacht/gemeten model 0.99 KNMI 0.80
+  alles, 60 tot 120 min                629561 keer, nat  19555 | winst   8780 verlies   6555 (te nat  5629, te droog   926) | raakscore model 0.332 KNMI 0.223 | verwacht/gemeten model 0.99 KNMI 0.75
+Per aantal minuten vooruit:
+  15 min                               125996 keer, nat   3859 | winst    634 verlies    482 (te nat   331, te droog   151) | raakscore model 0.657 KNMI 0.617 | verwacht/gemeten model 0.99 KNMI 0.91
+  30 min                               126048 keer, nat   3875 | winst   1030 verlies    719 (te nat   531, te droog   188) | raakscore model 0.536 KNMI 0.466 | verwacht/gemeten model 1.00 KNMI 0.89
+  45 min                               126047 keer, nat   3873 | winst   1359 verlies    807 (te nat   605, te droog   202) | raakscore model 0.460 KNMI 0.359 | verwacht/gemeten model 0.97 KNMI 0.84
+  60 min                               126029 keer, nat   3914 | winst   1622 verlies    951 (te nat   731, te droog   220) | raakscore model 0.407 KNMI 0.292 | verwacht/gemeten model 0.93 KNMI 0.79
+  75 min                               125929 keer, nat   3889 | winst   1701 verlies   1229 (te nat  1041, te droog   188) | raakscore model 0.360 KNMI 0.251 | verwacht/gemeten model 1.00 KNMI 0.78
+  90 min                               125925 keer, nat   3906 | winst   1776 verlies   1444 (te nat  1248, te droog   196) | raakscore model 0.327 KNMI 0.220 | verwacht/gemeten model 1.05 KNMI 0.76
+  105 min                              125863 keer, nat   3898 | winst   1829 verlies   1478 (te nat  1317, te droog   161) | raakscore model 0.294 KNMI 0.186 | verwacht/gemeten model 1.00 KNMI 0.72
+  120 min                              125815 keer, nat   3948 | winst   1852 verlies   1453 (te nat  1292, te droog   161) | raakscore model 0.284 KNMI 0.173 | verwacht/gemeten model 0.98 KNMI 0.71
+Wat alleen verplaatsen zegt, tegen wat er viel (60 tot 120 min):
+  verplaatst nat, gevallen               6501 keer, nat   6501 | winst    193 verlies    905 (te nat     0, te droog   905) | raakscore model 0.844 KNMI 0.954 | verwacht/gemeten model 0.84 KNMI 0.95
+  verplaatst nat, droog gebleven         9148 keer, nat      0 | winst   4278 verlies    225 (te nat   225, te droog     0) | raakscore model 0.000 KNMI 0.000 | verwacht/gemeten model 4242.00 KNMI 8295.00
+  verplaatst droog, toch gevallen       13054 keer, nat  13054 | winst   4200 verlies     21 (te nat     0, te droog    21) | raakscore model 0.324 KNMI 0.004 | verwacht/gemeten model 0.32 KNMI 0.00
+  verplaatst droog, droog gebleven     600858 keer, nat      0 | winst    109 verlies   5404 (te nat  5404, te droog     0) | raakscore model 0.000 KNMI 0.000 | verwacht/gemeten model 5446.00 KNMI 151.00
+Regen op het station bij de uitgifte (60 tot 120 min):
+  droog (< 0,1)                        550595 keer, nat   8596 | winst   4098 verlies   2797 (te nat  2329, te droog   468) | raakscore model 0.256 KNMI 0.167 | verwacht/gemeten model 0.83 KNMI 0.73
+  licht (0,1 tot 1)                     59607 keer, nat   6777 | winst   3047 verlies   2345 (te nat  2020, te droog   325) | raakscore model 0.345 KNMI 0.227 | verwacht/gemeten model 1.03 KNMI 0.74
+  matig (1 tot 5)                       17302 keer, nat   3759 | winst   1485 verlies   1261 (te nat  1146, te droog   115) | raakscore model 0.460 KNMI 0.339 | verwacht/gemeten model 1.27 KNMI 0.82
+  zwaar (5 en meer)                      2057 keer, nat    423 | winst    150 verlies    152 (te nat   134, te droog    18) | raakscore model 0.449 KNMI 0.373 | verwacht/gemeten model 1.33 KNMI 0.93
+Wat de verplaatste radar op het station brengt (60 tot 120 min):
+  droog (< 0,1)                        555945 keer, nat   5199 | winst    714 verlies   1161 (te nat  1161, te droog     0) | raakscore model 0.112 KNMI 0.000 | verwacht/gemeten model 0.36 KNMI 0.00
+  licht (0,1 tot 1)                     57967 keer, nat   7855 | winst   3595 verlies   4264 (te nat  4243, te droog    21) | raakscore model 0.290 KNMI 0.006 | verwacht/gemeten model 0.99 KNMI 0.03
+  matig (1 tot 5)                       14129 keer, nat   5558 | winst   4323 verlies   1083 (te nat   225, te droog   858) | raakscore model 0.490 KNMI 0.396 | verwacht/gemeten model 1.51 KNMI 2.33
+  zwaar (5 en meer)                      1520 keer, nat    943 | winst    148 verlies     47 (te nat     0, te droog    47) | raakscore model 0.653 KNMI 0.620 | verwacht/gemeten model 1.41 KNMI 1.61
+Soort dag (60 tot 120 min):
+  buiig                                320757 keer, nat   8929 | winst   4297 verlies   2870 (te nat  2309, te droog   561) | raakscore model 0.266 KNMI 0.185 | verwacht/gemeten model 0.85 KNMI 0.79
+  aaneengesloten                       248556 keer, nat  10624 | winst   4482 verlies   3685 (te nat  3320, te droog   365) | raakscore model 0.386 KNMI 0.259 | verwacht/gemeten model 1.12 KNMI 0.72
+  droog                                 60248 keer, nat      2 | winst      1 verlies      0 (te nat     0, te droog     0) | raakscore model 0.000 KNMI 0.000 | verwacht/gemeten model 0.00 KNMI 0.50
+Maand (60 tot 120 min):
+  maand 1                               58500 keer, nat   2504 | winst   1175 verlies    549 (te nat   295, te droog   254) | raakscore model 0.264 KNMI 0.198 | verwacht/gemeten model 0.55 KNMI 0.73
+  maand 2                               41860 keer, nat   1430 | winst    690 verlies    499 (te nat   448, te droog    51) | raakscore model 0.344 KNMI 0.210 | verwacht/gemeten model 1.03 KNMI 0.72
+  maand 3                               62626 keer, nat   1232 | winst    558 verlies    324 (te nat   266, te droog    58) | raakscore model 0.319 KNMI 0.177 | verwacht/gemeten model 0.78 KNMI 0.58
+  maand 4                               56305 keer, nat    165 | winst     75 verlies     44 (te nat    38, te droog     6) | raakscore model 0.192 KNMI 0.100 | verwacht/gemeten model 0.73 KNMI 0.67
+  maand 5                               69651 keer, nat   1762 | winst    834 verlies    548 (te nat   454, te droog    94) | raakscore model 0.287 KNMI 0.193 | verwacht/gemeten model 0.91 KNMI 0.80
+  maand 6                               41548 keer, nat   1932 | winst    819 verlies    670 (te nat   600, te droog    70) | raakscore model 0.323 KNMI 0.222 | verwacht/gemeten model 1.03 KNMI 0.76
+  maand 7                               22880 keer, nat    275 | winst     87 verlies     42 (te nat    26, te droog    16) | raakscore model 0.166 KNMI 0.107 | verwacht/gemeten model 0.38 KNMI 0.43
+  maand 8                               64220 keer, nat   1862 | winst    898 verlies    837 (te nat   786, te droog    51) | raakscore model 0.367 KNMI 0.245 | verwacht/gemeten model 1.33 KNMI 0.83
+  maand 9                               70720 keer, nat   3015 | winst   1182 verlies    928 (te nat   849, te droog    79) | raakscore model 0.450 KNMI 0.321 | verwacht/gemeten model 1.12 KNMI 0.73
+  maand 10                              74955 keer, nat   4140 | winst   1889 verlies   1556 (te nat  1398, te droog   158) | raakscore model 0.341 KNMI 0.226 | verwacht/gemeten model 1.14 KNMI 0.80
+  maand 11                              47836 keer, nat    852 | winst    409 verlies    341 (te nat   278, te droog    63) | raakscore model 0.249 KNMI 0.197 | verwacht/gemeten model 0.94 KNMI 0.87
+  maand 12                              18460 keer, nat    386 | winst    164 verlies    217 (te nat   191, te droog    26) | raakscore model 0.134 KNMI 0.102 | verwacht/gemeten model 0.95 KNMI 0.66
+Uur van uitgifte, UTC (60 tot 120 min):
+  00 tot 06 UTC                        162467 keer, nat   5010 | winst   2253 verlies   2004 (te nat  1764, te droog   240) | raakscore model 0.311 KNMI 0.214 | verwacht/gemeten model 1.08 KNMI 0.77
+  06 tot 12 UTC                        136673 keer, nat   4149 | winst   1911 verlies   1364 (te nat  1145, te droog   219) | raakscore model 0.314 KNMI 0.210 | verwacht/gemeten model 0.92 KNMI 0.74
+  12 tot 18 UTC                        165178 keer, nat   5304 | winst   2412 verlies   1722 (te nat  1481, te droog   241) | raakscore model 0.356 KNMI 0.237 | verwacht/gemeten model 1.02 KNMI 0.77
+  18 tot 24 UTC                        165243 keer, nat   5092 | winst   2204 verlies   1465 (te nat  1239, te droog   226) | raakscore model 0.346 KNMI 0.230 | verwacht/gemeten model 0.93 KNMI 0.73
+
+Per uitgifte met minstens 60 natte stationstijden (525), raakscore na 60 tot 120 min bij 0,1 mm/u, model min KNMI:
+  model slechter (< -0,02): 6%, gelijk: 12%, beter: 82%; mediaan +0.090
+  De 15 slechtste uitgiften (UTC):
+    2026-01-01 23:00 (buiig) -0.216  nat 99, verwacht/gemeten model 0.22 KNMI 0.73, te nat 1, te droog 31
+    2026-11-01 23:00 (aaneengesloten) -0.133  nat 71, verwacht/gemeten model 0.46 KNMI 0.65, te nat 3, te droog 13
+    2026-10-26 18:00 (aaneengesloten) -0.131  nat 81, verwacht/gemeten model 0.20 KNMI 0.74, te nat 1, te droog 22
+    2026-03-10 12:00 (buiig) -0.129  nat 65, verwacht/gemeten model 0.37 KNMI 0.66, te nat 2, te droog 12
+    2026-09-13 06:00 (aaneengesloten) -0.096  nat 67, verwacht/gemeten model 1.82 KNMI 1.28, te nat 31, te droog 0
+    2026-01-01 12:00 (buiig) -0.080  nat 72, verwacht/gemeten model 0.33 KNMI 0.88, te nat 0, te droog 21
+    2026-01-21 04:00 (buiig) -0.076  nat 92, verwacht/gemeten model 1.63 KNMI 0.82, te nat 58, te droog 1
+    2026-01-05 05:00 (buiig) -0.073  nat 68, verwacht/gemeten model 0.22 KNMI 0.51, te nat 0, te droog 8
+    2026-02-06 08:00 (buiig) -0.067  nat 76, verwacht/gemeten model 1.61 KNMI 1.37, te nat 29, te droog 10
+    2026-01-02 08:00 (buiig) -0.065  nat 97, verwacht/gemeten model 0.80 KNMI 0.92, te nat 4, te droog 15
+    2026-01-01 11:00 (buiig) -0.063  nat 70, verwacht/gemeten model 0.61 KNMI 0.83, te nat 5, te droog 15
+    2026-01-29 02:00 (aaneengesloten) -0.063  nat 99, verwacht/gemeten model 1.02 KNMI 1.20, te nat 4, te droog 12
+    2026-01-17 01:00 (aaneengesloten) -0.059  nat 96, verwacht/gemeten model 1.09 KNMI 1.05, te nat 14, te droog 16
+    2026-01-04 08:00 (buiig) -0.058  nat 70, verwacht/gemeten model 0.56 KNMI 1.10, te nat 7, te droog 16
+    2026-02-11 23:00 (aaneengesloten) -0.057  nat 116, verwacht/gemeten model 1.28 KNMI 1.16, te nat 15, te droog 1

@@ -599,6 +599,8 @@ def main() -> None:
     if os.name == 'nt':
         import ctypes
         k32 = ctypes.windll.kernel32
+        k32.GetCurrentProcess.restype = ctypes.c_void_p              # een handvat van 64 bits, anders gaat het mis
+        k32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         k32.SetPriorityClass(k32.GetCurrentProcess(), 0x4000)        # lager dan normaal (de processen eronder erven het)
         k32.SetThreadExecutionState(0x80000000 | 0x00000001)          # niet uit zichzelf gaan slapen zolang dit loopt
     if a.wat == 'klein':

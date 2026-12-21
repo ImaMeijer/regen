@@ -113,3 +113,57 @@ het zijn dagen die niemand heeft gezien, en het model krijgt alleen wat op dat m
 op de server komt na de toets, als proef.
 
 De uitkomst wordt vastgelegd in `verificatie/nowcast.md`.
+
+## Aanvulling van 21 december 2026: het model gaat live vóór de toets
+
+**Besloten door Ima op 21 december 2026**, na de vraag waarom het model niet alvast live mag: "Ja ik wil live met de
+drempel voor de ingreep (0.99 over het jaar waarde) op je plek. Het zou wel fijn zijn als we af en toe nog het verschil
+kunnen meten en dit kunnen bijhouden (met normale nowcast)."
+
+Waarom dat kan: de eerste toets haalde de eisen over de raakscore ruim (22 en 46 % beter dan de KNMI-nowcast). Hij
+zakte alleen op eis 3, door de drempels die op januari tot en met mei 2026 waren bijgesteld. Met de drempels van het
+leren is verwacht/gemeten over heel 2026 0,99. De toets van april blijft de bevestiging.
+
+### Wat live gaat
+
+- Het model van deze lat, tot op het bestand (dezelfde controlegetallen), met de drempels van het leren. Alleen 0,1
+  en 1 mm per uur: het model voor 5 mm per uur is niet getoetst en gaat niet mee.
+- Alleen op een plek: de staafjes voor de komende twee uur. De kaart blijft de KNMI-nowcast.
+- De eerste 15 minuten blijven de KNMI-nowcast. Daarna zegt het model per kwartier droog, licht (0,1 tot 1 mm per uur)
+  of vanaf 1 mm per uur. Het aantal mm komt van de KNMI-nowcast, binnen die klasse gehouden. Valt de KNMI-nowcast
+  buiten de klasse, dan komt er een vaste, gewone waarde voor die klasse, bepaald op de trainingsjaren. Zo zegt de app
+  bij 0,1 en 1 mm per uur precies wat het getoetste model zegt.
+- Alleen op plekken in Nederland met 30 km rand, waar het model op geleerd heeft. Daarbuiten blijft de KNMI-nowcast.
+
+### Wat blijft
+
+- De toets op of na 12 april 2027: dezelfde dagen van de laptop, dezelfde eisen, dezelfde rekenscripts. De laptop
+  rekent de dagen achteraf na, zoals hierboven staat.
+- Het model en de drempels veranderen niet tot de toets, ook niet als we in de app iets zien wat ons niet bevalt.
+  Teruggaan naar de KNMI-nowcast mag altijd: dat raakt de toets niet.
+- Een tweede model (het netwerk, of netwerk en beslisbomen samen) mag nog op dezelfde dagen, als het vóór 12 april is
+  vastgelegd zonder ooit op de nieuwe dagen te hebben gerekend. Wie de maandcijfers hieronder kent, weet hoe de
+  beslisbomen het op deze dagen doen. Bij het tweede model wordt daarom niets op grond van die cijfers gekozen.
+
+### Wat verandert
+
+- "Tot 10 april kijkt niemand naar de nieuwe dagen" geldt niet meer helemaal. Het model is elke dag in de app te zien,
+  en Ima wil het verschil met de KNMI-nowcast bijhouden. Dat gaat zo: de server bewaart voor de 52 stations bij elke
+  uitgifte wat de app toonde en wat de KNMI-nowcast zei. Eens per maand legt de laptop dat naast de gemeten radar, op
+  de hele uren zoals de toets: de raakscore bij 0,1 en 1 mm per uur na 60 tot 120 minuten, en verwacht/gemeten, voor
+  het live model en voor de KNMI-nowcast. De uitkomst komt in `verificatie/nowcast-live.md`. Dat is een meting, geen
+  toets. Er hangt niets van af, behalve het eerste punt van het voorstel hieronder.
+- De uitkomst van de server mag naast de narekening van de laptop gelegd worden, zonder de gemeten regen, om te zien
+  dat de keten op de server hetzelfde rekent.
+- "Wat de uitkomst betekent" hierboven geldt niet meer zoals het er staat. Daarvoor in de plaats komt het voorstel
+  hieronder.
+
+### Voorstel van Claude, nog niet bevestigd door Ima
+
+- Scoort het live model in een maand bij 0,1 mm per uur lager dan de KNMI-nowcast, dan zoek ik eerst een fout in de
+  keten. Is er geen fout, dan beslist Ima of de app teruggaat naar de KNMI-nowcast.
+- Toets gehaald: het model blijft. De kaart volgt pas na een eigen toets.
+- Toets niet gehaald op eis 1, 2, 4 of 5: de app gaat terug naar de KNMI-nowcast.
+- Toets alleen niet gehaald op eis 3: het model blijft, en de drempels worden daarna opnieuw bepaald op een heel jaar.
+
+Het bouwplan staat in de vault: Regenapp - Onderzoek regenverwachting twee uur, live zetten 21 december 2026.

@@ -1536,3 +1536,46 @@ De vraag was of een klein netwerk dat de radarbeelden zelf ziet, in de buurt kom
 
 De hele uitvoer staat in `verificatie/nowcast/netwerk_n2.txt`. De modellen en voorspellingen in
 `backend/data/onderzoek/netwerk/` (niet in git).
+
+### Het netwerk met evenveel data als de beslisbomen (gestart 21 december 2026, 20:06)
+
+Ima gaf op 21 december akkoord voor de gratis vervolgstap: hetzelfde netwerk, nu met 35 % van de rijen van de
+kenmerken, net als de beslisbomen (3,26 miljoen rijen in plaats van 0,93 miljoen). Verder alles gelijk: dezelfde
+uitsneden, hetzelfde netwerk, 6 rondes, steeds één jaar apart. De vraag: haalt het netwerk de beslisbomen in als het
+evenveel data krijgt?
+
+- Map `backend/data/onderzoek/netwerk35/`, in één keer met `bash tools/netwerk_meer.sh` (vanuit backend, hervat waar
+  het was).
+- Na elk jaar rekenen ook de netwerken van N2 (10 % van de rijen) op dezelfde toetsrijen mee. Zo is het effect van
+  meer data een gepaarde vergelijking. Nagerekend: die netwerken geven op hun eigen rijen precies hun eigen
+  voorspellingen terug.
+- Alles draait op lagere voorrang, zodat de laptop bruikbaar blijft, en houdt Windows wakker zolang het loopt.
+- Verwacht: de leerdata in ruim 20 minuten, daarna ongeveer 3 uur per jaar. Klaar rond 07:00 op 22 december.
+
+## Live vóór de toets (besloten 21 december 2026)
+
+Ima besloot op 21 december het model van de tweede toets alvast live te zetten, op een plek, met de drempels van het
+leren, en het verschil met de KNMI-nowcast bij te houden. De afspraak staat als aanvulling onderaan
+`verificatie/nowcast/lat2.md`: wat live gaat, wat blijft (de toets van april, het model verandert niet tot dan) en
+wat verandert (een maandmeting op de 52 stations in `verificatie/nowcast-live.md`). Het voorstel over wat er gebeurt
+als de maandmeting of de toets tegenvalt, is nog niet door Ima bevestigd. De rekenscripts en modelbestanden zijn niet
+aangeraakt; `nowcast_toets.py` leest uit `lat2.md` nog dezelfde controlegetallen en dezelfde commit.
+
+Op de staafjes: de eerste 15 minuten de KNMI-nowcast, daarna per kwartier de klasse van het model (droog, 0,1 tot 1,
+vanaf 1 mm/u) met het aantal mm van de KNMI-nowcast binnen die klasse, of een gewone waarde voor de klasse uit de
+trainingsjaren. Het model voor 5 mm/u gaat niet mee (niet getoetst). De kaart blijft de KNMI-nowcast.
+
+Nagegaan voor het bouwplan:
+
+- De hoogte van de buien is er ook live: dataset `radar_echotopheight_5min` 1.0, elke 5 minuten een bestand
+  (`RAD_NL25_ETH_NA_<tijd>.h5`), ±5 minuten na de tijd. Het onderzoek gebruikte de dagbestanden
+  (`radar_tar_echotopheight_5min`), die pas de dag erna komen.
+- De app haalt de staafjes als een reeks mm per 5 minuten van de server (`point_json`, veld `nowcast.slots`). Vervangt
+  de server die reeks, dan toont ook de bestaande iOS-app het model, zonder nieuwe build.
+- De uurwaarden van de stations komen in het onderzoek uit de uurgegevens van het KNMI, die een dag later verschijnen.
+  Live moeten ze uit de 10-minutenmetingen komen die de server al bewaart.
+- De rekenscripts werken met elke bron die zich als het archief gedraagt (`Radar.usable/mmh`, `Hoogte.km`,
+  `Harmonie.load`, `Stations.features`). Live komen er alleen nieuwe aansluitingen bij, in nieuwe bestanden.
+
+Het bouwplan (stappen L1 tot en met L5) staat in de vault: Regenapp - Onderzoek regenverwachting twee uur, live zetten
+21 december 2026.
