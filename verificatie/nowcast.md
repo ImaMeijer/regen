@@ -1504,3 +1504,35 @@ Alle drie samen (1.094 dagen):
 - De winst van de menging (+0,004) is ongeveer half zo groot als die van het hele toernooi (+0,008).
 - Het netwerk is het zwakst in het eerste half uur en het sterkst na anderhalf tot twee uur. Het verwacht bij 1 mm/u
   wat te vaak regen (gemiddelde kans 1,03 tot 1,19 keer hoe vaak het regende). Dat vangt de drempel op.
+
+### N2: de variant met alle kenmerken en de schaalproef (21 december 2026, 04:12)
+
+**Het netwerk met alle kenmerken** krijgt naast de beelden alle 275 kenmerken van de beslisbomen. Over de drie jaren:
+0,523 en 0,343, tegen 0,519 en 0,342 voor het netwerk met alleen beelden en 0,527 en 0,351 voor de beslisbomen. De
+uitgerekende kenmerken helpen het netwerk dus nauwelijks, en het blijft onder de beslisbomen. De beslisbomen verwerken
+zulke getallen beter. Samenwerken gaat het best via de menging.
+
+**De schaalproef.** Hetzelfde netwerk op J3, met de helft van de leerrijen (297.000 in plaats van 595.000):
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| Netwerk, de helft van de rijen | 0,556 | 0,350 |
+| Netwerk, alle rijen (10 % van de kenmerken) | 0,562 | 0,352 |
+| Beslisbomen (35 % van de kenmerken) | 0,567 | 0,357 |
+
+Twee keer zoveel rijen gaf +0,006 bij 0,1 mm/u en +0,002 bij 1 mm/u. Het netwerk is dus nog niet verzadigd. Of nog een
+verdubbeling evenveel oplevert, zegt één proef niet.
+
+### Moment A: de uitkomst
+
+De vraag was of een klein netwerk dat de radarbeelden zelf ziet, in de buurt komt van de beslisbomen. Antwoord:
+
+- **Ja, dichtbij.** Over de drie jaren 0,008 onder de beslisbomen, bij beide drempels. Dat is 87 % van hun voorsprong
+  op het venster, met een derde van hun rijen en een klein netwerk op de processor.
+- **Het ziet iets wat de beslisbomen missen.** Netwerk en beslisbomen samen zijn beter dan de beslisbomen alleen:
+  +0,004 bij beide drempels. Dat is half zoveel als het hele toernooi opleverde.
+- **Meer data helpt.** Met de helft van de rijen was het netwerk 0,006 zwakker bij 0,1 mm/u.
+- **Niet beter dan de beslisbomen, nog niet.** Alleen is het netwerk zwakker, vooral in het eerste half uur.
+
+De hele uitvoer staat in `verificatie/nowcast/netwerk_n2.txt`. De modellen en voorspellingen in
+`backend/data/onderzoek/netwerk/` (niet in git).

@@ -1,0 +1,104 @@
+Stap N2: een klein netwerk tegen de beslisbomen, op dezelfde rijen. Steeds het jaar dat het model niet zag.
+CSI na 60 tot 120 minuten bij gelijke verwacht/gemeten (drempel per minuten vooruit, voor elke methode zo dat
+evenveel nat verwacht wordt als er nat was). Interval 90 %, bootstrap over hele dagen. Brier en log-loss over
+dezelfde rijen.
+
+Leerdata: 10% van de rijen van de kenmerken (versie 3), 932122 rijen, uitsneden van 32 x 32 cellen van 2 km, kanalen: radar nu, radar -15, radar -30, radar -60, radar nu op de plek, hoogte nu.
+
+TOETSJAAR J1 (20201001 tot en met 20210930): 365 dagen, 207232 rijen na 60-120 min. Netwerk geleerd op 539857 rijen in 6 rondes (beste ronde 5).
+  0.1 mm/u (nat in 8.5 % na 60-120 min)
+    beslisbomen (r4_finale)                    CSI 0.519   per minuten vooruit 0.754 0.676 0.610 0.572 0.546 0.509 0.491 0.484  Brier 0.0373  log-loss 0.1258  gemiddelde kans/nat 0.98
+    netwerk                                    CSI 0.508   per minuten vooruit 0.712 0.649 0.594 0.564 0.532 0.494 0.478 0.476  Brier 0.0384  log-loss 0.1299  gemiddelde kans/nat 1.03
+    venster                                    CSI 0.458   per minuten vooruit 0.726 0.627 0.565 0.526 0.490 0.445 0.424 0.412
+    alleen verplaatsen                         CSI 0.420   per minuten vooruit 0.711 0.607 0.531 0.490 0.454 0.413 0.381 0.367
+    netwerk met alle kenmerken                 CSI 0.512   per minuten vooruit 0.751 0.666 0.599 0.570 0.539 0.497 0.482 0.478  Brier 0.0381  log-loss 0.1289  gemiddelde kans/nat 1.04
+    menging (gewicht netwerk 0.2 en 0.2)       CSI 0.522   per minuten vooruit 0.753 0.674 0.608 0.574 0.547 0.511 0.493 0.487
+    netwerk min beslisbomen: -0.011 [-0.015 -0.007]
+    venster min beslisbomen: -0.061 [-0.066 -0.056]
+    alleen verplaatsen min beslisbomen: -0.099 [-0.104 -0.094]
+    netwerk met alle kenmerken min beslisbomen: -0.007 [-0.010 -0.004]
+    menging (gewicht netwerk 0.2 en 0.2) min beslisbomen: +0.002 [+0.001 +0.004]
+  1.0 mm/u (nat in 1.8 % na 60-120 min)
+    beslisbomen (r4_finale)                    CSI 0.349   per minuten vooruit 0.601 0.501 0.432 0.407 0.388 0.338 0.324 0.298  Brier 0.0113  log-loss 0.0408  gemiddelde kans/nat 1.00
+    netwerk                                    CSI 0.333   per minuten vooruit 0.548 0.479 0.421 0.385 0.357 0.332 0.313 0.284  Brier 0.0117  log-loss 0.0423  gemiddelde kans/nat 1.09
+    venster                                    CSI 0.280   per minuten vooruit 0.603 0.458 0.365 0.331 0.315 0.278 0.250 0.232
+    alleen verplaatsen                         CSI 0.239   per minuten vooruit 0.563 0.442 0.321 0.285 0.258 0.242 0.217 0.193
+    netwerk met alle kenmerken                 CSI 0.336   per minuten vooruit 0.594 0.487 0.431 0.400 0.369 0.334 0.319 0.268  Brier 0.0115  log-loss 0.0420  gemiddelde kans/nat 1.08
+    menging (gewicht netwerk 0.2 en 0.3)       CSI 0.354   per minuten vooruit 0.602 0.500 0.431 0.406 0.389 0.348 0.335 0.298
+    netwerk min beslisbomen: -0.016 [-0.024 -0.008]
+    venster min beslisbomen: -0.069 [-0.079 -0.059]
+    alleen verplaatsen min beslisbomen: -0.111 [-0.121 -0.099]
+    netwerk met alle kenmerken min beslisbomen: -0.014 [-0.021 -0.005]
+    menging (gewicht netwerk 0.2 en 0.3) min beslisbomen: +0.005 [+0.000 +0.009]
+
+TOETSJAAR J2 (20211001 tot en met 20220930): 365 dagen, 205496 rijen na 60-120 min. Netwerk geleerd op 543495 rijen in 6 rondes (beste ronde 5).
+  0.1 mm/u (nat in 6.8 % na 60-120 min)
+    beslisbomen (r4_finale)                    CSI 0.490   per minuten vooruit 0.708 0.658 0.576 0.548 0.505 0.482 0.460 0.456  Brier 0.0316  log-loss 0.1071  gemiddelde kans/nat 0.99
+    netwerk                                    CSI 0.484   per minuten vooruit 0.679 0.640 0.565 0.538 0.496 0.476 0.464 0.449  Brier 0.0324  log-loss 0.1102  gemiddelde kans/nat 0.99
+    venster                                    CSI 0.421   per minuten vooruit 0.681 0.616 0.530 0.493 0.441 0.412 0.388 0.374
+    alleen verplaatsen                         CSI 0.383   per minuten vooruit 0.662 0.592 0.495 0.458 0.408 0.375 0.343 0.337
+    netwerk met alle kenmerken                 CSI 0.488   per minuten vooruit 0.699 0.648 0.575 0.539 0.501 0.484 0.468 0.447  Brier 0.0321  log-loss 0.1092  gemiddelde kans/nat 1.01
+    menging (gewicht netwerk 0.4 en 0.4)       CSI 0.495   per minuten vooruit 0.706 0.658 0.575 0.548 0.511 0.483 0.473 0.460
+    netwerk min beslisbomen: -0.006 [-0.010 -0.001]
+    venster min beslisbomen: -0.069 [-0.077 -0.061]
+    alleen verplaatsen min beslisbomen: -0.106 [-0.115 -0.098]
+    netwerk met alle kenmerken min beslisbomen: -0.002 [-0.006 +0.001]
+    menging (gewicht netwerk 0.4 en 0.4) min beslisbomen: +0.005 [+0.002 +0.008]
+  1.0 mm/u (nat in 1.6 % na 60-120 min)
+    beslisbomen (r4_finale)                    CSI 0.344   per minuten vooruit 0.532 0.498 0.422 0.389 0.382 0.326 0.309 0.311  Brier 0.0104  log-loss 0.0373  gemiddelde kans/nat 0.93
+    netwerk                                    CSI 0.341   per minuten vooruit 0.545 0.486 0.416 0.384 0.380 0.325 0.314 0.301  Brier 0.0105  log-loss 0.0382  gemiddelde kans/nat 1.03
+    venster                                    CSI 0.275   per minuten vooruit 0.495 0.475 0.378 0.342 0.309 0.252 0.245 0.228
+    alleen verplaatsen                         CSI 0.221   per minuten vooruit 0.477 0.434 0.357 0.288 0.259 0.202 0.190 0.165
+    netwerk met alle kenmerken                 CSI 0.340   per minuten vooruit 0.523 0.499 0.409 0.389 0.384 0.325 0.296 0.304  Brier 0.0105  log-loss 0.0381  gemiddelde kans/nat 1.01
+    menging (gewicht netwerk 0.5 en 0.3)       CSI 0.352   per minuten vooruit 0.548 0.501 0.424 0.396 0.392 0.334 0.317 0.318
+    netwerk min beslisbomen: -0.003 [-0.011 +0.006]
+    venster min beslisbomen: -0.069 [-0.080 -0.056]
+    alleen verplaatsen min beslisbomen: -0.123 [-0.136 -0.107]
+    netwerk met alle kenmerken min beslisbomen: -0.004 [-0.012 +0.004]
+    menging (gewicht netwerk 0.5 en 0.3) min beslisbomen: +0.008 [+0.003 +0.013]
+
+TOETSJAAR J3 (20221001 tot en met 20230930): 364 dagen, 169980 rijen na 60-120 min. Netwerk geleerd op 594716 rijen in 6 rondes (beste ronde 5).
+  0.1 mm/u (nat in 8.9 % na 60-120 min)
+    beslisbomen (r4_finale)                    CSI 0.567   per minuten vooruit 0.801 0.717 0.684 0.623 0.588 0.564 0.543 0.521  Brier 0.0345  log-loss 0.1159  gemiddelde kans/nat 0.99
+    netwerk                                    CSI 0.562   per minuten vooruit 0.765 0.705 0.663 0.611 0.576 0.560 0.544 0.521  Brier 0.0355  log-loss 0.1199  gemiddelde kans/nat 1.08
+    venster                                    CSI 0.512   per minuten vooruit 0.788 0.675 0.622 0.571 0.542 0.517 0.477 0.459
+    alleen verplaatsen                         CSI 0.482   per minuten vooruit 0.768 0.656 0.605 0.550 0.511 0.488 0.442 0.426
+    netwerk met alle kenmerken                 CSI 0.564   per minuten vooruit 0.795 0.715 0.671 0.618 0.582 0.563 0.542 0.519  Brier 0.0351  log-loss 0.1186  gemiddelde kans/nat 1.04
+    netwerk, de helft van de rijen             CSI 0.556   per minuten vooruit 0.759 0.704 0.659 0.609 0.577 0.549 0.534 0.514  Brier 0.0356  log-loss 0.1215  gemiddelde kans/nat 0.94
+    menging (gewicht netwerk 0.3 en 0.3)       CSI 0.571   per minuten vooruit 0.803 0.720 0.687 0.624 0.592 0.567 0.549 0.529
+    netwerk min beslisbomen: -0.005 [-0.009 -0.001]
+    venster min beslisbomen: -0.055 [-0.060 -0.050]
+    alleen verplaatsen min beslisbomen: -0.084 [-0.090 -0.079]
+    netwerk met alle kenmerken min beslisbomen: -0.003 [-0.006 +0.000]
+    netwerk, de helft van de rijen min beslisbomen: -0.011 [-0.015 -0.007]
+    menging (gewicht netwerk 0.3 en 0.3) min beslisbomen: +0.005 [+0.003 +0.007]
+  1.0 mm/u (nat in 2.2 % na 60-120 min)
+    beslisbomen (r4_finale)                    CSI 0.357   per minuten vooruit 0.669 0.509 0.457 0.432 0.400 0.344 0.331 0.286  Brier 0.0137  log-loss 0.0479  gemiddelde kans/nat 0.93
+    netwerk                                    CSI 0.352   per minuten vooruit 0.623 0.481 0.465 0.420 0.386 0.361 0.318 0.281  Brier 0.0140  log-loss 0.0491  gemiddelde kans/nat 1.19
+    venster                                    CSI 0.286   per minuten vooruit 0.632 0.476 0.412 0.355 0.322 0.283 0.246 0.231
+    alleen verplaatsen                         CSI 0.248   per minuten vooruit 0.613 0.462 0.397 0.323 0.288 0.231 0.201 0.200
+    netwerk met alle kenmerken                 CSI 0.351   per minuten vooruit 0.655 0.499 0.466 0.422 0.383 0.352 0.325 0.281  Brier 0.0139  log-loss 0.0488  gemiddelde kans/nat 1.13
+    netwerk, de helft van de rijen             CSI 0.350   per minuten vooruit 0.591 0.460 0.441 0.408 0.391 0.356 0.318 0.282  Brier 0.0139  log-loss 0.0490  gemiddelde kans/nat 1.02
+    menging (gewicht netwerk 0.4 en 0.7)       CSI 0.357   per minuten vooruit 0.669 0.495 0.471 0.435 0.394 0.362 0.320 0.286
+    netwerk min beslisbomen: -0.006 [-0.013 +0.002]
+    venster min beslisbomen: -0.071 [-0.082 -0.060]
+    alleen verplaatsen min beslisbomen: -0.109 [-0.120 -0.097]
+    netwerk met alle kenmerken min beslisbomen: -0.006 [-0.013 +0.000]
+    netwerk, de helft van de rijen min beslisbomen: -0.008 [-0.015 +0.001]
+    menging (gewicht netwerk 0.4 en 0.7) min beslisbomen: +0.000 [-0.005 +0.005]
+
+ALLE TOETSJAREN SAMEN (J1, J2, J3): elke dag met het model dat dat jaar niet zag.
+  0.1 mm/u
+    beslisbomen (r4_finale)                    CSI 0.527
+    netwerk                                    CSI 0.519   min beslisbomen -0.008 [-0.010 -0.005]
+    venster                                    CSI 0.465   min beslisbomen -0.061 [-0.065 -0.058]
+    alleen verplaatsen                         CSI 0.431   min beslisbomen -0.096 [-0.100 -0.093]
+    netwerk met alle kenmerken                 CSI 0.523   min beslisbomen -0.004 [-0.006 -0.002]
+    menging                                    CSI 0.531   min beslisbomen +0.004 [+0.003 +0.005]
+  1.0 mm/u
+    beslisbomen (r4_finale)                    CSI 0.351
+    netwerk                                    CSI 0.342   min beslisbomen -0.008 [-0.013 -0.004]
+    venster                                    CSI 0.281   min beslisbomen -0.070 [-0.076 -0.063]
+    alleen verplaatsen                         CSI 0.237   min beslisbomen -0.114 [-0.121 -0.106]
+    netwerk met alle kenmerken                 CSI 0.343   min beslisbomen -0.008 [-0.012 -0.004]
+    menging                                    CSI 0.354   min beslisbomen +0.004 [+0.001 +0.007]
