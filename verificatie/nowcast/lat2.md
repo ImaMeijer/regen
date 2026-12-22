@@ -167,3 +167,32 @@ leren is verwacht/gemeten over heel 2026 0,99. De toets van april blijft de beve
 - Toets alleen niet gehaald op eis 3: het model blijft, en de drempels worden daarna opnieuw bepaald op een heel jaar.
 
 Het bouwplan staat in de vault: Regenapp - Onderzoek regenverwachting twee uur, live zetten 21 december 2026.
+
+## Aanvulling van 22 december 2026: het hoogtebeeld
+
+**Akkoord van Ima op 22 december 2026.** Aanleiding is de onafhankelijke review van dezelfde dag.
+
+Hierboven staat twee keer dat het model alleen krijgt wat op dat moment beschikbaar was. Voor de hoogte van de buien
+klopt dat niet. Het KNMI publiceert dat beeld pas 5 tot 6 minuten na zijn tijd, de radar meestal na 1 tot 2 minuten.
+De eerste toets gebruikte het beeld alsof het er al was, en de tweede toets doet dat ook.
+
+**Voor de toets verandert er niets.** Dezelfde modelbestanden, drempels, rekenscripts, dagen en eisen.
+
+**Live gebruikt het model alle hoogtebeelden van 5 minuten eerder**, zodat de server niet hoeft te wachten. Ontbreekt
+de hoogte, dan rekent het model door zonder. Ontbreekt een andere bron, dan toont de app de KNMI-nowcast.
+
+Wat dat scheelt, gemeten met het model van deze lat op de 109 open dagen van 2026 (2.424 uitgiften, tot en met 11
+december; de nieuwe dagen zijn niet gebruikt). De raakscore na 60 tot 120 minuten, met een interval van 95 % over weken:
+
+| | 0,1 mm per uur | 1 mm per uur |
+|---|---|---|
+| Hoogtebeeld zoals in de toets | 0,539 | 0,332 |
+| Beeld van 5 minuten eerder, zoals live | 0,538 | 0,332 |
+| Verschil | -0,0008 (-0,0019 tot +0,0006) | -0,0006 (-0,0033 tot +0,0018) |
+| Uitspraken die anders uitvallen | 1,1 % | 0,4 % |
+| Zonder hoogte | 0,534 | 0,321 |
+
+Het verschil is niet aangetoond. De toets zegt dus ook iets over het model dat live staat, maar niet tot op elke
+uitspraak: de zin hierboven dat de app precies zegt wat het getoetste model zegt, geldt op dit verschil na.
+
+Een narekening op de laptop die laat zien of de server hetzelfde rekent, gebruikt ook de beelden van 5 minuten eerder.
