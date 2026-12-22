@@ -483,6 +483,9 @@ def logit(p):
     return np.log(p / (1 - p))
 
 
+KLEIN = 'netwerk van 20 december (10 % van de rijen)'
+
+
 def stand() -> None:
     z = np.load(os.path.join(root(), 'rijen.npz'))
     bz = np.load(os.path.join(root(), 'bomen.npz'))
@@ -517,7 +520,7 @@ def stand() -> None:
                       'venster': base['venster_nat' if thr < 1 else 'venster_mm1'][ix],
                       'alleen verplaatsen': base['r_bron'][ix]}
             for var, label in (('alles', 'netwerk met alle kenmerken'), ('half', 'netwerk, de helft van de rijen'),
-                               ('klein', 'netwerk van 20 december (10 % van de rijen)')):
+                               ('klein', KLEIN)):
                 path_ = os.path.join(root(), f'voorspelling_{var}_{test}.npz')
                 if os.path.exists(path_):
                     va_ = np.load(path_)
@@ -568,6 +571,9 @@ def stand() -> None:
                 if nm != 'beslisbomen (r4_finale)':
                     d, lo, hi = boot(pd_[nm], ref)
                     lines.append(f'    {nm} min beslisbomen: {d:+.3f} [{lo:+.3f} {hi:+.3f}]')
+            if KLEIN in pd_:                                       # wat meer rijen opleveren, op dezelfde rijen
+                d, lo, hi = boot(pd_['netwerk'], pd_[KLEIN])
+                lines.append(f'    netwerk min {KLEIN}: {d:+.3f} [{lo:+.3f} {hi:+.3f}]')
     if len(tests) > 1:
         lines += ['', f'ALLE TOETSJAREN SAMEN ({", ".join(tests)}): elke dag met het model dat dat jaar niet zag.']
         for thr, by_name in pooled.items():
@@ -579,6 +585,10 @@ def stand() -> None:
                 a = np.concatenate([per_test[t] for t in tests])
                 d = '' if nm.startswith('beslisbomen') else '   min beslisbomen {:+.3f} [{:+.3f} {:+.3f}]'.format(*boot(a, ref))
                 lines.append(f'    {nm:42s} CSI {csi(a.sum(0)):.3f}{d}')
+            if KLEIN in by_name and set(by_name[KLEIN]) == set(tests):
+                a = np.concatenate([by_name['netwerk'][t] for t in tests])
+                b = np.concatenate([by_name[KLEIN][t] for t in tests])
+                lines.append('    netwerk min {}: {:+.3f} [{:+.3f} {:+.3f}]'.format(KLEIN, *boot(a, b)))
     text = '\n'.join(lines)
     print(text)
     with open(os.path.join(root(), 'stand.txt'), 'w', encoding='utf-8') as fh:

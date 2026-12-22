@@ -1553,6 +1553,74 @@ evenveel data krijgt?
 - De leerdata waren in 31 minuten klaar (3.258.967 rijen, 20 GB aan beelden), samenvoegen en de beslisbomen in 5
   minuten. Een ronde leren duurt 39 minuten, een jaar dus bijna 4 uur. Klaar rond 09:00 op 22 december.
 
+### Het netwerk met evenveel data: de uitslag (22 december 2026, 07:41)
+
+De run liep van 20:06 tot 07:41 zonder fouten. Een ronde duurde 31 tot 40 minuten (J3 als eerste, toen draaide er ook
+een andere sessie). CSI na 60 tot 120 minuten, de drie jaren samen, elke dag met het model dat dat jaar niet zag, op
+dezelfde 2,04 miljoen toetsrijen:
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| Beslisbomen (r4_finale) | 0,527 | 0,353 |
+| Netwerk, 35 % van de rijen | 0,523 | 0,351 |
+| Netwerk van 20 december, 10 % van de rijen | 0,519 | 0,346 |
+| Menging van beslisbomen en netwerk (35 %) | 0,531 | 0,362 |
+| Venster | 0,466 | 0,282 |
+| Alleen verplaatsen | 0,431 | 0,239 |
+
+De verschillen, met het interval van 90 % (bootstrap over hele dagen):
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| Netwerk min beslisbomen | −0,005 [−0,006 −0,003] | −0,002 [−0,005 +0,001] |
+| Netwerk 35 % min netwerk 10 % | +0,004 [+0,003 +0,005] | +0,005 [+0,003 +0,007] |
+| Menging min beslisbomen | +0,004 [+0,003 +0,005] | +0,009 [+0,007 +0,011] |
+
+Per jaar (0,1 en 1 mm/u):
+
+| | J1 | J2 | J3 |
+|---|---|---|---|
+| Netwerk min beslisbomen | −0,006 en −0,006 | −0,006 en +0,003 | −0,002 en −0,001 |
+| Netwerk 35 % min netwerk 10 % | +0,003 en +0,010 | +0,004 en +0,002 | +0,005 en +0,004 |
+| Menging min beslisbomen | +0,004 en +0,008 | +0,004 en +0,011 | +0,005 en +0,009 |
+
+Wat het zegt:
+
+- Meer data helpt het netwerk, in elk jaar. Het gat met de beslisbomen is ongeveer gehalveerd. Bij 1 mm/u is het
+  netwerk nu even goed als de beslisbomen (het verschil valt binnen het interval). Bij 0,1 mm/u blijft het 0,005 onder.
+- De winst per verdubbeling van de rijen is klein en wordt niet groter. Op J3 gaf de schaalproef (een verdubbeling)
+  +0,006 bij 0,1 mm/u en +0,002 bij 1 mm/u. Nu gaf 3,5 keer zoveel rijen (bijna twee verdubbelingen) +0,005 en +0,004.
+  Alle rijen (nog eens anderhalve verdubbeling) levert dus waarschijnlijk een paar duizendsten op, geen grote sprong.
+- Het netwerk is nog steeds het zwakst kort vooruit en het sterkst aan het eind. Na 15 minuten 0,02 tot 0,05 onder de
+  beslisbomen, na 2 uur bijna gelijk (hoogstens 0,012 eronder). Bij 1 mm/u is het in J2 en J3 na anderhalf uur soms
+  iets beter.
+- De menging wint meer dan bij N2: bij 1 mm/u +0,009 (was +0,004), meer dan het hele toernooi opleverde (+0,008). Bij
+  0,1 mm/u gelijk gebleven (+0,004). In alle drie de jaren en bij beide drempels boven de beslisbomen, met een interval
+  dat ruim boven nul ligt. Het gewicht van het netwerk in de menging is 0,3 tot 0,6, gekozen op de andere helft van de
+  dagen.
+- Het netwerk verwacht bij 1 mm/u nog wat te vaak regen: de gemiddelde kans is 1,06 tot 1,10 keer hoe vaak het
+  regende, bij de beslisbomen 0,92 tot 0,99. Voor deze CSI vangt de drempel dat op. In een toets met vaste
+  leerdrempels moet dat goed in die drempels zitten.
+- In alle drie de jaren was de laatste ronde de beste. Met dit leerschema (de leersnelheid loopt aan het eind af) is
+  dat gewoon. Het zegt dus weinig over wat meer rondes doen.
+
+Wat dit betekent:
+
+- Het netwerk alleen is op de plek geen verbetering op de beslisbomen. Samen wel: de menging is nu het beste wat er
+  ligt, +0,004 en +0,009 boven het model van de toets.
+- De menging kan als tweede model mee in de tweede toets. `lat2.md` staat dat toe als het vóór 12 april 2027 vastligt.
+  Daarvoor nodig: één netwerk op alle drie de jaren (op de laptop ongeveer een nacht), het gewicht en de leerdrempels
+  vastgezet, het netwerk laten rekenen op de stations van de nieuwe dagen, en alles vastleggen met sha256 zoals bij het
+  model. Dat is een à twee sessies werk. Ima beslist.
+- Alle rijen op de laptop raad ik af: 57 GB aan beelden, ongeveer 2 uur per ronde, 30 tot 35 uur voor drie jaren, voor
+  waarschijnlijk een paar duizendsten.
+- Voor de kaart blijft huren de route (een groter netwerk op hele beelden). Deze uitslag laat zien dat meer data
+  helpt, dus huren loont alleen met de volle dataset.
+
+`nowcast_netwerk.py stand` rekent nu ook het verschil tussen het netwerk en het netwerk van 20 december uit. De andere
+getallen zijn daardoor niet veranderd (nagekeken). De hele uitvoer staat in `verificatie/nowcast/netwerk_meer.txt`. De
+leerdata en netwerken in `backend/data/onderzoek/netwerk35/` (26 GB, niet in git) blijven staan voor de menging.
+
 ## Live vóór de toets (besloten 21 december 2026)
 
 Ima besloot op 21 december het model van de tweede toets alvast live te zetten, op een plek, met de drempels van het
