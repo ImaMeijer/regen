@@ -14,7 +14,9 @@ Per station en per aantal minuten vooruit vergelijken we twee ja-nee-verwachting
     python -I tools/nowcast_verlies.py snel                  # 2026, uit toets.npz en stations2026_ronde4.npz
     python -I tools/nowcast_verlies.py kenmerken [--processen 2]   # 2026: de kenmerken op de stations opnieuw uitrekenen
     python -I tools/nowcast_verlies.py diep                  # 2026 met de kenmerken
-    python -I tools/nowcast_verlies.py jaren [--deel 0.1]    # de trainingsjaren, model tegen alleen verplaatsen
+    python -I tools/nowcast_verlies.py jaren [--deel 0.2]    # de trainingsjaren: per jaar het model dat dat jaar niet zag
+    python -I tools/nowcast_verlies.py dagen                 # per dag (trainingsjaren) en per uitgifte (2026)
+    python -I tools/nowcast_verlies.py weertype              # per weertype
 
 Uitvoer in verificatie/nowcast/verlies*.txt en <data>/onderzoek/verlies/.
 """
@@ -526,9 +528,292 @@ def diep(only_years: bool = False) -> None:
         fh.write(text + '\n')
 
 
+def per_groep(lines: list, title: str, unit: str, g: np.ndarray, d: dict, base_name: str, min_wet: float, holdout_of_group) -> None:
+    """Per groep (een dag, of een uitgifte): de raakscore van het model en van de vergelijking na 60 tot 120 minuten, en
+    de gemiddelde omstandigheden in die groep (over de rijen met regen binnen 30 km van het bronpunt). Welke omstandigheden
+    horen bij de groepen waar het model verliest?"""
+    names = list(d['namen']) + ['uur', 'maand']
+    X = np.concatenate([d['X'], d['extra'][:, :2]], 1)
+    late = (d['L'] >= LATE[0]) & (d['L'] <= LATE[1])
+    near = np.nan_to_num(d['X'][:, d['namen'].index('r_nat30')]) > 0
+    lines += ['', '#' * 100, title, '#' * 100]
+    uniq, inv = np.unique(g, return_inverse=True)
+    w = d['w']
+    # de omstandigheden per groep: gewogen gemiddelde over de rijen met regen in de buurt
+    ww = w * near
+    sw = np.bincount(inv, weights=ww, minlength=len(uniq))
+    feat = np.full((len(uniq), X.shape[1]), np.nan)
+    for j in range(X.shape[1]):
+        x = X[:, j]
+        ok = np.isfinite(x)
+        s = np.bincount(inv[ok], weights=(ww * x)[ok], minlength=len(uniq))
+        c = np.bincount(inv[ok], weights=ww[ok], minlength=len(uniq))
+        feat[:, j] = np.where(c > 0, s / np.maximum(c, 1e-12), np.nan)
+    for thr in THR:
+        key = '0_1' if thr < 1 else '1_0'
+        m, b, o = d['p' + key] >= d['cut' + key], d['base' + key], d['y'] >= thr
+
+        def cnt(f):
+            return [np.bincount(inv, weights=w * late * x, minlength=len(uniq)) for x in (f & o, ~f & o, f & ~o)]
+        hm, mm, fm = cnt(m)
+        hb, mb, fb = cnt(b)
+        wet = hm + mm
+        keep = wet >= min_wet
+        csi_m = hm / np.maximum(hm + mm + fm, 1e-12)
+        csi_b = hb / np.maximum(hb + mb + fb, 1e-12)
+        if keep.sum() < 30:
+            lines.append(f'\n=== {thr} mm/u: maar {keep.sum()} {unit} met genoeg regen, te weinig ===')
+            continue
+        diff = (csi_m - csi_b)[keep]
+        vg_m, vg_b = ((hm + fm) / np.maximum(wet, 1e-12))[keep], ((hb + fb) / np.maximum(wet, 1e-12))[keep]
+        worse = diff < -0.02
+        lines.append(f'\n=== {thr} mm/u: {keep.sum()} {unit} met genoeg regen; model slechter (< -0,02) {worse.mean():.0%}, '
+                     f'gelijk {(abs(diff) <= 0.02).mean():.0%}, beter {(diff > 0.02).mean():.0%}; mediaan {np.median(diff):+.3f} ===')
+        # hoe verliest het model in de slechtere groepen: te nat of te droog?
+        drier = worse & (vg_m < vg_b - 0.05)
+        wetter = worse & (vg_m > vg_b + 0.05)
+        lines.append(f'In de {unit} waar het model slechter is: in {drier.sum()} verwacht het minder regen dan {base_name} (te droog), '
+                     f'in {wetter.sum()} meer (te nat), in {(worse & ~drier & ~wetter).sum()} ongeveer evenveel.')
+        F = feat[keep]
+        sw_k = sw[keep]
+        lines.append(f'Wat de {unit} waar het model slechter is onderscheidt (0,50 = niets; boven 0,5: hoger als het model slechter is):')
+        aucs = []
+        for j, n in enumerate(names):
+            if n in SKIP_IN_TREE:
+                continue
+            a = wauc(F[:, j], worse, np.ones(len(F)))
+            if np.isfinite(a):
+                aucs.append((a, n, j))
+        aucs.sort(key=lambda a: -abs(a[0] - 0.5))
+        for a, n, j in aucs[:10]:
+            x = F[:, j]
+            ok = np.isfinite(x)
+            qs = sorted(set(np.quantile(x[ok], [0.2, 0.4, 0.6, 0.8])))
+            edges = [-np.inf] + qs + [np.inf]
+            bins = []
+            for lo, hi in zip(edges[:-1], edges[1:]):
+                s2 = ok & (x > lo) & (x <= hi)
+                if s2.sum():
+                    bins.append(f'{"≤" if lo == -np.inf else ">"}{(hi if lo == -np.inf else lo):.3g}: {worse[s2].mean():.0%}')
+            lines.append(f'  {a:.2f}  {nice(n)}   [slechter per vijfde: {", ".join(bins)}]')
+        # een kleine boom op de groepen
+        tr = holdout_of_group(uniq[keep])
+        feats = [j for j, n in enumerate(names) if n not in SKIP_IN_TREE]
+        clf, rules = tree_rules(F[:, feats], [names[j] for j in feats], worse, np.ones(len(F)), tr, depth=2, min_frac=0.08)
+        leaf = clf.apply(np.nan_to_num(F[:, feats], nan=-999.0))
+        lines.append(f'Beslisboom (diepte 2) op de helft van de {unit}; per blad: deel van de {unit} en hoe vaak het model slechter is, geleerd | nagekeken:')
+        for node, path in sorted(rules.items(), key=lambda kv: -worse[leaf == kv[0]].mean()):
+            a_, b_ = (leaf == node) & tr, (leaf == node) & ~tr
+            lines.append(f'  {a_.sum() / max(tr.sum(), 1):4.0%} slechter {worse[a_].mean() if a_.any() else np.nan:4.0%} | '
+                         f'{b_.sum() / max((~tr).sum(), 1):4.0%} slechter {worse[b_].mean() if b_.any() else np.nan:4.0%}   als {fmt_rule(path)}')
+        # de slechtste groepen
+        order = np.argsort(diff)[:12]
+        lines.append(f'De 12 slechtste {unit}:')
+        col = {n: names.index(n) for n in ('maand', 'nl_nat', 'buien_binnen_50km', 'bui_opp_km2', 'h_korrelhagel_max_30', 'h_temp_2m', 'bew_snelheid_kmu', 'hoogte_max10_km')}
+        for i in order:
+            gid = uniq[keep][i]
+            lab = gid if isinstance(gid, str) else (str(gid) if gid < 10**8 else dt.datetime.fromtimestamp(int(gid), UTC).strftime('%Y-%m-%d %H:%M'))
+            f = F[i]
+            lines.append(f'  {lab}: {diff[i]:+.3f}, verwacht/gemeten model {vg_m[i]:.2f} {base_name} {vg_b[i]:.2f} | maand {f[col["maand"]]:.0f}, '
+                         f'beeld nat {f[col["nl_nat"]]:.2f}, buien binnen 50 km {f[col["buien_binnen_50km"]]:.1f}, bui {f[col["bui_opp_km2"]]:.0f} km2, '
+                         f'korrelhagel {f[col["h_korrelhagel_max_30"]]:.2f}, {f[col["h_temp_2m"]]:.0f} °C, {f[col["bew_snelheid_kmu"]]:.0f} km/u, buitop {f[col["hoogte_max10_km"]]:.1f} km')
+
+
+def dagen() -> None:
+    """De trainingsjaren per dag, en (als de kenmerken er zijn) 2026 per uitgifte."""
+    import nowcast_fasec as fc
+    lines = ['Wanneer verliest het model? Per dag (trainingsjaren, tegen alleen verplaatsen) en per uitgifte (2026, tegen de KNMI-nowcast).',
+             'Per groep de raakscore na 60 tot 120 minuten, en de omstandigheden: gemiddeld over de plekken met regen binnen 30 km.']
+    z = np.load(os.path.join(out_dir(), 'jaren_0.2.npz'))
+    cuts = json.loads(str(z['drempels']))
+    dag = z['dag']
+    year = np.where(dag <= int(fc.YEARS['J1'][1]), 'J1', np.where(dag <= int(fc.YEARS['J2'][1]), 'J2', 'J3'))
+    L = z['L'].astype(np.int64)
+    d = {'L': L, 'y': z['y'], 'w': z['gewicht'].astype(np.float64), 'p0_1': z['p0_1'], 'p1_0': z['p1_0'],
+         'X': z['X'], 'namen': [str(x) for x in z['namen']], 'extra': extra_cols(z['t'], L)}
+    for thr, key in ((0.1, '0_1'), (1.0, '1_0')):
+        c = np.zeros(len(L), np.float32)
+        for y_ in ('J1', 'J2', 'J3'):
+            for l_, v in cuts[y_][str(thr)].items():
+                c[(year == y_) & (L == int(l_))] = v
+        d['cut' + key] = c
+        d['base' + key] = np.nan_to_num(d['X'][:, d['namen'].index('r_bron')]) >= thr
+    # genoeg regen: de gewichten zijn per dag zo gezet dat ze samen het hele gebied voorstellen; neem de dagen met minstens
+    # 2 % nat na 60 tot 120 minuten
+    late = (L >= LATE[0]) & (L <= LATE[1])
+    tot = np.bincount(np.unique(dag, return_inverse=True)[1], weights=d['w'] * late)
+    min_wet = 0.02 * np.median(tot)
+    per_groep(lines, 'De trainingsjaren per dag (1.094 dagen), tegen alleen verplaatsen', 'dagen', dag, d, 'verplaatsen', min_wet,
+              lambda u: (u % 2) == 0)
+    # per maand: het verschil in raakscore
+    for thr, key in ((0.1, '0_1'), (1.0, '1_0')):
+        m, b, o = d['p' + key] >= d['cut' + key], d['base' + key], d['y'] >= thr
+        month = d['extra'][:, 1]
+        parts = []
+        for mo in range(1, 13):
+            s = late & (month == mo)
+            ww = d['w'][s]
+            hm = (ww * (m[s] & o[s])).sum(); am = (ww * (m[s] | o[s])).sum()
+            hb = (ww * (b[s] & o[s])).sum(); ab = (ww * (b[s] | o[s])).sum()
+            parts.append(f'{mo}: {hm / max(am, 1e-9) - hb / max(ab, 1e-9):+.3f}')
+        lines.append(f'\nPer maand, {thr} mm/u, raakscore model min verplaatsen (gewogen): ' + ', '.join(parts))
+    kdir = os.path.join(out_dir(), 'kenmerken2026')
+    files = sorted(p for p in os.listdir(kdir) if p.endswith('.npz') and '.part.' not in p and p[:10] < NEW_FROM) if os.path.isdir(kdir) else []
+    if files:
+        r = rijen2026()
+        keyr = {(int(t), int(L_), int(s)): i for i, (t, L_, s) in enumerate(zip(r['t'], r['L'], r['station']))}
+        parts = [np.load(os.path.join(kdir, p)) for p in files]
+        t = np.concatenate([q['t'] for q in parts]); L2 = np.concatenate([q['L'] for q in parts]).astype(np.int64)
+        st = np.concatenate([q['station'] for q in parts])
+        idx = np.array([keyr.get((int(a), int(b_), int(c)), -1) for a, b_, c in zip(t, L2, st)])
+        ok = idx >= 0
+        i2 = idx[ok]
+        dr = leer_drempels()
+        d2 = {'L': L2[ok], 'y': r['ob'][i2], 'w': np.ones(int(ok.sum())), 'p0_1': np.concatenate([q['p0_1'] for q in parts])[ok],
+              'p1_0': np.concatenate([q['p1_0'] for q in parts])[ok], 'X': np.concatenate([q['X'] for q in parts])[ok],
+              'namen': [str(x) for x in parts[0]['namen']], 'extra': extra_cols(t[ok], L2[ok])}
+        for thr, key in ((0.1, '0_1'), (1.0, '1_0')):
+            c = np.full(121, np.nan, np.float32)
+            for l_, v in dr[str(thr)].items():
+                c[int(l_)] = v
+            d2['cut' + key] = c[d2['L']]
+            d2['base' + key] = r['knmi'][i2] >= thr
+        per_groep(lines, f'2026 per uitgifte ({len(files)} dagen), op de 52 stations, tegen de KNMI-nowcast', 'uitgiften', t[ok], d2,
+                  'de KNMI-nowcast', 60, lambda u: np.array([dt.datetime.fromtimestamp(int(x), UTC).day % 2 == 0 for x in u]))
+    text = '\n'.join(lines)
+    print(text)
+    with open(os.path.join(REPO, 'verificatie', 'nowcast', 'verlies-dagen.txt'), 'w', encoding='utf-8') as fh:
+        fh.write(text + '\n')
+
+
+def group_stats(g: np.ndarray, d: dict) -> tuple:
+    """Per groep (dag of uitgifte): de omstandigheden (gemiddeld over de rijen met regen binnen 30 km van het bronpunt) en
+    per drempel de raakscore van model en vergelijking na 60 tot 120 minuten."""
+    uniq, inv = np.unique(g, return_inverse=True)
+    w = d['w']
+    late = (d['L'] >= LATE[0]) & (d['L'] <= LATE[1])
+    ww = w * (np.nan_to_num(d['X'][:, d['namen'].index('r_nat30')]) > 0)
+    F = {}
+    for j, n in enumerate(list(d['namen']) + ['uur', 'maand']):
+        x = d['X'][:, j] if j < len(d['namen']) else d['extra'][:, j - len(d['namen'])]
+        ok = np.isfinite(x)
+        s = np.bincount(inv[ok], weights=(ww * x)[ok], minlength=len(uniq))
+        c = np.bincount(inv[ok], weights=ww[ok], minlength=len(uniq))
+        F[n] = np.where(c > 0, s / np.maximum(c, 1e-12), np.nan)
+    out = {}
+    for thr in THR:
+        key = '0_1' if thr < 1 else '1_0'
+        m, b, o = d['p' + key] >= d['cut' + key], d['base' + key], d['y'] >= thr
+
+        def cnt(f):
+            return [np.bincount(inv, weights=w * late * x, minlength=len(uniq)) for x in (f & o, ~f & o, f & ~o)]
+        hm, mm, fm = cnt(m)
+        hb, mb, fb = cnt(b)
+        out[thr] = dict(wet=hm + mm, diff=hm / np.maximum(hm + mm + fm, 1e-12) - hb / np.maximum(hb + mb + fb, 1e-12),
+                        vg_m=(hm + fm) / np.maximum(hm + mm, 1e-12), vg_b=(hb + fb) / np.maximum(hb + mb, 1e-12))
+    return uniq, F, out
+
+
+WEERTYPES = [
+    ('grote regengebieden (meer dan een kwart van het beeld nat)', lambda F: F['nl_nat'] >= 0.25),
+    ('buiig, middelgrote buien (100 tot 2.000 km2)', lambda F: (F['bui_opp_km2'] > 100) & (F['bui_opp_km2'] <= 2000) & (F['nl_nat'] < 0.25)),
+    ('koude buien (tot 6 °C, korrelhagel in HARMONIE)', lambda F: (F['h_temp_2m'] <= 6) & (F['h_korrelhagel_max_30'] > 0.02) & (F['nl_nat'] < 0.25)),
+    ('kleine zomerbuien (vanaf 12 °C, buien tot 100 km2)', lambda F: (F['h_temp_2m'] >= 12) & (F['bui_opp_km2'] <= 100)),
+    ('weinig regen, kleine buien (beeld minder dan 7 % nat, buien tot 100 km2)', lambda F: (F['nl_nat'] < 0.07) & (F['bui_opp_km2'] <= 100)),
+]
+
+
+def weertype_tabel(lines: list, title: str, unit: str, uniq, F, out, base_name: str, min_wet: dict) -> None:
+    lines += ['', title]
+    for thr in THR:
+        k = out[thr]['wet'] >= min_wet[thr]
+        dd = out[thr]['diff']
+        lines.append(f'  {thr} mm/u, {k.sum()} {unit} met genoeg regen: model slechter (< -0,02) op {np.mean(dd[k] < -0.02):.0%}, mediaan {np.median(dd[k]):+.3f}')
+        for lab, rule in WEERTYPES:
+            with np.errstate(invalid='ignore'):
+                s = k & rule(F)
+            if s.sum() < 5:
+                lines.append(f'    {lab:75s} {s.sum():4d} {unit}')
+                continue
+            worse = dd[s] < -0.02
+            drier = worse & (out[thr]['vg_m'][s] < out[thr]['vg_b'][s] - 0.05)
+            lines.append(f'    {lab:75s} {s.sum():4d} {unit}: slechter {worse.mean():4.0%} (waarvan te droog {drier.sum()} van {worse.sum()}), '
+                         f'mediaan verschil {np.median(dd[s]):+.3f}, verwacht/gemeten model {np.median(out[thr]["vg_m"][s]):.2f} '
+                         f'{base_name} {np.median(out[thr]["vg_b"][s]):.2f}')
+
+
+def data_jaren() -> dict:
+    import nowcast_fasec as fc
+    z = np.load(os.path.join(out_dir(), 'jaren_0.2.npz'))
+    cuts = json.loads(str(z['drempels']))
+    dag = z['dag']
+    year = np.where(dag <= int(fc.YEARS['J1'][1]), 'J1', np.where(dag <= int(fc.YEARS['J2'][1]), 'J2', 'J3'))
+    L = z['L'].astype(np.int64)
+    d = {'L': L, 'y': z['y'], 'w': z['gewicht'].astype(np.float64), 'p0_1': z['p0_1'], 'p1_0': z['p1_0'], 'dag': dag, 't': z['t'],
+         'X': z['X'], 'namen': [str(x) for x in z['namen']], 'extra': extra_cols(z['t'], L)}
+    for thr, key in ((0.1, '0_1'), (1.0, '1_0')):
+        c = np.zeros(len(L), np.float32)
+        for y_ in ('J1', 'J2', 'J3'):
+            for l_, v in cuts[y_][str(thr)].items():
+                c[(year == y_) & (L == int(l_))] = v
+        d['cut' + key] = c
+        d['base' + key] = np.nan_to_num(d['X'][:, d['namen'].index('r_bron')]) >= thr
+    return d
+
+
+def data_2026() -> dict | None:
+    kdir = os.path.join(out_dir(), 'kenmerken2026')
+    files = sorted(p for p in os.listdir(kdir) if p.endswith('.npz') and '.part.' not in p and p[:10] < NEW_FROM) if os.path.isdir(kdir) else []
+    if not files:
+        return None
+    r = rijen2026()
+    keyr = {(int(t), int(L_), int(s)): i for i, (t, L_, s) in enumerate(zip(r['t'], r['L'], r['station']))}
+    parts = [np.load(os.path.join(kdir, p)) for p in files]
+    t = np.concatenate([q['t'] for q in parts])
+    L2 = np.concatenate([q['L'] for q in parts]).astype(np.int64)
+    st = np.concatenate([q['station'] for q in parts])
+    idx = np.array([keyr.get((int(a), int(b_), int(c)), -1) for a, b_, c in zip(t, L2, st)])
+    ok = idx >= 0
+    i2 = idx[ok]
+    dr = leer_drempels()
+    p01 = np.concatenate([q['p0_1'] for q in parts])[ok]
+    d = {'L': L2[ok], 'y': r['ob'][i2], 'w': np.ones(int(ok.sum())), 'p0_1': p01,
+         'p1_0': np.concatenate([q['p1_0'] for q in parts])[ok], 'X': np.concatenate([q['X'] for q in parts])[ok],
+         'namen': [str(x) for x in parts[0]['namen']], 'extra': extra_cols(t[ok], L2[ok]), 't': t[ok], 'dag': r['dag'][i2],
+         'n_dagen': len(files), 'controle': float(np.abs(p01 - r['p0_1_finale'][i2]).max())}
+    for thr, key in ((0.1, '0_1'), (1.0, '1_0')):
+        c = np.full(121, np.nan, np.float32)
+        for l_, v in dr[str(thr)].items():
+            c[int(l_)] = v
+        d['cut' + key] = c[d['L']]
+        d['base' + key] = r['knmi'][i2] >= thr
+    return d
+
+
+def weertype() -> None:
+    lines = ['Per weertype: hoe vaak verliest het model? Trainingsjaren per dag (tegen alleen verplaatsen) en 2026 per uitgifte',
+             '(tegen de KNMI-nowcast). Het weertype komt uit de omstandigheden van die dag of uitgifte, gemiddeld over de plekken met',
+             'regen binnen 30 km. Een dag of uitgifte kan in meer dan één type vallen.']
+    d = data_jaren()
+    late = (d['L'] >= LATE[0]) & (d['L'] <= LATE[1])
+    tot = np.bincount(np.unique(d['dag'], return_inverse=True)[1], weights=d['w'] * late)
+    uniq, F, out = group_stats(d['dag'], d)
+    weertype_tabel(lines, 'De trainingsjaren, per dag:', 'dagen', uniq, F, out, 'verplaatsen',
+                   {0.1: 0.02 * np.median(tot), 1.0: 0.005 * np.median(tot)})
+    d2 = data_2026()
+    if d2 is not None:
+        uniq, F, out = group_stats(d2['t'], d2)
+        weertype_tabel(lines, f'2026 per uitgifte ({d2["n_dagen"]} dagen, 52 stations):', 'uitgiften', uniq, F, out, 'KNMI',
+                       {0.1: 60, 1.0: 20})
+    text = '\n'.join(lines)
+    print(text)
+    with open(os.path.join(REPO, 'verificatie', 'nowcast', 'verlies-weertype.txt'), 'w', encoding='utf-8') as fh:
+        fh.write(text + '\n')
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('wat', choices=['snel', 'kenmerken', 'diep', 'jaren'])
+    ap.add_argument('wat', choices=['snel', 'kenmerken', 'diep', 'jaren', 'dagen', 'weertype'])
     ap.add_argument('--processen', type=int, default=2)
     ap.add_argument('--deel', type=float, default=0.1)
     ap.add_argument('--alleen-jaren', action='store_true')
@@ -542,6 +827,10 @@ def main() -> None:
         jaren(a.deel)
     elif a.wat == 'diep':
         diep(a.alleen_jaren)
+    elif a.wat == 'dagen':
+        dagen()
+    elif a.wat == 'weertype':
+        weertype()
     else:
         raise SystemExit(f'{a.wat}: nog niet gebouwd')
 

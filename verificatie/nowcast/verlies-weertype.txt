@@ -1,0 +1,31 @@
+Per weertype: hoe vaak verliest het model? Trainingsjaren per dag (tegen alleen verplaatsen) en 2026 per uitgifte
+(tegen de KNMI-nowcast). Het weertype komt uit de omstandigheden van die dag of uitgifte, gemiddeld over de plekken met
+regen binnen 30 km. Een dag of uitgifte kan in meer dan één type vallen.
+
+De trainingsjaren, per dag:
+  0.1 mm/u, 605 dagen met genoeg regen: model slechter (< -0,02) op 5%, mediaan +0.078
+    grote regengebieden (meer dan een kwart van het beeld nat)                   129 dagen: slechter   0% (waarvan te droog 0 van 0), mediaan verschil +0.084, verwacht/gemeten model 1.09 verplaatsen 0.93
+    buiig, middelgrote buien (100 tot 2.000 km2)                                 264 dagen: slechter   3% (waarvan te droog 7 van 7), mediaan verschil +0.080, verwacht/gemeten model 0.93 verplaatsen 0.95
+    koude buien (tot 6 °C, korrelhagel in HARMONIE)                              109 dagen: slechter  11% (waarvan te droog 12 van 12), mediaan verschil +0.070, verwacht/gemeten model 0.88 verplaatsen 0.96
+    kleine zomerbuien (vanaf 12 °C, buien tot 100 km2)                            26 dagen: slechter  31% (waarvan te droog 8 van 8), mediaan verschil +0.025, verwacht/gemeten model 0.52 verplaatsen 0.87
+    weinig regen, kleine buien (beeld minder dan 7 % nat, buien tot 100 km2)      70 dagen: slechter  31% (waarvan te droog 22 van 22), mediaan verschil +0.016, verwacht/gemeten model 0.44 verplaatsen 0.91
+  1.0 mm/u, 445 dagen met genoeg regen: model slechter (< -0,02) op 13%, mediaan +0.082
+    grote regengebieden (meer dan een kwart van het beeld nat)                   121 dagen: slechter   5% (waarvan te droog 4 van 6), mediaan verschil +0.095, verwacht/gemeten model 1.16 verplaatsen 0.84
+    buiig, middelgrote buien (100 tot 2.000 km2)                                 197 dagen: slechter  19% (waarvan te droog 31 van 37), mediaan verschil +0.046, verwacht/gemeten model 0.64 verplaatsen 0.80
+    koude buien (tot 6 °C, korrelhagel in HARMONIE)                               44 dagen: slechter  25% (waarvan te droog 8 van 11), mediaan verschil +0.003, verwacht/gemeten model 0.45 verplaatsen 0.76
+    kleine zomerbuien (vanaf 12 °C, buien tot 100 km2)                             7 dagen: slechter  29% (waarvan te droog 2 van 2), mediaan verschil +0.000, verwacht/gemeten model 0.00 verplaatsen 1.16
+    weinig regen, kleine buien (beeld minder dan 7 % nat, buien tot 100 km2)      11 dagen: slechter  36% (waarvan te droog 4 van 4), mediaan verschil +0.000, verwacht/gemeten model 0.00 verplaatsen 1.11
+
+2026 per uitgifte (109 dagen, 52 stations):
+  0.1 mm/u, 525 uitgiften met genoeg regen: model slechter (< -0,02) op 6%, mediaan +0.090
+    grote regengebieden (meer dan een kwart van het beeld nat)                   342 uitgiften: slechter   7% (waarvan te droog 9 van 23), mediaan verschil +0.085, verwacht/gemeten model 1.10 KNMI 0.87
+    buiig, middelgrote buien (100 tot 2.000 km2)                                 115 uitgiften: slechter   9% (waarvan te droog 7 van 10), mediaan verschil +0.109, verwacht/gemeten model 0.99 KNMI 0.70
+    koude buien (tot 6 °C, korrelhagel in HARMONIE)                               17 uitgiften: slechter   6% (waarvan te droog 0 van 1), mediaan verschil +0.034, verwacht/gemeten model 1.09 KNMI 0.92
+    kleine zomerbuien (vanaf 12 °C, buien tot 100 km2)                             7 uitgiften: slechter   0% (waarvan te droog 0 van 0), mediaan verschil +0.207, verwacht/gemeten model 0.84 KNMI 0.44
+    weinig regen, kleine buien (beeld minder dan 7 % nat, buien tot 100 km2)       1 uitgiften
+  1.0 mm/u, 319 uitgiften met genoeg regen: model slechter (< -0,02) op 15%, mediaan +0.087
+    grote regengebieden (meer dan een kwart van het beeld nat)                   225 uitgiften: slechter  16% (waarvan te droog 20 van 35), mediaan verschil +0.088, verwacht/gemeten model 1.04 KNMI 0.73
+    buiig, middelgrote buien (100 tot 2.000 km2)                                  50 uitgiften: slechter  22% (waarvan te droog 9 van 11), mediaan verschil +0.073, verwacht/gemeten model 0.65 KNMI 0.48
+    koude buien (tot 6 °C, korrelhagel in HARMONIE)                                2 uitgiften
+    kleine zomerbuien (vanaf 12 °C, buien tot 100 km2)                             2 uitgiften
+    weinig regen, kleine buien (beeld minder dan 7 % nat, buien tot 100 km2)       0 uitgiften

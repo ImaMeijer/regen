@@ -1738,10 +1738,60 @@ bouwplan voor live valt bij een ontbrekende bron terug op de KNMI-nowcast; dat i
 
 - Het model is het sterkst bij grote regengebieden en het zwakst bij losse, kleine buien. Daar is het te droog.
 - Voor live: dit is precies het weer van de komende weken (koude buien uit zee). De maandmeting kan de dagen met
-  losse buien apart laten zien, zodat een tegenvaller daar opvalt.
+  losse buien apart laten zien, zodat een tegenvaller daar opvalt. Tegen de KNMI-nowcast ligt het in 2026 anders
+  (zie hieronder): daar valt vooral koud weer op, met te veel regen.
 - Voor een later model (niet dit model, dat tot april vastligt): kenmerken die zeggen of er vandaag steeds nieuwe buien
   ontstaan. Bijvoorbeeld hoeveel buien er het afgelopen uur in het beeld zijn ontstaan, en welk deel van de buien van een
   uur geleden nog bestaat. Het netwerk op radarbeelden kan dat misschien zelf zien; de toets op deze weertypen is
   daarvoor een goede maat.
 
-2026 per uitgifte met de kenmerken (de weertypen tegen de KNMI-nowcast) rekent nog; zie hieronder.
+### 2026 met de kenmerken erbij
+
+De kenmerken op de 52 stations zijn opnieuw uitgerekend voor de 109 dagen van 2026 (januari tot en met 11 december), met
+de drempels van het leren. Controle: de kansen zijn gelijk aan die van de eerste toets, op 16 rijen van 8 december na
+(hoogstens 0,034 verschil). Geen enkel ja/nee verandert. De nieuwe dagen vanaf 12 december zijn niet aangeraakt.
+
+Per plek hetzelfde beeld als in de trainingsjaren, nu tegen de echte KNMI-nowcast (60 tot 120 minuten):
+
+- Bij 0,1 mm/u tekent het model bij 4,1 % van alle keren regen bij; terecht in 55 % (trainingsjaren 54 %). Het haalt bij
+  2,0 % regen weg; terecht in 74 % (trainingsjaren 79 %). Bij 1 mm/u is bijtekenen in 56 % fout (trainingsjaren 55 %).
+- De bomen uit de trainingsjaren houden stand: bijtekenen is in 52 % fout als er weinig regen rond het bronpunt is en
+  HARMONIE weinig geeft, en in 24 % als het breed regent en HARMONIE regen op de plek geeft. Bij 1 mm/u is bijtekenen in
+  61 % fout bij weinig HARMONIE-regen en een kleinere bui.
+
+Per uitgifte, alleen de 481 uitgiften met HARMONIE en genoeg regen (0,1 mm/u): model slechter 5 %, gelijk 12 %, beter
+83 %. De 44 uitgiften zonder HARMONIE (1 tot en met 5 januari en één op 10 maart) staan apart: daar is het model in 27 %
+slechter, bij 1 mm/u in 60 %.
+
+| Weertype (2026, met HARMONIE) | Uitgiften | Model slechter dan de KNMI-nowcast | Verwacht/gemeten model | KNMI-nowcast |
+|---|---|---|---|---|
+| Grote regengebieden | 312 | 5 % | 1,11 | 0,87 |
+| Buiig, middelgrote buien | 102 | 4 % | 1,03 | 0,69 |
+| Koude buien (tot 6 °C, korrelhagel in HARMONIE) | 17 | 6 % | 1,09 | 0,92 |
+| Kleine zomerbuien | 7 | 0 van 7 | 0,84 | 0,44 |
+| Weinig regen, kleine buien | 1 | | | |
+
+- 2026 kan de zwakte bij losse, kleine buien nauwelijks toetsen. Op de 52 stations hebben vooral uitgiften met grote
+  regengebieden genoeg regen; kleine buien halen die grens zelden.
+- Waar ze er wel zijn, verliest het model niet vaker van de KNMI-nowcast, omdat die zelf ook buien laat verdwijnen: bij
+  buiige uitgiften verwacht hij 0,69 keer zoveel regen als er valt, bij kleine zomerbuien 0,44 keer (alleen verplaatsen
+  in de trainingsjaren: 0,95 en 0,87). De zwakte bij losse buien is dus een zwakte tegen gewoon verplaatsen, niet tegen
+  de KNMI-nowcast.
+- Wat wel opvalt in 2026: koud weer. Bij een temperatuur tot 7 °C is het model in 11 % van de uitgiften slechter (98
+  uitgiften), daarboven in 3 % (383). Per maand: november en december 12 %, januari en februari 8 %, maart tot en met
+  oktober 3 %. In koud weer is de winst ook kleiner (mediaan +0,045 tegen +0,105). Het verlies is daar meestal te nat (8
+  van de 11), niet te droog: winterse regen waar het model meer regen verwacht dan de nowcast en het droog bleef
+  (onder meer 17 en 21 januari, 6 en 11 februari, 11 november).
+- De twee slechtste uitgiften met HARMONIE zijn wel te droog: lichte, losse buien op 26 oktober en 1 november.
+- Bij 1 mm/u (294 uitgiften met HARMONIE): model slechter in 11 %, te droog en te nat ongeveer even vaak (16 en 14).
+- Een eerste beslisboom per uitgifte wees op een temperatuurinversie (2 m kouder dan 300 m). Dat bleek vooral de dagen
+  zonder HARMONIE te zijn, waar dat kenmerk ontbreekt; met HARMONIE zijn het maar 13 uitgiften. Geen conclusie.
+
+Wat dit toevoegt:
+
+- Voor live, deze weken: in koud weer wint het model minder vaak van de KNMI-nowcast en zit het er vaker naast door te
+  veel regen. Het blijft op de meeste uitgiften beter, maar de maandmeting van december en januari zal waarschijnlijk
+  minder mooi zijn dan het jaargemiddelde. Laat de maandmeting de koude dagen (tot 7 °C) apart zien.
+- Het terugvallen op de KNMI-nowcast als HARMONIE ontbreekt is ook in 2026 terecht: 27 % slechter zonder, 5 % met.
+
+Uitvoer: `nowcast/verlies-weertype.txt`, `nowcast/verlies-dagen.txt` en `nowcast/verlies-diep.txt` (met 2026).

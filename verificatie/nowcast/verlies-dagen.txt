@@ -1,0 +1,136 @@
+Wanneer verliest het model? Per dag (trainingsjaren, tegen alleen verplaatsen) en per uitgifte (2026, tegen de KNMI-nowcast).
+Per groep de raakscore na 60 tot 120 minuten, en de omstandigheden: gemiddeld over de plekken met regen binnen 30 km.
+
+####################################################################################################
+De trainingsjaren per dag (1.094 dagen), tegen alleen verplaatsen
+####################################################################################################
+
+=== 0.1 mm/u: 605 dagen met genoeg regen; model slechter (< -0,02) 5%, gelijk 8%, beter 86%; mediaan +0.078 ===
+In de dagen waar het model slechter is: in 31 verwacht het minder regen dan verplaatsen (te droog), in 0 meer (te nat), in 0 ongeveer evenveel.
+Wat de dagen waar het model slechter is onderscheidt (0,50 = niets; boven 0,5: hoger als het model slechter is):
+  0.09  grootte van de bui (km2)   [slechter per vijfde: ≤123: 21%, >123: 4%, >437: 1%, >1.7e+03: 0%, >5.24e+03: 0%]
+  0.11  regen op het bronpunt (mm/u)   [slechter per vijfde: ≤0.0459: 21%, >0.0459: 3%, >0.0876: 1%, >0.162: 1%, >0.302: 0%]
+  0.11  HARMONIE: regen op de plek in het doeluur (mm)   [slechter per vijfde: ≤0.0847: 21%, >0.0847: 5%, >0.171: 0%, >0.277: 0%, >0.44: 0%]
+  0.11  deel nat binnen 10 km van de plek nu   [slechter per vijfde: ≤0.0975: 19%, >0.0975: 6%, >0.149: 1%, >0.209: 0%, >0.305: 0%]
+  0.11  deel van het beeld nat, een uur geleden   [slechter per vijfde: ≤0.0657: 20%, >0.0657: 5%, >0.11: 1%, >0.156: 0%, >0.248: 0%]
+  0.11  HARMONIE: gemiddelde regen binnen 30 km (mm)   [slechter per vijfde: ≤0.0838: 19%, >0.0838: 7%, >0.175: 0%, >0.275: 0%, >0.432: 0%]
+  0.11  deel van het beeld nat   [slechter per vijfde: ≤0.0683: 21%, >0.0683: 3%, >0.112: 1%, >0.161: 0%, >0.257: 0%]
+  0.11  deel nat in het venster   [slechter per vijfde: ≤0.0882: 18%, >0.0882: 7%, >0.134: 0%, >0.195: 1%, >0.292: 0%]
+  0.11  deel van de waaier van routes dat nat is   [slechter per vijfde: ≤0.0974: 19%, >0.0974: 6%, >0.145: 0%, >0.207: 1%, >0.303: 0%]
+  0.11  deel nat binnen 30 km van het bronpunt   [slechter per vijfde: ≤0.0972: 19%, >0.0972: 6%, >0.145: 0%, >0.207: 1%, >0.3: 0%]
+Beslisboom (diepte 2) op de helft van de dagen; per blad: deel van de dagen en hoe vaak het model slechter is, geleerd | nagekeken:
+    9% slechter  36% |  10% slechter  30%   als grootte van de bui (km2) <= 59.57
+   13% slechter  13% |  13% slechter  10%   als grootte van de bui (km2) > 59.57 en deel van het beeld nat, een uur geleden <= 0.07
+   78% slechter   0% |  77% slechter   1%   als grootte van de bui (km2) > 59.57 en deel van het beeld nat, een uur geleden > 0.07
+De 12 slechtste dagen:
+  20210601: -0.146, verwacht/gemeten model 0.49 verplaatsen 0.92 | maand 6, beeld nat 0.04, buien binnen 50 km 9.1, bui 26 km2, korrelhagel 0.01, 16 °C, 7 km/u, buitop 3.3 km
+  20221005: -0.143, verwacht/gemeten model 0.43 verplaatsen 0.87 | maand 10, beeld nat 0.06, buien binnen 50 km 1.7, bui 60 km2, korrelhagel 0.05, 16 °C, 78 km/u, buitop 1.2 km
+  20210105: -0.141, verwacht/gemeten model 0.16 verplaatsen 1.07 | maand 1, beeld nat 0.07, buien binnen 50 km 1.1, bui 82 km2, korrelhagel 0.08, 3 °C, 28 km/u, buitop 1.3 km
+  20210607: -0.137, verwacht/gemeten model 0.02 verplaatsen 0.99 | maand 6, beeld nat 0.02, buien binnen 50 km 6.3, bui 21 km2, korrelhagel 0.00, 14 °C, 9 km/u, buitop 3.4 km
+  20220402: -0.128, verwacht/gemeten model 0.20 verplaatsen 0.63 | maand 4, beeld nat 0.07, buien binnen 50 km 1.5, bui 19 km2, korrelhagel 0.15, 3 °C, 33 km/u, buitop 1.4 km
+  20230130: -0.110, verwacht/gemeten model 0.27 verplaatsen 1.09 | maand 1, beeld nat 0.03, buien binnen 50 km 0.9, bui 41 km2, korrelhagel 0.09, 5 °C, 75 km/u, buitop 1.3 km
+  20220120: -0.106, verwacht/gemeten model 0.18 verplaatsen 0.86 | maand 1, beeld nat 0.05, buien binnen 50 km 1.8, bui 18 km2, korrelhagel 0.18, 4 °C, 58 km/u, buitop 1.5 km
+  20230304: -0.099, verwacht/gemeten model 0.03 verplaatsen 1.32 | maand 3, beeld nat 0.03, buien binnen 50 km 2.7, bui 16 km2, korrelhagel 0.07, 4 °C, 35 km/u, buitop 1.2 km
+  20220616: -0.095, verwacht/gemeten model 0.15 verplaatsen 0.84 | maand 6, beeld nat 0.05, buien binnen 50 km 7.2, bui 18 km2, korrelhagel 0.04, 18 °C, 12 km/u, buitop 3.6 km
+  20210104: -0.088, verwacht/gemeten model 0.11 verplaatsen 0.74 | maand 1, beeld nat 0.06, buien binnen 50 km 0.3, bui 10 km2, korrelhagel 0.03, 2 °C, 34 km/u, buitop 1.1 km
+  20210219: -0.086, verwacht/gemeten model 0.42 verplaatsen 0.99 | maand 2, beeld nat 0.07, buien binnen 50 km 1.0, bui 60 km2, korrelhagel 0.01, 7 °C, 62 km/u, buitop 1.8 km
+  20220724: -0.076, verwacht/gemeten model 0.14 verplaatsen 0.56 | maand 7, beeld nat 0.06, buien binnen 50 km 4.0, bui 59 km2, korrelhagel 0.43, 22 °C, 65 km/u, buitop 2.6 km
+
+=== 1.0 mm/u: 265 dagen met genoeg regen; model slechter (< -0,02) 2%, gelijk 10%, beter 88%; mediaan +0.104 ===
+In de dagen waar het model slechter is: in 2 verwacht het minder regen dan verplaatsen (te droog), in 1 meer (te nat), in 2 ongeveer evenveel.
+Wat de dagen waar het model slechter is onderscheidt (0,50 = niets; boven 0,5: hoger als het model slechter is):
+  0.93  aantal buien binnen 50 km   [slechter per vijfde: ≤2.9: 0%, >2.9: 0%, >3.55: 0%, >4.19: 0%, >5.4: 9%]
+  0.88  aantal buien in het beeld   [slechter per vijfde: ≤64.5: 0%, >64.5: 0%, >79.1: 0%, >94.6: 2%, >117: 8%]
+  0.82  afstand tot de rand van de bui (km, plus = erbinnen)   [slechter per vijfde: ≤-45.8: 0%, >-45.8: 0%, >-32.9: 2%, >-26.3: 2%, >-21.2: 6%]
+  0.18  onzekerheid in de beweging, langs (km)   [slechter per vijfde: ≤6.32: 6%, >6.32: 4%, >8.19: 0%, >11.9: 0%, >16.8: 0%]
+  0.20  grootste bui in het beeld (km2)   [slechter per vijfde: ≤5.62e+03: 6%, >5.62e+03: 2%, >9.19e+03: 0%, >1.51e+04: 2%, >2.54e+04: 0%]
+  0.22  grootte van de kern (km2)   [slechter per vijfde: ≤19.1: 6%, >19.1: 2%, >31.7: 2%, >59.1: 0%, >147: 0%]
+  0.22  onzekerheid in de beweging, dwars (km)   [slechter per vijfde: ≤4.76: 4%, >4.76: 6%, >6.2: 0%, >7.44: 0%, >9.38: 0%]
+  0.78  hoe goed het beeld van een half uur geleden past   [slechter per vijfde: ≤0.396: 0%, >0.396: 0%, >0.451: 0%, >0.5: 6%, >0.556: 4%]
+  0.77  temperatuurverschil 2 m en 300 m   [slechter per vijfde: ≤0.976: 0%, >0.976: 0%, >1.58: 2%, >1.86: 4%, >2.13: 4%]
+  0.23  grootte van de bui (km2)   [slechter per vijfde: ≤1.28e+03: 6%, >1.28e+03: 2%, >3.05e+03: 0%, >5.52e+03: 2%, >1.25e+04: 0%]
+Beslisboom (diepte 2) op de helft van de dagen; per blad: deel van de dagen en hoe vaak het model slechter is, geleerd | nagekeken:
+    8% slechter  18% |   5% slechter   0%   als temperatuur (HARMONIE, °C) <= 3.88
+   92% slechter   0% |  95% slechter   2%   als temperatuur (HARMONIE, °C) > 3.88
+De 12 slechtste dagen:
+  20230116: -0.063, verwacht/gemeten model 1.19 verplaatsen 1.40 | maand 1, beeld nat 0.35, buien binnen 50 km 6.0, bui 2721 km2, korrelhagel 0.56, 4 °C, 40 km/u, buitop 3.3 km
+  20210517: -0.036, verwacht/gemeten model 0.88 verplaatsen 0.89 | maand 5, beeld nat 0.13, buien binnen 50 km 8.1, bui 309 km2, korrelhagel 0.99, 10 °C, 28 km/u, buitop 2.8 km
+  20210406: -0.027, verwacht/gemeten model 0.33 verplaatsen 1.12 | maand 4, beeld nat 0.27, buien binnen 50 km 9.8, bui 691 km2, korrelhagel 1.85, 2 °C, 57 km/u, buitop 3.6 km
+  20230331: -0.025, verwacht/gemeten model 0.97 verplaatsen 0.99 | maand 3, beeld nat 0.50, buien binnen 50 km 6.9, bui 6253 km2, korrelhagel 0.19, 9 °C, 43 km/u, buitop 3.7 km
+  20210731: -0.020, verwacht/gemeten model 0.70 verplaatsen 0.57 | maand 7, beeld nat 0.09, buien binnen 50 km 6.2, bui 269 km2, korrelhagel 0.67, 17 °C, 35 km/u, buitop 2.6 km
+  20210622: -0.019, verwacht/gemeten model 1.75 verplaatsen 2.14 | maand 6, beeld nat 0.13, buien binnen 50 km 3.9, bui 2498 km2, korrelhagel 0.29, 13 °C, 18 km/u, buitop 3.3 km
+  20230318: -0.016, verwacht/gemeten model 0.75 verplaatsen 1.00 | maand 3, beeld nat 0.13, buien binnen 50 km 4.0, bui 666 km2, korrelhagel 0.94, 10 °C, 48 km/u, buitop 2.7 km
+  20230314: -0.014, verwacht/gemeten model 0.37 verplaatsen 0.73 | maand 3, beeld nat 0.17, buien binnen 50 km 3.9, bui 1297 km2, korrelhagel 0.64, 4 °C, 48 km/u, buitop 2.4 km
+  20220908: -0.014, verwacht/gemeten model 1.03 verplaatsen 1.13 | maand 9, beeld nat 0.18, buien binnen 50 km 4.3, bui 4146 km2, korrelhagel 1.32, 17 °C, 36 km/u, buitop 3.5 km
+  20230921: -0.013, verwacht/gemeten model 1.90 verplaatsen 1.31 | maand 9, beeld nat 0.39, buien binnen 50 km 3.3, bui 29062 km2, korrelhagel 0.71, 15 °C, 52 km/u, buitop 4.7 km
+  20230118: -0.007, verwacht/gemeten model 0.53 verplaatsen 1.19 | maand 1, beeld nat 0.17, buien binnen 50 km 6.1, bui 940 km2, korrelhagel 1.02, 3 °C, 49 km/u, buitop 3.2 km
+  20210215: -0.006, verwacht/gemeten model 0.85 verplaatsen 1.06 | maand 2, beeld nat 0.26, buien binnen 50 km 4.6, bui 2262 km2, korrelhagel 0.25, 3 °C, 72 km/u, buitop 2.9 km
+
+Per maand, 0.1 mm/u, raakscore model min verplaatsen (gewogen): 1: +0.097, 2: +0.113, 3: +0.085, 4: +0.074, 5: +0.097, 6: +0.104, 7: +0.087, 8: +0.093, 9: +0.100, 10: +0.103, 11: +0.096, 12: +0.098
+
+Per maand, 1.0 mm/u, raakscore model min verplaatsen (gewogen): 1: +0.120, 2: +0.131, 3: +0.058, 4: +0.112, 5: +0.119, 6: +0.125, 7: +0.114, 8: +0.123, 9: +0.117, 10: +0.119, 11: +0.130, 12: +0.108
+
+####################################################################################################
+2026 per uitgifte (109 dagen), op de 52 stations, tegen de KNMI-nowcast
+####################################################################################################
+
+=== 0.1 mm/u: 525 uitgiften met genoeg regen; model slechter (< -0,02) 6%, gelijk 12%, beter 82%; mediaan +0.090 ===
+In de uitgiften waar het model slechter is: in 16 verwacht het minder regen dan de KNMI-nowcast (te droog), in 16 meer (te nat), in 2 ongeveer evenveel.
+Wat de uitgiften waar het model slechter is onderscheidt (0,50 = niets; boven 0,5: hoger als het model slechter is):
+  0.32  dikte van de menglaag (m)   [slechter per vijfde: ≤443: 8%, >443: 4%, >695: 7%, >987: 3%, >1.47e+03: 0%]
+  0.35  verandering van het natte deel in hetzelfde stukje lucht, afgelopen uur   [slechter per vijfde: ≤-0.0141: 12%, >-0.0141: 7%, >0.0217: 7%, >0.048: 4%, >0.0869: 3%]
+  0.35  wind op 300 m (km/u)   [slechter per vijfde: ≤29.5: 7%, >29.5: 7%, >39.3: 5%, >47.6: 1%, >56.4: 2%]
+  0.35  deel van de buien binnen 10 km dat hoog reikt   [slechter per vijfde: ≤0.000327: 14%, >0.000327: 5%, >0.00112: 8%, >0.00597: 1%, >0.0408: 5%]
+  0.37  maand   [slechter per vijfde: ≤2: 13%, >2: 3%, >5: 5%, >8: 2%, >10: 12%]
+  0.37  temperatuur (HARMONIE, °C)   [slechter per vijfde: ≤6.96: 11%, >6.96: 1%, >10.5: 4%, >13.3: 2%, >16.9: 4%]
+  0.38  groei langs de route, afgelopen half uur   [slechter per vijfde: ≤-0.0475: 10%, >-0.0475: 8%, >0.0674: 8%, >0.167: 3%, >0.272: 4%]
+  0.39  groei langs de route, afgelopen uur   [slechter per vijfde: ≤-0.0275: 11%, >-0.0275: 6%, >0.121: 6%, >0.254: 6%, >0.425: 4%]
+  0.61  bewolking (HARMONIE)   [slechter per vijfde: ≤0.951: 0%, >0.951: 6%, >0.99: 6%, >0.999: 5%]
+  0.40  grootte van de kern (km2)   [slechter per vijfde: ≤8.92: 8%, >8.92: 11%, >18.7: 8%, >36.7: 1%, >109: 5%]
+Beslisboom (diepte 2) op de helft van de uitgiften; per blad: deel van de uitgiften en hoe vaak het model slechter is, geleerd | nagekeken:
+    9% slechter  32% |  12% slechter  26%   als temperatuurverschil 2 m en 300 m <= -1.78
+    8% slechter  15% |   9% slechter   0%   als temperatuurverschil 2 m en 300 m > -1.78 en zwaarste regen in de bui (mm/u) > 21.16
+   82% slechter   3% |  78% slechter   4%   als temperatuurverschil 2 m en 300 m > -1.78 en zwaarste regen in de bui (mm/u) <= 21.16
+De 12 slechtste uitgiften:
+  2026-01-01 23:00: -0.216, verwacht/gemeten model 0.22 de KNMI-nowcast 0.73 | maand 1, beeld nat 0.28, buien binnen 50 km 5.4, bui 527 km2, korrelhagel nan, nan °C, 75 km/u, buitop 3.7 km
+  2026-11-01 23:00: -0.133, verwacht/gemeten model 0.46 de KNMI-nowcast 0.65 | maand 11, beeld nat 0.10, buien binnen 50 km 5.0, bui 302 km2, korrelhagel 0.06, 11 °C, 26 km/u, buitop 1.8 km
+  2026-10-26 18:00: -0.131, verwacht/gemeten model 0.20 de KNMI-nowcast 0.74 | maand 10, beeld nat 0.27, buien binnen 50 km 1.2, bui 72 km2, korrelhagel 0.02, 11 °C, 55 km/u, buitop 2.2 km
+  2026-03-10 12:00: -0.129, verwacht/gemeten model 0.37 de KNMI-nowcast 0.66 | maand 3, beeld nat 0.12, buien binnen 50 km 4.0, bui 236 km2, korrelhagel nan, nan °C, 40 km/u, buitop 3.6 km
+  2026-09-13 06:00: -0.096, verwacht/gemeten model 1.82 de KNMI-nowcast 1.28 | maand 9, beeld nat 0.23, buien binnen 50 km 3.4, bui 6322 km2, korrelhagel 1.69, 18 °C, 60 km/u, buitop 5.3 km
+  2026-01-01 12:00: -0.080, verwacht/gemeten model 0.33 de KNMI-nowcast 0.88 | maand 1, beeld nat 0.24, buien binnen 50 km 7.3, bui 511 km2, korrelhagel nan, nan °C, 72 km/u, buitop 3.3 km
+  2026-01-21 04:00: -0.076, verwacht/gemeten model 1.63 de KNMI-nowcast 0.82 | maand 1, beeld nat 0.30, buien binnen 50 km 1.6, bui 6062 km2, korrelhagel 0.27, 4 °C, 71 km/u, buitop 3.8 km
+  2026-01-05 05:00: -0.073, verwacht/gemeten model 0.22 de KNMI-nowcast 0.51 | maand 1, beeld nat 0.14, buien binnen 50 km 5.3, bui 314 km2, korrelhagel nan, nan °C, 40 km/u, buitop 2.7 km
+  2026-02-06 08:00: -0.067, verwacht/gemeten model 1.61 de KNMI-nowcast 1.37 | maand 2, beeld nat 0.31, buien binnen 50 km 4.3, bui 418 km2, korrelhagel 0.05, 2 °C, 28 km/u, buitop 3.3 km
+  2026-01-02 08:00: -0.065, verwacht/gemeten model 0.80 de KNMI-nowcast 0.92 | maand 1, beeld nat 0.34, buien binnen 50 km 7.3, bui 1433 km2, korrelhagel nan, nan °C, 66 km/u, buitop 4.2 km
+  2026-01-01 11:00: -0.063, verwacht/gemeten model 0.61 de KNMI-nowcast 0.83 | maand 1, beeld nat 0.29, buien binnen 50 km 6.7, bui 814 km2, korrelhagel nan, nan °C, 74 km/u, buitop 3.5 km
+  2026-01-29 02:00: -0.063, verwacht/gemeten model 1.02 de KNMI-nowcast 1.20 | maand 1, beeld nat 0.30, buien binnen 50 km 0.2, bui 3266 km2, korrelhagel 0.08, -0 °C, 20 km/u, buitop 2.5 km
+
+=== 1.0 mm/u: 60 uitgiften met genoeg regen; model slechter (< -0,02) 3%, gelijk 2%, beter 95%; mediaan +0.167 ===
+In de uitgiften waar het model slechter is: in 0 verwacht het minder regen dan de KNMI-nowcast (te droog), in 2 meer (te nat), in 0 ongeveer evenveel.
+Wat de uitgiften waar het model slechter is onderscheidt (0,50 = niets; boven 0,5: hoger als het model slechter is):
+  1.00  zwaarste regen binnen 10 km van het bronpunt (mm/u)   [slechter per vijfde: ≤1.65: 0%, >1.65: 0%, >2.07: 0%, >3.59: 0%, >5.31: 17%]
+  0.99  temperatuurverschil 2 m en 300 m   [slechter per vijfde: ≤0.622: 0%, >0.622: 0%, >1.61: 0%, >1.93: 0%, >2.28: 17%]
+  0.98  zwaarste regen in de bui (mm/u)   [slechter per vijfde: ≤5.56: 0%, >5.56: 0%, >8.58: 0%, >14.5: 0%, >27.9: 17%]
+  0.97  regen op het bronpunt (mm/u)   [slechter per vijfde: ≤0.552: 0%, >0.552: 0%, >0.807: 0%, >0.993: 0%, >1.33: 17%]
+  0.97  gemiddelde regen binnen 10 km van het bronpunt (mm/u)   [slechter per vijfde: ≤0.563: 0%, >0.563: 0%, >0.774: 0%, >0.99: 0%, >1.35: 17%]
+  0.94  HARMONIE: korrelhagel binnen 30 km   [slechter per vijfde: ≤0.393: 0%, >0.393: 0%, >0.565: 0%, >0.852: 0%, >1.2: 17%]
+  0.91  deel van de buien binnen 10 km dat hoog reikt   [slechter per vijfde: ≤0.00204: 0%, >0.00204: 0%, >0.0079: 0%, >0.0628: 0%, >0.165: 17%]
+  0.91  hoogste buitop binnen 10 km (km)   [slechter per vijfde: ≤4.22: 0%, >4.22: 0%, >4.73: 0%, >5.36: 0%, >6.26: 17%]
+  0.88  grootte van de kern (km2)   [slechter per vijfde: ≤25.5: 0%, >25.5: 0%, >63.7: 0%, >157: 0%, >602: 17%]
+  0.12  HARMONIE: deel nat binnen 30 km   [slechter per vijfde: ≤0.644: 17%, >0.644: 0%, >0.775: 0%, >0.877: 0%, >0.917: 0%]
+Beslisboom (diepte 2) op de helft van de uitgiften; per blad: deel van de uitgiften en hoe vaak het model slechter is, geleerd | nagekeken:
+   12% slechter  67% |  35% slechter   0%   als onzekerheid in de beweging, dwars (km) <= 5.73
+   88% slechter   0% |  65% slechter   0%   als onzekerheid in de beweging, dwars (km) > 5.73
+De 12 slechtste uitgiften:
+  2026-08-28 12:00: -0.057, verwacht/gemeten model 1.47 de KNMI-nowcast 0.93 | maand 8, beeld nat 0.28, buien binnen 50 km 3.2, bui 7939 km2, korrelhagel 5.10, 19 °C, 50 km/u, buitop 6.6 km
+  2026-08-28 13:00: -0.046, verwacht/gemeten model 1.58 de KNMI-nowcast 1.25 | maand 8, beeld nat 0.29, buien binnen 50 km 3.1, bui 12532 km2, korrelhagel 4.21, 19 °C, 42 km/u, buitop 6.7 km
+  2026-10-23 23:00: -0.018, verwacht/gemeten model 1.35 de KNMI-nowcast 0.73 | maand 10, beeld nat 0.62, buien binnen 50 km 7.1, bui 32524 km2, korrelhagel 1.06, 11 °C, 42 km/u, buitop 4.3 km
+  2026-09-08 18:00: +0.044, verwacht/gemeten model 1.23 de KNMI-nowcast 1.14 | maand 9, beeld nat 0.69, buien binnen 50 km 1.7, bui 79253 km2, korrelhagel 0.38, 16 °C, 74 km/u, buitop 3.9 km
+  2026-01-08 21:00: +0.052, verwacht/gemeten model 1.45 de KNMI-nowcast 0.93 | maand 1, beeld nat 0.56, buien binnen 50 km 1.9, bui 62685 km2, korrelhagel 0.86, 2 °C, 34 km/u, buitop 4.7 km
+  2026-09-04 10:00: +0.062, verwacht/gemeten model 1.04 de KNMI-nowcast 0.84 | maand 9, beeld nat 0.46, buien binnen 50 km 1.3, bui 52953 km2, korrelhagel 0.17, 20 °C, 75 km/u, buitop 4.2 km
+  2026-06-19 21:00: +0.071, verwacht/gemeten model 1.08 de KNMI-nowcast 0.83 | maand 6, beeld nat 0.25, buien binnen 50 km 2.6, bui 10871 km2, korrelhagel 4.62, 22 °C, 48 km/u, buitop 8.9 km
+  2026-11-29 08:00: +0.073, verwacht/gemeten model 0.44 de KNMI-nowcast 0.30 | maand 11, beeld nat 0.33, buien binnen 50 km 7.2, bui 992 km2, korrelhagel 0.45, 2 °C, 49 km/u, buitop 4.6 km
+  2026-10-23 14:00: +0.074, verwacht/gemeten model 2.06 de KNMI-nowcast 1.17 | maand 10, beeld nat 0.47, buien binnen 50 km 1.7, bui 44031 km2, korrelhagel 0.75, 12 °C, 57 km/u, buitop 5.1 km
+  2026-01-09 01:00: +0.077, verwacht/gemeten model 1.43 de KNMI-nowcast 1.06 | maand 1, beeld nat 0.70, buien binnen 50 km 2.3, bui 49402 km2, korrelhagel 0.50, 2 °C, 56 km/u, buitop 4.1 km
+  2026-01-08 22:00: +0.083, verwacht/gemeten model 1.14 de KNMI-nowcast 0.76 | maand 1, beeld nat 0.53, buien binnen 50 km 1.7, bui 47960 km2, korrelhagel 1.10, 2 °C, 41 km/u, buitop 4.2 km
+  2026-10-23 16:00: +0.092, verwacht/gemeten model 1.67 de KNMI-nowcast 0.96 | maand 10, beeld nat 0.66, buien binnen 50 km 3.3, bui 69356 km2, korrelhagel 0.84, 12 °C, 46 km/u, buitop 5.4 km

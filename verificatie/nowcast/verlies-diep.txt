@@ -1,0 +1,225 @@
+Wanneer verliest het model? De verliesgevallen gegroepeerd, met de kenmerken erbij (21 december 2026).
+Twee dingen kan het model wat verplaatsen niet kan: regen bijtekenen waar de verplaatste radar droog is, en regen
+weghalen waar die nat is. Elk gaat soms mis. Per groep: welke kenmerken de foute gevallen onderscheiden, en een kleine
+beslisboom die in woorden zegt waar het vaak misgaat. Model r4_finale; trainingsjaren: per jaar het model dat dat jaar
+niet zag, met zijn eigen drempels; 2026: de drempels van het leren, zoals in de tweede toets.
+
+####################################################################################################
+De drie trainingsjaren (oktober 2020 tot en met september 2023), 1504636 rijen (een vijfde), tegen alleen verplaatsen
+####################################################################################################
+
+=== 0.1 mm/u, 60 tot 120 min ===
+Winst 2.49% van alle keren, verlies 1.34% (tegen verplaatsen).
+
+-- Het model tekent regen bij waar verplaatsen droog zegt: 2.16% van alle keren. Terecht (er viel regen) 54%, fout (het bleef droog) 46%.
+   Wat de foute gevallen onderscheidt (0,50 = niets; boven 0,5: hoger bij fout, onder 0,5: lager bij fout):
+     0.41  deel nat binnen 30 km van het bronpunt   [fout per vijfde: ≤0.213: 54%, >0.213: 52%, >0.318: 48%, >0.421: 43%, >0.543: 32%]
+     0.42  deel van de waaier van routes dat nat is   [fout per vijfde: ≤0.176: 53%, >0.176: 50%, >0.294: 45%, >0.412: 42%, >0.529: 32%]
+     0.44  deel nat binnen 10 km van het bronpunt   [fout per vijfde: ≤0.0794: 51%, >0.0794: 50%, >0.218: 47%, >0.347: 44%, >0.485: 37%]
+     0.44  deel nat in het venster   [fout per vijfde: ≤0.0533: 51%, >0.0533: 50%, >0.179: 47%, >0.305: 44%, >0.443: 37%]
+     0.44  HARMONIE: deel nat binnen 30 km   [fout per vijfde: ≤0.348: 51%, >0.348: 49%, >0.662: 48%, >0.897: 40%]
+     0.45  HARMONIE: gemiddelde regen binnen 30 km (mm)   [fout per vijfde: ≤0.156: 51%, >0.156: 48%, >0.369: 47%, >0.644: 45%, >1.12: 37%]
+     0.45  deel van het beeld nat   [fout per vijfde: ≤0.13: 51%, >0.13: 48%, >0.212: 48%, >0.313: 43%, >0.451: 39%]
+     0.45  grootste bui in het beeld (km2)   [fout per vijfde: ≤1.56e+03: 52%, >1.56e+03: 48%, >4.54e+03: 47%, >1.09e+04: 42%, >2.56e+04: 40%]
+     0.46  HARMONIE: regen op de plek in het doeluur (mm)   [fout per vijfde: ≤0.03: 51%, >0.03: 48%, >0.23: 46%, >0.55: 44%, >1.18: 40%]
+     0.46  gemiddelde regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤0.0128: 50%, >0.0128: 48%, >0.0482: 46%, >0.104: 44%, >0.236: 41%]
+   Beslisboom (diepte 3), geleerd op de helft van de dagen; per blad: deel van de groep en hoe vaak fout, geleerd | nagekeken:
+      52% fout  53% |  54% fout  52%   als deel nat binnen 30 km van het bronpunt <= 0.58 en HARMONIE: gemiddelde regen binnen 30 km (mm) <= 1.52 en deel nat binnen 30 km van het bronpunt <= 0.42
+       6% fout  42% |   6% fout  49%   als deel nat binnen 30 km van het bronpunt <= 0.58 en HARMONIE: gemiddelde regen binnen 30 km (mm) > 1.52 en deel van de waaier van routes dat nat is <= 0.34
+      22% fout  45% |  21% fout  45%   als deel nat binnen 30 km van het bronpunt <= 0.58 en HARMONIE: gemiddelde regen binnen 30 km (mm) <= 1.52 en deel nat binnen 30 km van het bronpunt > 0.42
+       4% fout  40% |   4% fout  33%   als deel nat binnen 30 km van het bronpunt > 0.58 en deel van het beeld nat <= 0.22
+       6% fout  29% |   7% fout  34%   als deel nat binnen 30 km van het bronpunt > 0.58 en deel van het beeld nat > 0.22 en HARMONIE: regen op de plek in het doeluur (mm) <= 0.62
+       4% fout  26% |   3% fout  34%   als deel nat binnen 30 km van het bronpunt <= 0.58 en HARMONIE: gemiddelde regen binnen 30 km (mm) > 1.52 en deel van de waaier van routes dat nat is > 0.34
+       5% fout  17% |   5% fout  26%   als deel nat binnen 30 km van het bronpunt > 0.58 en deel van het beeld nat > 0.22 en HARMONIE: regen op de plek in het doeluur (mm) > 0.62
+
+-- Het model haalt regen weg waar verplaatsen nat zegt: 1.68% van alle keren. Terecht (het bleef droog) 79%, fout (het regende toch) 21%.
+   Wat de foute gevallen onderscheidt (0,50 = niets; boven 0,5: hoger bij fout, onder 0,5: lager bij fout):
+     0.59  deel nat binnen 30 km van het bronpunt   [fout per vijfde: ≤0.0976: 12%, >0.0976: 19%, >0.181: 22%, >0.278: 24%, >0.402: 28%]
+     0.58  deel van de waaier van routes dat nat is   [fout per vijfde: ≤0.176: 14%, >0.176: 20%, >0.294: 22%, >0.412: 25%, >0.529: 26%]
+     0.58  deel nat in het venster   [fout per vijfde: ≤0.177: 13%, >0.177: 20%, >0.314: 22%, >0.45: 23%, >0.619: 26%]
+     0.58  deel nat binnen 10 km van het bronpunt   [fout per vijfde: ≤0.195: 13%, >0.195: 20%, >0.331: 21%, >0.472: 24%, >0.633: 26%]
+     0.57  hoe goed verplaatsen het afgelopen half uur werkte   [fout per vijfde: ≤0.199: 14%, >0.199: 20%, >0.365: 21%, >0.486: 23%, >0.608: 26%]
+     0.57  deel van het beeld nat   [fout per vijfde: ≤0.0423: 14%, >0.0423: 19%, >0.0859: 22%, >0.144: 24%, >0.227: 25%]
+     0.57  HARMONIE: deel nat binnen 30 km   [fout per vijfde: ≤0: 17%, >0: 19%, >0.0437: 20%, >0.223: 23%, >0.521: 28%]
+     0.57  HARMONIE: gemiddelde regen binnen 30 km (mm)   [fout per vijfde: ≤0.000843: 16%, >0.000843: 18%, >0.0225: 20%, >0.0895: 22%, >0.247: 27%]
+     0.57  gemiddelde regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤0.0397: 13%, >0.0397: 20%, >0.0795: 24%, >0.134: 23%, >0.26: 24%]
+     0.57  hoe goed verplaatsen het afgelopen uur werkte   [fout per vijfde: ≤0.0534: 15%, >0.0534: 20%, >0.188: 21%, >0.316: 23%, >0.464: 26%]
+   Beslisboom (diepte 3), geleerd op de helft van de dagen; per blad: deel van de groep en hoe vaak fout, geleerd | nagekeken:
+      34% fout  28% |  34% fout  27%   als deel nat binnen 30 km van het bronpunt > 0.09 en HARMONIE: korrelhagel binnen 30 km > 0.03 en deel nat binnen 30 km van het bronpunt > 0.24
+      22% fout  22% |  22% fout  20%   als deel nat binnen 30 km van het bronpunt > 0.09 en HARMONIE: korrelhagel binnen 30 km > 0.03 en deel nat binnen 30 km van het bronpunt <= 0.24
+      16% fout  20% |  16% fout  18%   als deel nat binnen 30 km van het bronpunt > 0.09 en HARMONIE: korrelhagel binnen 30 km <= 0.03 en deel van het beeld nat, een uur geleden <= 0.11
+       4% fout  18% |   4% fout  20%   als deel nat binnen 30 km van het bronpunt <= 0.09 en deel nat in het venster > 0.24
+       9% fout  15% |  11% fout  20%   als deel nat binnen 30 km van het bronpunt > 0.09 en HARMONIE: korrelhagel binnen 30 km <= 0.03 en deel van het beeld nat, een uur geleden > 0.11
+       4% fout  13% |   4% fout  15%   als deel nat binnen 30 km van het bronpunt <= 0.09 en deel nat in het venster <= 0.24 en HARMONIE: korrelhagel binnen 30 km > 0.07
+       9% fout   5% |   9% fout   9%   als deel nat binnen 30 km van het bronpunt <= 0.09 en deel nat in het venster <= 0.24 en HARMONIE: korrelhagel binnen 30 km <= 0.07
+
+=== 1.0 mm/u, 60 tot 120 min ===
+Winst 0.83% van alle keren, verlies 0.54% (tegen verplaatsen).
+
+-- Het model tekent regen bij waar verplaatsen droog zegt: 0.84% van alle keren. Terecht (er viel regen) 45%, fout (het bleef droog) 55%.
+   Wat de foute gevallen onderscheidt (0,50 = niets; boven 0,5: hoger bij fout, onder 0,5: lager bij fout):
+     0.44  gemiddelde regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤0.394: 60%, >0.394: 59%, >0.632: 55%, >0.864: 52%, >1.21: 47%]
+     0.44  HARMONIE: gemiddelde regen binnen 30 km (mm)   [fout per vijfde: ≤0.583: 58%, >0.583: 60%, >1.08: 57%, >1.51: 53%, >2.14: 44%]
+     0.45  deel vanaf 1 mm/u binnen 10 km van het bronpunt   [fout per vijfde: ≤0.034: 60%, >0.034: 59%, >0.141: 56%, >0.265: 52%, >0.415: 47%]
+     0.45  deel vanaf 1 mm/u in het venster   [fout per vijfde: ≤0.0277: 59%, >0.0277: 60%, >0.138: 53%, >0.269: 52%, >0.42: 48%]
+     0.45  grootte van de bui (km2)   [fout per vijfde: ≤1.03e+03: 59%, >1.03e+03: 58%, >8.8e+03: 54%, >2.5e+04: 54%, >4.97e+04: 47%]
+     0.46  deel nat binnen 30 km van het bronpunt   [fout per vijfde: ≤0.533: 60%, >0.533: 57%, >0.734: 55%, >0.89: 51%, >0.993: 50%]
+     0.46  HARMONIE: regen op de plek in het doeluur (mm)   [fout per vijfde: ≤0.29: 58%, >0.29: 57%, >0.91: 56%, >1.5: 54%, >2.35: 47%]
+     0.46  zwaarste regen in de bui (mm/u)   [fout per vijfde: ≤4.8: 62%, >4.8: 53%, >9.36: 56%, >16: 52%, >32.6: 50%]
+     0.46  grootste bui in het beeld (km2)   [fout per vijfde: ≤9.37e+03: 60%, >9.37e+03: 55%, >2.08e+04: 55%, >3.42e+04: 54%, >5.67e+04: 48%]
+     0.46  zwaarste regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤1.44: 59%, >1.44: 56%, >2.28: 54%, >3.72: 54%, >7.8: 49%]
+   Beslisboom (diepte 3), geleerd op de helft van de dagen; per blad: deel van de groep en hoe vaak fout, geleerd | nagekeken:
+      65% fout  59% |  70% fout  60%   als HARMONIE: gemiddelde regen binnen 30 km (mm) <= 3.14 en grootte van de bui (km2) <= 59870 en verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) <= 0.60
+       6% fout  55% |   4% fout  47%   als HARMONIE: gemiddelde regen binnen 30 km (mm) <= 3.14 en grootte van de bui (km2) > 59870 en maand <= 4.50
+       4% fout  42% |   3% fout  54%   als HARMONIE: gemiddelde regen binnen 30 km (mm) > 3.14 en deel nat binnen 30 km van het bronpunt <= 0.70
+       9% fout  40% |   8% fout  54%   als HARMONIE: gemiddelde regen binnen 30 km (mm) <= 3.14 en grootte van de bui (km2) > 59870 en maand > 4.50
+      11% fout  48% |  12% fout  42%   als HARMONIE: gemiddelde regen binnen 30 km (mm) <= 3.14 en grootte van de bui (km2) <= 59870 en verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) > 0.60
+       4% fout  19% |   4% fout  33%   als HARMONIE: gemiddelde regen binnen 30 km (mm) > 3.14 en deel nat binnen 30 km van het bronpunt > 0.70
+
+-- Het model haalt regen weg waar verplaatsen nat zegt: 0.52% van alle keren. Terecht (het bleef droog) 85%, fout (het regende toch) 15%.
+   Wat de foute gevallen onderscheidt (0,50 = niets; boven 0,5: hoger bij fout, onder 0,5: lager bij fout):
+     0.61  grootte van de bui (km2)   [fout per vijfde: ≤148: 8%, >148: 12%, >644: 14%, >2.91e+03: 18%, >1.58e+04: 22%]
+     0.61  HARMONIE: gemiddelde regen binnen 30 km (mm)   [fout per vijfde: ≤0.0326: 9%, >0.0326: 11%, >0.182: 16%, >0.402: 17%, >0.726: 22%]
+     0.61  HARMONIE: deel nat binnen 30 km   [fout per vijfde: ≤0.076: 8%, >0.076: 12%, >0.356: 14%, >0.676: 19%, >0.976: 21%]
+     0.60  deel nat binnen 30 km van het bronpunt   [fout per vijfde: ≤0.287: 8%, >0.287: 13%, >0.471: 16%, >0.672: 17%, >0.895: 21%]
+     0.60  grootste bui in het beeld (km2)   [fout per vijfde: ≤1.63e+03: 10%, >1.63e+03: 11%, >4.43e+03: 14%, >1.06e+04: 18%, >2.41e+04: 22%]
+     0.60  deel nat in het venster   [fout per vijfde: ≤0.598: 8%, >0.598: 13%, >0.81: 15%, >0.958: 20%]
+     0.60  deel van het beeld nat   [fout per vijfde: ≤0.0981: 10%, >0.0981: 11%, >0.173: 14%, >0.265: 19%, >0.418: 21%]
+     0.60  HARMONIE: regen op de plek in het doeluur (mm)   [fout per vijfde: ≤0: 10%, >0: 12%, >0.04: 16%, >0.26: 17%, >0.7: 21%]
+     0.60  hoe goed verplaatsen het afgelopen half uur werkte   [fout per vijfde: ≤0.509: 9%, >0.509: 12%, >0.656: 15%, >0.779: 18%, >0.902: 21%]
+     0.59  deel vanaf 1 mm/u in het venster   [fout per vijfde: ≤0.154: 9%, >0.154: 13%, >0.291: 16%, >0.434: 17%, >0.598: 21%]
+   Beslisboom (diepte 3), geleerd op de helft van de dagen; per blad: deel van de groep en hoe vaak fout, geleerd | nagekeken:
+       4% fout  37% |   3% fout  21%   als deel nat in het venster > 0.93 en HARMONIE: regen op de plek in het doeluur (mm) > 1.30
+       4% fout  24% |   5% fout  19%   als deel nat in het venster <= 0.93 en HARMONIE: neemt de regen toe of af > 0.49
+      38% fout  21% |  36% fout  18%   als deel nat in het venster > 0.93 en HARMONIE: regen op de plek in het doeluur (mm) <= 1.30 en HARMONIE: korrelhagel binnen 30 km > 0.05
+      13% fout  15% |  14% fout  15%   als deel nat in het venster <= 0.93 en HARMONIE: neemt de regen toe of af <= 0.49 en deel van het beeld nat > 0.24
+       5% fout   8% |   5% fout  11%   als deel nat in het venster > 0.93 en HARMONIE: regen op de plek in het doeluur (mm) <= 1.30 en HARMONIE: korrelhagel binnen 30 km <= 0.05
+      36% fout   7% |  38% fout  10%   als deel nat in het venster <= 0.93 en HARMONIE: neemt de regen toe of af <= 0.49 en deel van het beeld nat <= 0.24
+
+(controle: de kansen van het model op de stations wijken hoogstens 0.034 af van die van de eerste toets)
+
+####################################################################################################
+2026 op de 52 stations (109 dagen, januari tot en met 11 december), tegen de KNMI-nowcast
+####################################################################################################
+
+=== 0.1 mm/u, 60 tot 120 min ===
+Winst 3.71% van alle keren, verlies 2.37% (tegen de KNMI-nowcast).
+
+-- Het model tekent regen bij waar de KNMI-nowcast droog zegt: 4.05% van alle keren. Terecht (er viel regen) 55%, fout (het bleef droog) 45%.
+   Wat de foute gevallen onderscheidt (0,50 = niets; boven 0,5: hoger bij fout, onder 0,5: lager bij fout):
+     0.41  deel nat binnen 30 km van het bronpunt   [fout per vijfde: ≤0.244: 53%, >0.244: 50%, >0.351: 49%, >0.453: 42%, >0.577: 32%]
+     0.42  deel van de waaier van routes dat nat is   [fout per vijfde: ≤0.176: 54%, >0.176: 48%, >0.294: 47%, >0.412: 40%, >0.529: 35%]
+     0.42  deel nat in het venster   [fout per vijfde: ≤0.0907: 54%, >0.0907: 50%, >0.221: 46%, >0.346: 42%, >0.485: 35%]
+     0.43  deel nat binnen 10 km van het bronpunt   [fout per vijfde: ≤0.122: 53%, >0.122: 49%, >0.263: 46%, >0.39: 42%, >0.533: 35%]
+     0.43  gemiddelde regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤0.0212: 53%, >0.0212: 49%, >0.0593: 45%, >0.122: 41%, >0.28: 37%]
+     0.44  HARMONIE: gemiddelde regen binnen 30 km (mm)   [fout per vijfde: ≤0.116: 52%, >0.116: 51%, >0.321: 45%, >0.596: 43%, >1.13: 37%]
+     0.44  zwaarste regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤0.24: 52%, >0.24: 46%, >0.48: 44%, >1.2: 44%, >3: 38%]
+     0.45  HARMONIE: deel nat binnen 30 km   [fout per vijfde: ≤0.278: 51%, >0.278: 48%, >0.591: 47%, >0.835: 44%, >0.993: 37%]
+     0.45  afstand tot de rand van de bui (km, plus = erbinnen)   [fout per vijfde: ≤-24: 53%, >-24: 47%, >-13.3: 44%, >-8.25: 43%, >-5: 39%]
+     0.45  verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u)   [fout per vijfde: ≤-0.0264: 48%, >-0.0264: 52%, >0.0049: 47%, >0.0356: 44%, >0.109: 36%]
+   Beslisboom (diepte 3), geleerd op de helft van de dagen; per blad: deel van de groep en hoe vaak fout, geleerd | nagekeken:
+      43% fout  55% |  41% fout  54%   als deel nat binnen 30 km van het bronpunt <= 0.60 en verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) <= 0.06 en HARMONIE: deel nat binnen 30 km <= 0.97
+      14% fout  46% |  12% fout  42%   als deel nat binnen 30 km van het bronpunt <= 0.60 en verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) > 0.06 en deel nat in het venster <= 0.37
+      15% fout  44% |  17% fout  45%   als deel nat binnen 30 km van het bronpunt <= 0.60 en verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) <= 0.06 en HARMONIE: deel nat binnen 30 km > 0.97
+       5% fout  41% |   4% fout  35%   als deel nat binnen 30 km van het bronpunt > 0.60 en grootste bui in het beeld (km2) <= 6514
+      12% fout  35% |  11% fout  37%   als deel nat binnen 30 km van het bronpunt <= 0.60 en verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) > 0.06 en deel nat in het venster > 0.37
+       7% fout  31% |   8% fout  36%   als deel nat binnen 30 km van het bronpunt > 0.60 en grootste bui in het beeld (km2) > 6514 en deel nat binnen 30 km van het bronpunt <= 0.71
+       5% fout  17% |   7% fout  27%   als deel nat binnen 30 km van het bronpunt > 0.60 en grootste bui in het beeld (km2) > 6514 en deel nat binnen 30 km van het bronpunt > 0.71
+   De boom van de trainingsjaren, hier toegepast; per blad: deel van de groep en hoe vaak fout:
+      47% fout  52%   als deel nat binnen 30 km van het bronpunt <= 0.58 en HARMONIE: gemiddelde regen binnen 30 km (mm) <= 1.52 en deel nat binnen 30 km van het bronpunt <= 0.42
+      23% fout  44%   als deel nat binnen 30 km van het bronpunt <= 0.58 en HARMONIE: gemiddelde regen binnen 30 km (mm) <= 1.52 en deel nat binnen 30 km van het bronpunt > 0.42
+       5% fout  44%   als deel nat binnen 30 km van het bronpunt <= 0.58 en HARMONIE: gemiddelde regen binnen 30 km (mm) > 1.52 en deel van de waaier van routes dat nat is <= 0.34
+       4% fout  39%   als deel nat binnen 30 km van het bronpunt <= 0.58 en HARMONIE: gemiddelde regen binnen 30 km (mm) > 1.52 en deel van de waaier van routes dat nat is > 0.34
+       4% fout  37%   als deel nat binnen 30 km van het bronpunt > 0.58 en deel van het beeld nat <= 0.22
+       9% fout  36%   als deel nat binnen 30 km van het bronpunt > 0.58 en deel van het beeld nat > 0.22 en HARMONIE: regen op de plek in het doeluur (mm) <= 0.62
+       7% fout  24%   als deel nat binnen 30 km van het bronpunt > 0.58 en deel van het beeld nat > 0.22 en HARMONIE: regen op de plek in het doeluur (mm) > 0.62
+
+-- Het model haalt regen weg waar de KNMI-nowcast nat zegt: 2.03% van alle keren. Terecht (het bleef droog) 74%, fout (het regende toch) 26%.
+   Wat de foute gevallen onderscheidt (0,50 = niets; boven 0,5: hoger bij fout, onder 0,5: lager bij fout):
+     0.58  deel nat binnen 30 km van het bronpunt   [fout per vijfde: ≤0.15: 17%, >0.15: 24%, >0.255: 27%, >0.363: 30%, >0.489: 33%]
+     0.57  deel nat in het venster   [fout per vijfde: ≤0.284: 18%, >0.284: 24%, >0.437: 27%, >0.568: 30%, >0.728: 32%]
+     0.57  deel nat binnen 10 km van het bronpunt   [fout per vijfde: ≤0.297: 18%, >0.297: 25%, >0.449: 28%, >0.578: 29%, >0.732: 32%]
+     0.56  gemiddelde regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤0.0629: 20%, >0.0629: 24%, >0.109: 27%, >0.182: 29%, >0.34: 31%]
+     0.56  deel van het beeld nat   [fout per vijfde: ≤0.0825: 20%, >0.0825: 25%, >0.15: 26%, >0.215: 30%, >0.301: 30%]
+     0.56  deel van de waaier van routes dat nat is   [fout per vijfde: ≤0.294: 21%, >0.294: 26%, >0.412: 27%, >0.529: 30%, >0.647: 31%]
+     0.56  grootte van het spoor een uur geleden   [fout per vijfde: ≤-1.66: 23%, >-1.66: 26%, >-0.611: 26%, >0.00405: 33%, >0.649: 33%]
+     0.55  deel nat binnen 10 km van de plek nu   [fout per vijfde: ≤0: 23%, >0: 27%, >0.0113: 23%, >0.186: 29%, >0.569: 33%]
+     0.55  HARMONIE: gemiddelde regen binnen 30 km (mm)   [fout per vijfde: ≤0.00521: 20%, >0.00521: 23%, >0.0369: 25%, >0.113: 25%, >0.265: 30%]
+     0.55  HARMONIE: deel nat binnen 30 km   [fout per vijfde: ≤0: 21%, >0: 23%, >0.0853: 24%, >0.273: 26%, >0.558: 29%]
+   Beslisboom (diepte 3), geleerd op de helft van de dagen; per blad: deel van de groep en hoe vaak fout, geleerd | nagekeken:
+       4% fout  48% |   5% fout  46%   als deel nat binnen 30 km van het bronpunt > 0.27 en groei van de bui, afgelopen uur > 0.22 en dikte van de menglaag (m) <= 93.12
+      12% fout  35% |   9% fout  35%   als deel nat binnen 30 km van het bronpunt > 0.27 en groei van de bui, afgelopen uur <= 0.22 en temperatuurverschil 2 m en 300 m <= -0.36
+      15% fout  35% |  16% fout  28%   als deel nat binnen 30 km van het bronpunt > 0.27 en groei van de bui, afgelopen uur > 0.22 en dikte van de menglaag (m) > 93.12
+       9% fout  31% |  11% fout  25%   als deel nat binnen 30 km van het bronpunt <= 0.27 en verandering van het natte deel in hetzelfde stukje lucht, afgelopen uur > 0.04 en aantal buien in het beeld > 56.50
+      27% fout  25% |  28% fout  25%   als deel nat binnen 30 km van het bronpunt > 0.27 en groei van de bui, afgelopen uur <= 0.22 en temperatuurverschil 2 m en 300 m > -0.36
+       4% fout  21% |   5% fout  22%   als deel nat binnen 30 km van het bronpunt <= 0.27 en verandering van het natte deel in hetzelfde stukje lucht, afgelopen uur > 0.04 en aantal buien in het beeld <= 56.50
+      19% fout  21% |  16% fout  21%   als deel nat binnen 30 km van het bronpunt <= 0.27 en verandering van het natte deel in hetzelfde stukje lucht, afgelopen uur <= 0.04 en deel nat binnen 30 km van het bronpunt > 0.10
+       9% fout  10% |  10% fout  12%   als deel nat binnen 30 km van het bronpunt <= 0.27 en verandering van het natte deel in hetzelfde stukje lucht, afgelopen uur <= 0.04 en deel nat binnen 30 km van het bronpunt <= 0.10
+   De boom van de trainingsjaren, hier toegepast; per blad: deel van de groep en hoe vaak fout:
+       4% fout   9%   als deel nat binnen 30 km van het bronpunt <= 0.09 en deel nat in het venster <= 0.24 en HARMONIE: korrelhagel binnen 30 km <= 0.07
+       2% fout  13%   als deel nat binnen 30 km van het bronpunt <= 0.09 en deel nat in het venster <= 0.24 en HARMONIE: korrelhagel binnen 30 km > 0.07
+       3% fout  20%   als deel nat binnen 30 km van het bronpunt <= 0.09 en deel nat in het venster > 0.24
+      11% fout  22%   als deel nat binnen 30 km van het bronpunt > 0.09 en HARMONIE: korrelhagel binnen 30 km <= 0.03 en deel van het beeld nat, een uur geleden <= 0.11
+      28% fout  30%   als deel nat binnen 30 km van het bronpunt > 0.09 en HARMONIE: korrelhagel binnen 30 km <= 0.03 en deel van het beeld nat, een uur geleden > 0.11
+      17% fout  24%   als deel nat binnen 30 km van het bronpunt > 0.09 en HARMONIE: korrelhagel binnen 30 km > 0.03 en deel nat binnen 30 km van het bronpunt <= 0.24
+      36% fout  29%   als deel nat binnen 30 km van het bronpunt > 0.09 en HARMONIE: korrelhagel binnen 30 km > 0.03 en deel nat binnen 30 km van het bronpunt > 0.24
+
+=== 1.0 mm/u, 60 tot 120 min ===
+Winst 1.39% van alle keren, verlies 1.04% (tegen de KNMI-nowcast).
+
+-- Het model tekent regen bij waar de KNMI-nowcast droog zegt: 1.59% van alle keren. Terecht (er viel regen) 44%, fout (het bleef droog) 56%.
+   Wat de foute gevallen onderscheidt (0,50 = niets; boven 0,5: hoger bij fout, onder 0,5: lager bij fout):
+     0.43  HARMONIE: gemiddelde regen binnen 30 km (mm)   [fout per vijfde: ≤0.531: 64%, >0.531: 59%, >1.01: 60%, >1.48: 53%, >2.21: 45%]
+     0.43  grootte van de bui (km2)   [fout per vijfde: ≤610: 61%, >610: 64%, >4.54e+03: 57%, >1.73e+04: 54%, >4.04e+04: 46%]
+     0.43  grootste bui in het beeld (km2)   [fout per vijfde: ≤7.48e+03: 63%, >7.48e+03: 59%, >1.52e+04: 57%, >2.76e+04: 57%, >5.47e+04: 45%]
+     0.44  deel nat binnen 30 km van het bronpunt   [fout per vijfde: ≤0.512: 62%, >0.512: 62%, >0.73: 56%, >0.89: 54%, >0.986: 47%]
+     0.44  deel van het beeld nat   [fout per vijfde: ≤0.216: 62%, >0.216: 61%, >0.304: 57%, >0.404: 52%, >0.558: 49%]
+     0.44  deel nat in het venster   [fout per vijfde: ≤0.567: 63%, >0.567: 60%, >0.841: 53%]
+     0.44  HARMONIE: regen op de plek in het doeluur (mm)   [fout per vijfde: ≤0.24: 62%, >0.24: 60%, >0.82: 57%, >1.44: 53%, >2.47: 48%]
+     0.44  gemiddelde regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤0.387: 62%, >0.387: 60%, >0.644: 55%, >0.885: 55%, >1.25: 48%]
+     0.44  deel van de waaier van routes dat nat is   [fout per vijfde: ≤0.588: 63%, >0.588: 59%, >0.824: 56%, >0.941: 51%]
+     0.45  HARMONIE: deel nat binnen 30 km   [fout per vijfde: ≤0.642: 64%, >0.642: 59%, >0.917: 53%]
+   Beslisboom (diepte 3), geleerd op de helft van de dagen; per blad: deel van de groep en hoe vaak fout, geleerd | nagekeken:
+      56% fout  65% |  58% fout  59%   als aantal buien in het beeld > 56.50 en maand > 2.50 en gemiddelde regen binnen 10 km van het bronpunt (mm/u) <= 1.38
+       6% fout  56% |   9% fout  59%   als aantal buien in het beeld > 56.50 en maand <= 2.50 en uur van de dag (UTC) <= 18.00
+       5% fout  59% |   6% fout  53%   als aantal buien in het beeld <= 56.50 en deel nat binnen 30 km van het bronpunt <= 0.72
+      12% fout  51% |  14% fout  48%   als aantal buien in het beeld > 56.50 en maand > 2.50 en gemiddelde regen binnen 10 km van het bronpunt (mm/u) > 1.38
+      11% fout  41% |  10% fout  51%   als aantal buien in het beeld <= 56.50 en deel nat binnen 30 km van het bronpunt > 0.72 en grootste bui in het beeld (km2) <= 125504
+       4% fout  31% |   3% fout  51%   als aantal buien in het beeld > 56.50 en maand <= 2.50 en uur van de dag (UTC) > 18.00
+       5% fout  20% |   0% fout   0%   als aantal buien in het beeld <= 56.50 en deel nat binnen 30 km van het bronpunt > 0.72 en grootste bui in het beeld (km2) > 125504
+   De boom van de trainingsjaren, hier toegepast; per blad: deel van de groep en hoe vaak fout:
+      67% fout  61%   als HARMONIE: gemiddelde regen binnen 30 km (mm) <= 3.14 en grootte van de bui (km2) <= 59870 en verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) <= 0.60
+      13% fout  51%   als HARMONIE: gemiddelde regen binnen 30 km (mm) <= 3.14 en grootte van de bui (km2) <= 59870 en verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) > 0.60
+       2% fout  43%   als HARMONIE: gemiddelde regen binnen 30 km (mm) <= 3.14 en grootte van de bui (km2) > 59870 en maand <= 4.50
+       9% fout  43%   als HARMONIE: gemiddelde regen binnen 30 km (mm) <= 3.14 en grootte van de bui (km2) > 59870 en maand > 4.50
+       3% fout  56%   als HARMONIE: gemiddelde regen binnen 30 km (mm) > 3.14 en deel nat binnen 30 km van het bronpunt <= 0.70
+       5% fout  37%   als HARMONIE: gemiddelde regen binnen 30 km (mm) > 3.14 en deel nat binnen 30 km van het bronpunt > 0.70
+
+-- Het model haalt regen weg waar de KNMI-nowcast nat zegt: 0.84% van alle keren. Terecht (het bleef droog) 83%, fout (het regende toch) 17%.
+   Wat de foute gevallen onderscheidt (0,50 = niets; boven 0,5: hoger bij fout, onder 0,5: lager bij fout):
+     0.58  HARMONIE: gemiddelde regen binnen 30 km (mm)   [fout per vijfde: ≤0.0525: 11%, >0.0525: 13%, >0.19: 17%, >0.386: 17%, >0.716: 23%]
+     0.58  HARMONIE: deel nat binnen 30 km   [fout per vijfde: ≤0.124: 11%, >0.124: 14%, >0.385: 16%, >0.646: 19%, >0.927: 21%]
+     0.57  HARMONIE: regen op de plek in het doeluur (mm)   [fout per vijfde: ≤0: 13%, >0: 12%, >0.05: 16%, >0.25: 19%, >0.69: 21%]
+     0.57  verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u)   [fout per vijfde: ≤-0.354: 14%, >-0.354: 14%, >-0.0452: 16%, >0.132: 19%, >0.34: 23%]
+     0.56  deel nat binnen 10 km van de plek nu   [fout per vijfde: ≤0: 12%, >0: 17%, >0.206: 17%, >0.537: 18%, >0.905: 23%]
+     0.56  zwaarste regen binnen 10 km van het bronpunt (mm/u)   [fout per vijfde: ≤2.28: 15%, >2.28: 16%, >3.12: 15%, >4.32: 20%, >6.84: 22%]
+     0.55  groei langs de route, afgelopen uur   [fout per vijfde: ≤-0.369: 13%, >-0.369: 16%, >-0.0033: 19%, >0.306: 19%, >0.706: 20%]
+     0.45  minuten vooruit   [fout per vijfde: ≤75: 20%, >75: 19%, >90: 15%, >105: 14%]
+     0.55  zwaarste regen in de bui (mm/u)   [fout per vijfde: ≤3.24: 13%, >3.24: 16%, >5.4: 19%, >8.88: 21%, >16.2: 19%]
+     0.55  deel van het beeld nat, een uur geleden   [fout per vijfde: ≤0.141: 14%, >0.141: 15%, >0.21: 17%, >0.284: 20%, >0.359: 20%]
+   Beslisboom (diepte 3), geleerd op de helft van de dagen; per blad: deel van de groep en hoe vaak fout, geleerd | nagekeken:
+       9% fout  36% |   8% fout  26%   als verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) > 0.24 en temperatuurverschil 2 m en 300 m <= 1.05 en versnelling van de verandering van het natte deel > -0.02
+       5% fout  36% |   4% fout  17%   als verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) <= 0.24 en HARMONIE: gemiddelde regen binnen 30 km (mm) > 0.87 en HARMONIE min radar: deel nat binnen 30 km nu <= 0.01
+       4% fout  19% |   5% fout  26%   als verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) > 0.24 en temperatuurverschil 2 m en 300 m <= 1.05 en versnelling van de verandering van het natte deel <= -0.02
+       4% fout  17% |   5% fout  26%   als verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) <= 0.24 en HARMONIE: gemiddelde regen binnen 30 km (mm) > 0.87 en HARMONIE min radar: deel nat binnen 30 km nu > 0.01
+       7% fout  24% |   5% fout  18%   als verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) > 0.24 en temperatuurverschil 2 m en 300 m > 1.05 en zwaarste regen binnen 10 km van het bronpunt (mm/u) > 5.70
+      36% fout  16% |  37% fout  17%   als verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) <= 0.24 en HARMONIE: gemiddelde regen binnen 30 km (mm) <= 0.87 en minuten vooruit <= 97.50
+       9% fout  13% |  11% fout  16%   als verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) > 0.24 en temperatuurverschil 2 m en 300 m > 1.05 en zwaarste regen binnen 10 km van het bronpunt (mm/u) <= 5.70
+      26% fout   8% |  25% fout  13%   als verandering van de regen in hetzelfde stukje lucht, afgelopen half uur (mm/u) <= 0.24 en HARMONIE: gemiddelde regen binnen 30 km (mm) <= 0.87 en minuten vooruit > 97.50
+   De boom van de trainingsjaren, hier toegepast; per blad: deel van de groep en hoe vaak fout:
+      29% fout  14%   als deel nat in het venster <= 0.93 en HARMONIE: neemt de regen toe of af <= 0.49 en deel van het beeld nat <= 0.24
+      21% fout  20%   als deel nat in het venster <= 0.93 en HARMONIE: neemt de regen toe of af <= 0.49 en deel van het beeld nat > 0.24
+       5% fout  19%   als deel nat in het venster <= 0.93 en HARMONIE: neemt de regen toe of af > 0.49
+      12% fout  20%   als deel nat in het venster > 0.93 en HARMONIE: regen op de plek in het doeluur (mm) <= 1.30 en HARMONIE: korrelhagel binnen 30 km <= 0.05
+      31% fout  17%   als deel nat in het venster > 0.93 en HARMONIE: regen op de plek in het doeluur (mm) <= 1.30 en HARMONIE: korrelhagel binnen 30 km > 0.05
+       3% fout  23%   als deel nat in het venster > 0.93 en HARMONIE: regen op de plek in het doeluur (mm) > 1.30
