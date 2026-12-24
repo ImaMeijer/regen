@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regenmodel op deze laptop</title>
+<style>
+:root { color-scheme: light dark; --page: #f4f4f6; --card: #fff; --ink: #191919; --ink2: #666; --line: #e7e7e7; --bar: #257de0; --bar-hover: #1a5fae; --warn: #7a5200; --warn-bg: #fff6e0; }
+@media (prefers-color-scheme: dark) { :root { --page: #101010; --card: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #303030; --bar: #338ced; --bar-hover: #7db5f3; --warn: #f3d48f; --warn-bg: #33290f; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 0; }
+p { margin: 0; } .soft { color: var(--ink2); font-size: 14px; }
+form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 20px 0; }
+label { display: grid; gap: 4px; font-size: 14px; color: var(--ink2); }
+select, input, button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; min-height: 44px; }
+input { width: 190px; } button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; }
+section { background: var(--card); border-radius: 12px; padding: 16px; margin-top: 12px; }
+.row { padding: 12px 0; border-top: 1px solid var(--line); } .row:first-child { border: 0; padding-top: 0; }
+.row header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+svg { display: block; width: 100%; height: 104px; margin-top: 6px; overflow: visible; } svg text { fill: var(--ink2); font-size: 12px; }
+.b { fill: var(--bar); } g:hover .b, g:focus .b { fill: var(--bar-hover); } g { outline: none; }
+.tw { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: 8px; font-size: 15px; }
+th, td { text-align: right; padding: 7px 10px; border-top: 1px solid var(--line); white-space: nowrap; } th { font-weight: 500; color: var(--ink2); font-size: 13px; } th:first-child, td:first-child { text-align: left; padding-left: 0; }
+thead tr:first-child th { border: 0; } .yes { font-weight: 650; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 10px 0 0; } dt { color: var(--ink2); font-size: 13px; } dd { margin: 0; }
+#melding { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 10px 14px; margin-top: 12px; } #melding:empty { display: none; }
+#tip { position: fixed; pointer-events: none; background: #191919; color: #fff; border-radius: 6px; padding: 5px 9px; font-size: 13px; display: none; z-index: 2; }
+a { color: inherit; } nav { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Regenmodel op deze laptop</h1>
+<p class="soft">De komende twee uur op één plek: de KNMI-nowcast naast het eigen model, met live gegevens.</p>
+<nav>Open de app met: <a href="/?api=http://localhost:8790/samen" target="_blank">bomen en netwerk</a> <a href="/?api=http://localhost:8790/bomen" target="_blank">alleen bomen</a> <a href="/?api=http://localhost:8790/knmi" target="_blank">KNMI-nowcast</a></nav>
+<form id="f">
+  <label>Plaats<select id="plaats"></select></label>
+  <label>Of breedte, lengte<input id="punt" placeholder="52.090, 5.120" inputmode="decimal"></label>
+  <button>Tonen</button>
+</form>
+<div id="melding" role="status"></div>
+<section id="staven" aria-label="Regen in mm per uur, per 5 minuten"></section>
+<section><h2>Wat het model per kwartier zegt</h2><p class="soft">De kans in procent. Vet: boven de drempel (tussen haakjes), dus dan toont de app regen.</p><div class="tw"><table id="tabel"></table></div></section>
+<section><h2>Bronnen en rekentijd</h2><dl id="bronnen"></dl></section>
+</main>
+<div id="tip"></div>
+<script>
+const P = { Utrecht: [52.09, 5.12], Amsterdam: [52.373, 4.893], Rotterdam: [51.923, 4.48], 'Den Haag': [52.078, 4.29], Eindhoven: [51.441, 5.478], Groningen: [53.219, 6.567], Leeuwarden: [53.201, 5.8], Zwolle: [52.516, 6.083], Enschede: [52.221, 6.894], Arnhem: [51.985, 5.899], Maastricht: [50.851, 5.691], Middelburg: [51.499, 3.61], 'Den Helder': [52.956, 4.76] };
+const $ = id => document.getElementById(id), nf = (v, d = 1) => v.toLocaleString('nl-NL', { minimumFractionDigits: d, maximumFractionDigits: d });
+const clock = s => s ? new Date(s).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) : 'ontbreekt';
+let at = P.Utrecht, turn = 0;
+for (const n in P) $('plaats').add(new Option(n));
+const el = (n, a = {}, t) => { const e = document.createElementNS('http://www.w3.org/2000/svg', n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; return e; };
+const td = (tag, t, c) => { const e = document.createElement(tag); e.textContent = t; if (c) e.className = c; return e; };
+function bars(title, note, slots, max) {
+  const d = document.createElement('div'); d.className = 'row';
+  const hd = document.createElement('header'); hd.append(td('h2', title), td('span', note, 'soft')); d.append(hd);
+  const W = 820, H = 104, top = 14, base = 82, step = (W - 34) / slots.length;
+  const s = el('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${title}: ${note}` });
+  s.append(el('line', { x1: 34, x2: W, y1: base, y2: base, stroke: 'var(--line)' }), el('line', { x1: 34, x2: W, y1: top, y2: top, stroke: 'var(--line)' }));
+  s.append(el('text', { x: 0, y: top + 4 }, nf(max, max < 10 ? 1 : 0)), el('text', { x: 0, y: base + 4 }, '0'));
+  slots.forEach((q, i) => {
+    const g = el('g', { tabindex: 0 }), x = 34 + i * step, h = Math.max(q.mmh > 0 ? 2 : 0, (base - top) * Math.min(1, q.mmh / max));
+    g.append(el('rect', { x, y: 0, width: step, height: base, fill: 'transparent' }), el('path', { class: 'b', d: h ? `M${x + 1},${base}v${-h + Math.min(4, h)}q0,${-Math.min(4, h)} 4,${-Math.min(4, h)}h${step - 10}q4,0 4,${Math.min(4, h)}v${h - Math.min(4, h)}z` : '' }));
+    const txt = `${clock(q.start)}: ${nf(q.mmh)} mm per uur`; g.setAttribute('aria-label', txt);
+    const show = e => { const r = g.getBoundingClientRect(); $('tip').textContent = txt; $('tip').style.display = 'block'; $('tip').style.left = Math.min(innerWidth - 170, r.left) + 'px'; $('tip').style.top = (r.top - 26) + 'px'; };
+    g.onpointerenter = g.onfocus = show; g.onpointerleave = g.onblur = () => $('tip').style.display = 'none';
+    s.append(g);
+    if (new Date(q.start).getMinutes() % 30 === 0) s.append(el('text', { x: x + 1, y: base + 18 }, clock(q.start)));
+  });
+  d.append(s); return d;
+}
+function draw(j) {
+  const st = j.status, b = st.bronnen || {}, k = j.knmi && j.knmi.slots.filter(q => Date.parse(q.start) + 3e5 > Date.now());
+  $('melding').textContent = !j.binnen_gebied ? 'Deze plek ligt buiten Nederland met 30 km rand. Daar toont de app de KNMI-nowcast.'
+    : st.fase !== 'loopt' && !j.slots ? `Nog even wachten: ${st.fase}.` : !j.kans ? 'Deze plek wordt nu voor het eerst uitgerekend (10 tot 30 seconden).'
+    : !j.bruikbaar ? 'De uitkomst is te oud of er mist een bron. De app toont nu de KNMI-nowcast.' : '';
+  const cut = a => a.filter(q => Date.parse(q.start) + 3e5 > Date.now()).slice(0, 24);
+  const list = k ? [['KNMI-nowcast', cut(j.knmi.slots)]].concat(j.slots ? [['Alleen bomen', cut(j.slots.bomen)], ['Bomen en netwerk', cut(j.slots.samen)]] : []) : [];
+  const max = Math.max(1, ...list.flatMap(l => l[1].map(q => q.mmh)));
+  $('staven').replaceChildren(...list.map(([n, s]) => bars(n, `samen ${nf(s.reduce((a, q) => a + q.mmh / 12, 0))} mm in twee uur`, s, max)));
+  const T = $('tabel'); T.replaceChildren();
+  if (j.kans) {
+    const h = T.createTHead(), a = h.insertRow(), c = h.insertRow(), body = T.createTBody();
+    const g1 = td('th', 'Regen (vanaf 0,1 mm per uur)'), g2 = td('th', 'Vanaf 1 mm per uur'); g1.colSpan = g2.colSpan = 3; a.append(td('th', ''), g1, g2);
+    c.append(td('th', 'Tijd'), ...['Bomen', 'Netwerk', 'Samen', 'Bomen', 'Netwerk', 'Samen'].map(x => td('th', x)));
+    j.minuten.forEach((m, i) => { const r = body.insertRow(); r.append(td('td', clock(Date.parse(j.radar) + m * 6e4)));
+      for (const thr of ['0.1', '1.0']) for (const kind of ['bomen', 'netwerk', 'samen']) { const p = j.kans[kind][thr][i], d = j.drempel[kind] && j.drempel[kind][thr][i];
+        r.append(td('td', Math.round(100 * p) + (d ? ` (${Math.round(100 * d)})` : ''), d && p >= d ? 'yes' : '')); } });
+  }
+  const info = [['Radar', clock(b.radar)], ['Hoogte van de buien', clock(b.hoogte)], ['HARMONIE-run', clock(b.harmonie)], ['Stations, uur tot', clock(b.stations)], ['KNMI-nowcast van', clock(j.knmi && j.knmi.uitgegeven)],
+    ['Gerekend om', clock(st.gerekend)], ['Rekentijd', st.rekenen_s ? `${nf(st.rekenen_s)} s, ${st.plekken} ${st.plekken === 1 ? 'plek' : 'plekken'}` : '-']];
+  $('bronnen').replaceChildren(...info.map(([n, v]) => { const d = document.createElement('div'); d.append(td('dt', n), td('dd', v)); return d; }));
+}
+async function load() {
+  const my = ++turn; let wait = 15000;
+  try { const j = await (await fetch(`/controle.json?lat=${at[0]}&lon=${at[1]}`)).json(); if (my !== turn) return; draw(j); if (j.binnen_gebied && !j.kans) wait = 2000; }
+  catch (e) { if (my !== turn) return; $('melding').textContent = 'De server op deze laptop antwoordt niet.'; }
+  setTimeout(() => { if (my === turn) load(); }, wait);
+}
+const go = p => { at = p; load(); };
+$('plaats').onchange = () => { $('punt').value = ''; go(P[$('plaats').value]); };
+$('f').onsubmit = e => { e.preventDefault(); const m = $('punt').value.match(/^\s*(-?\d+[.,]?\d*)\s*[,; ]\s*(-?\d+[.,]?\d*)\s*$/); go(m ? [m[1], m[2]].map(x => +x.replace(',', '.')) : P[$('plaats').value]); };
+load();
+</script>
+</body>
+</html>

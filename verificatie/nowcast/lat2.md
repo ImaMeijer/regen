@@ -196,3 +196,28 @@ Het verschil is niet aangetoond. De toets zegt dus ook iets over het model dat l
 uitspraak: de zin hierboven dat de app precies zegt wat het getoetste model zegt, geldt op dit verschil na.
 
 Een narekening op de laptop die laat zien of de server hetzelfde rekent, gebruikt ook de beelden van 5 minuten eerder.
+
+## Aanvulling van 24 december 2026: een tweede model, beslisbomen en netwerk samen
+
+**Besluit van Ima, 24 december 2026** ("Ja, vastleggen"). De menging van beslisbomen en netwerk doet als tweede model
+mee op dezelfde dagen, met dezelfde vijf eisen. Dit is het geval uit "Een tweede model op dezelfde dagen" hierboven.
+
+**Wat vastligt.** Het gewicht, de drempels en de controlegetallen van alle modelbestanden staan in `menging.md`, in
+dezelfde map. Alles komt uit de trainingsjaren 2020 tot 2023. Er wordt niets meer aan veranderd. De berekening is die
+van de klasse `Model` in `backend/tools/nowcast_live.py`, met `nowcast_menging.py` en `nowcast_netwerk.py`, zoals in
+de commit waarmee deze aanvulling in de repo kwam.
+
+**De volgorde.** De menging is vastgezet op 24 december om 08:41 en rekende om 08:49 voor het eerst op een nieuwe dag,
+live op de laptop. Niets is gekozen met kennis van de dagen vanaf 12 december. Wie in de app op de laptop kijkt, ziet
+wel wat het model zegt, maar de uitkomsten worden niet bewaard en niet naast de gemeten regen gelegd.
+
+**Hoe het getoetst wordt.** Op dezelfde uitgiften, stations en kenmerken als de beslisbomen, dus ook met hetzelfde
+hoogtebeeld. Het verschil met de beslisbomen is gepaard.
+
+**Wat nog moet, vóór 12 april 2027.** Het script dat de menging op de nieuwe dagen narekent en naast de beslisbomen
+zet, bestaat nog niet. Het komt in een eigen bestand, want de rekenscripts van de eerste toets blijven zoals ze zijn.
+Het wordt eerst geprobeerd op dagen die al open zijn. Is het niet op tijd klaar, dan krijgt de menging een eigen toets
+op dagen na 10 april 2027.
+
+**Wat niet verandert.** De toets van de beslisbomen, hun modelbestanden, drempels en rekenscripts. Ook het besluit van
+21 december over wat live komt blijft staan: dat gaat over de beslisbomen, tot Ima anders beslist.
