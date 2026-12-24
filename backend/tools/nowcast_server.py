@@ -6,6 +6,7 @@ bouwplan "live zetten", met de vastgezette menging van verificatie/nowcast/mengi
     op de laptop, vanuit backend:
     python -I tools/nowcast_server.py invoer                 # maakt data/onderzoek/server: alles wat de server nodig heeft
     python -I tools/nowcast_server.py vergelijk [--aantal 3] # rekent uitgiften van de server na op de laptop
+    python -I tools/nowcast_server.py controle               # de dagelijkse controle: verslag van gisteren en van de server
 
 De dienst staat los van de app: hij leest de bestanden die regen-backend al ophaalt (radar, 10-minutenmetingen,
 KNMI-nowcast) en haalt zelf alleen de hoogte van de buien en de HARMONIE-velden op. Valt hij om, dan merkt de app niets.
@@ -25,6 +26,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -39,6 +41,7 @@ GRACE = 420                     # zo lang laten we een bestand aan regen-backend
 WAIT_FM = 330                   # zo lang na de tijd van het radarbeeld wachten we op de KNMI-nowcast
 STUCK = 600                     # duurt een ronde langer dan dit, dan stopt de dienst en start systemd hem opnieuw
 MODELS = ('bomen', 'netwerk', 'samen')
+FIRST = int(dt.datetime(2026, 12, 24, 9, 5, tzinfo=lv.UTC).timestamp())     # de eerste ronde na de herstelde start
 
 
 def data(*parts: str) -> str:
@@ -208,40 +211,204 @@ def invoer() -> None:
 
 
 # ---------------------------------------------------------------- op de laptop: rekent de server hetzelfde?
-def vergelijk(count: int, day: str | None) -> None:
-    """Rekent `count` uitgiften van de server na met de bestanden van het KNMI, met dezelfde HARMONIE-run. Zonder gemeten
-    regen, dus dat mag ook op de nieuwe dagen (lat2.md, aanvulling van 21 december)."""
+def ssh(command: str) -> bytes:
+    """Een leesopdracht op de server. Het adres komt nooit in de uitvoer: de repo is openbaar."""
     host = open(lv.na.SERVER_FILE, encoding='utf-8').read().strip()
-    day = day or f'{dt.datetime.now(lv.UTC):%Y%m%d}'
-    raw = subprocess.run(['ssh', '-i', lv.na.SSH_KEY, '-o', 'BatchMode=yes', host, f'cat /var/lib/regen/nowcast/uitkomst/{day}.jsonl.gz'],
-                         capture_output=True, check=True).stdout
-    lines = [json.loads(x) for x in gzip.decompress(raw).splitlines()]
-    lines = [x for x in lines if any(x['ok'])]
-    pick = [lines[i] for i in np.unique(np.linspace(0, len(lines) - 1, count).astype(int))]
-    print(f'{day}: {len(lines)} bruikbare uitgiften op de server, {len(pick)} nagerekend')
+    r = subprocess.run(['ssh', '-i', lv.na.SSH_KEY, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', host, command], capture_output=True, timeout=120)
+    if r.returncode:
+        text = r.stderr.decode(errors='replace').strip().replace(host, 'SERVER').replace(host.split('@')[-1], 'SERVER')
+        raise RuntimeError(f'de server gaf een fout ({r.returncode}): {text[-300:]}')
+    return r.stdout
+
+
+def stamp(x: str) -> int:
+    return int(dt.datetime.fromisoformat(x.replace('Z', '+00:00')).timestamp())
+
+
+def day_lines(day: str) -> list[dict]:
+    raw = ssh(f'f=/var/lib/regen/nowcast/uitkomst/{day}.jsonl.gz; [ -f $f ] && cat $f || true')
+    return [json.loads(x) for x in gzip.decompress(raw).splitlines()] if raw else []
+
+
+class SameStations(lv.LiveStations):
+    """Het stationsuur dat de server had, ook als er intussen een nieuwer uur is."""
+    forced = 0
+
+    def features(self, t: int, pr, pc):
+        self.used = self.forced
+        return lv.kk.Stations.features(self, self.forced, pr, pc)
+
+
+def nareken(lines: list[dict]) -> list[dict]:
+    """Rekent uitgiften van de server na met de bestanden van het KNMI en dezelfde bronnen (HARMONIE-run, stationsuur, wel
+    of geen hoogte). Zonder gemeten regen, dus dat mag ook op de nieuwe dagen (lat2.md, aanvulling van 21 december)."""
     with open(data('onderzoek', 'server', 'stations52.json'), encoding='utf-8') as fh:
         cells = [tuple(c) for c in json.load(fh)['cellen']]
+    pts = np.array([c[0] for c in cells]), np.array([c[1] for c in cells])
     files, model = lv.Files(keep=200), lv.Model()
-    rad, eth, st, har = lv.LiveRadar(files), lv.LiveHoogte(files), lv.LiveStations(files), lv.LiveHarmonie()
-    stamp = lambda x: int(dt.datetime.fromisoformat(x.replace('Z', '+00:00')).timestamp())  # noqa: E731
-    for x in pick:
+    rad, eth, st, har = lv.LiveRadar(files), lv.LiveHoogte(files), SameStations(files), lv.LiveHarmonie()
+    out, tmp = [], tempfile.TemporaryDirectory()              # een eigen map: de laptopversie ruimt haar runs zelf op
+    har.folder = tmp.name
+    for x in lines:
         t, run = stamp(x['t']), stamp(x['bronnen']['harmonie'])
-        if not os.path.exists(har.path(run)):
-            har.fetch(run)
+        row = {'t': x['t'], 'nat': 100 * float((np.array(x['klasse']['samen']) > 0).mean())}
+        out.append(row)
+        if not os.path.exists(har.path(run)) and not har.fetch(run):
+            row['fout'] = 'de HARMONIE-run is niet meer op te halen'
+            continue
         har.run_time = lambda _, run=run: run
+        st.forced = stamp(x['bronnen']['stations'])
         with lv.cf.ThreadPoolExecutor(6) as ex:
             list(ex.map(lambda k: files.get(lv.RADAR, t - k * 300, lv.parse_radar), range(25)))
         rad.limit = t
-        pts = np.array([c[0] for c in cells]), np.array([c[1] for c in cells])
-        f, cols, _, _ = lv.kk.issue_rows(t, rad, har, None, 0, 0, points=pts, eth=eth, st=st)
-        p, text = model.predict(t, f, cols, rad, eth), []
+        eth.km = (lambda _: None) if x['bronnen']['hoogte'] is None else lv.LiveHoogte.km.__get__(eth)
+        res = lv.kk.issue_rows(t, rad, har, None, 0, 0, points=pts, eth=eth, st=st)
+        if res is None:
+            row['fout'] = 'radarbeelden zijn niet meer op te halen'
+            continue
+        p = model.predict(t, res[0], res[1], rad, eth)
         for k in ('bomen', 'samen'):
-            mine, his = model.classes(p, k).T, np.array(x['klasse'][k])
-            d = max(np.abs(p[k][thr].T - np.array(x['kans'][k][str(thr)]) / 1000).max() for thr in (0.1, 1.0))
-            text.append(f'{k}: zelfde klasse {100 * (mine == his).mean():.1f} %, kans hoogstens {d:.3f} anders')
-        same_st = lv.iso(st.used) == x['bronnen']['stations']
-        print(f"  {x['t']}  {'; '.join(text)}; {100 * (np.array(x['klasse']['samen']) > 0).mean():.0f} % nat"
-              f"{'' if same_st else '; ander stationsuur (' + x['bronnen']['stations'] + ')'}{'' if x['bronnen']['hoogte'] else '; server zonder hoogte'}")
+            row[k] = (100 * float((model.classes(p, k).T == np.array(x['klasse'][k])).mean()),
+                      max(float(np.abs(p[k][thr].T - np.array(x['kans'][k][str(thr)]) / 1000).max()) for thr in (0.1, 1.0)))
+    return out
+
+
+def pick(lines: list[dict], count: int) -> list[dict]:
+    good = [x for x in lines if any(x['ok'])]
+    return [good[i] for i in np.unique(np.linspace(0, len(good) - 1, count).astype(int))] if good else []
+
+
+def table(rows: list[dict]) -> list[str]:
+    nl = lambda v, n: f'{v:.{n}f}'.replace('.', ',')  # noqa: E731
+    out = ['| Uitgifte (UTC) | Bomen: zelfde uitspraak | grootste verschil in kans | Samen: zelfde uitspraak | grootste verschil in kans | Nat |',
+           '|---|---|---|---|---|---|']
+    for r in rows:
+        name = f"{r['t'][:10]} {r['t'][11:16]}"
+        out.append(f"| {name} | {r['fout']} | | | | |" if 'fout' in r else
+                   f"| {name} | {nl(r['bomen'][0], 1)} % | {nl(r['bomen'][1], 3)} | {nl(r['samen'][0], 1)} % | {nl(r['samen'][1], 3)} | {nl(r['nat'], 0)} % |")
+    return out
+
+
+def vergelijk(count: int, day: str | None) -> None:
+    day = day or f'{dt.datetime.now(lv.UTC):%Y%m%d}'
+    lines = day_lines(day)
+    print(f'{day}: {len(lines)} uitgiften op de server')
+    print('\n'.join(table(nareken(pick(lines, count)))))
+
+
+# ---------------------------------------------------------------- op de laptop: de dagelijkse controle
+STATE = r"""cd /var/lib/regen/nowcast; cat status.json | tr -d '\n'; echo
+systemctl show regen-nowcast -p ActiveState -p NRestarts -p MemoryCurrent -p MemoryPeak -p ActiveEnterTimestamp | tr '\n' ';'; echo
+tr '\n' ';' < /sys/fs/cgroup/system.slice/regen-nowcast.service/memory.events 2>/dev/null; echo
+systemctl show regen-backend -p NRestarts --value; systemctl show regen-modellen -p NRestarts --value
+free -m | awk 'NR==2{print $7}'; df -BG --output=avail / | tail -1 | tr -dc 0-9; echo
+curl -s -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 10 http://127.0.0.1:8080/health || true
+journalctl -u regen-nowcast --since '2 days ago' --no-pager -o short-iso | grep -E 'mislukt|blijft|begint opnieuw|Error|Fout|killed|oom|Failed|Main process exited' | grep -v 'staat nog niet in de map' | cut -c1-220 | tail -12"""
+
+
+def remember(name: str, new: dict) -> dict:
+    """Vult een klein JSON-bestand in de map van de controle aan en geeft alles terug."""
+    os.makedirs(data('onderzoek', 'server-controle'), exist_ok=True)
+    path, old = data('onderzoek', 'server-controle', name), {}
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as fh:
+            old = json.load(fh)
+    old.update(new)
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump(old, fh, indent=0, sort_keys=True)
+    return old
+
+
+def stand(now: dt.datetime, rows: list[dict]) -> list[str]:
+    """De stand over alle hele dagen sinds de start. Dagen waarop de laptop uit stond, worden ingehaald."""
+    days, d = remember('rondes.json', {}), lv.utc(FIRST).date()
+    while d < now.date():
+        if d.isoformat() not in days:
+            got = {x['t'] for x in day_lines(f'{d:%Y%m%d}') if stamp(x['t']) >= FIRST}
+            begin = max(int(dt.datetime(d.year, d.month, d.day, tzinfo=lv.UTC).timestamp()), FIRST)
+            days[d.isoformat()] = [len(got), (begin - begin % 86400 + 86400 - begin) // 300]
+        d += dt.timedelta(days=1)
+    remember('rondes.json', days)
+    done = remember('nagerekend.json', {r['t']: None if 'fout' in r else min(r['bomen'][0], r['samen'][0]) for r in rows})
+    ok, want = sum(v[0] for v in days.values()), sum(v[1] for v in days.values())
+    good = [v for v in done.values() if v is not None]
+    out = [f'- Stand sinds 24 december: {len(days)} dagen, {ok} van {want} rondes gelukt' + (f' ({100 * ok / want:.1f} %)'.replace('.', ',') if want else '')
+           + f'; {sum(v >= 99.5 for v in good)} van de {len(good)} nagerekende uitgiften gelijk' + (f', {len(done) - len(good)} niet na te rekenen' if len(done) > len(good) else '') + '.']
+    low = [f'{k} ({v[0]} van {v[1]})' for k, v in sorted(days.items()) if v[0] < 0.99 * v[1]]
+    return out + ([f'- Dagen onder 99 %: {", ".join(low)}.'] if low else [])
+
+
+def controle(count: int) -> None:
+    """Verslag van gisteren (UTC): hoeveel rondes, welke bronnen ontbraken, hoe lang het duurde, hoe de dienst ervoor staat,
+    en of de laptop op hetzelfde uitkomt. Gaat naar het scherm en naar data/onderzoek/server-controle/."""
+    now = dt.datetime.now(lv.UTC)
+    day = now - dt.timedelta(days=1)
+    lines, warn, out = day_lines(f'{day:%Y%m%d}'), [], []
+    whole = bool(lines)
+    if not lines:                                              # de eerste dag: wat er vandaag al is
+        day, lines = now, day_lines(f'{now:%Y%m%d}')
+    lines = [x for x in {x['t']: x for x in lines}.values() if stamp(x['t']) >= FIRST]
+    raw = ssh(STATE).decode(errors='replace').split('\n')
+    status = json.loads(raw[0])
+    unit = dict(x.split('=', 1) for x in raw[1].split(';') if '=' in x)
+    events = dict(x.split() for x in raw[2].split(';') if x.strip())
+    out.append(f'**Dag: {day:%Y-%m-%d} (UTC){"" if whole else ", nog niet compleet"}**\n')
+    if lines:
+        t = [stamp(x['t']) for x in lines]
+        start = max(t[0] - t[0] % 86400, FIRST)
+        end = t[-1] if not whole else t[0] - t[0] % 86400 + 86100
+        want = list(range(start, end + 1, 300))
+        gone = sorted(set(want) - set(t))
+        late = sorted((stamp(x['gerekend']) - stamp(x['t'])) / 60 for x in lines)
+        calc = sorted(x['rekenen_s'] for x in lines)
+        age = sorted((stamp(x['t']) - stamp(x['bronnen']['harmonie'])) / 3600 for x in lines if x['bronnen']['harmonie'])
+        no = {'hoogte': sum(x['bronnen']['hoogte'] is None for x in lines), 'HARMONIE': sum(x['bronnen']['harmonie'] is None for x in lines),
+              'KNMI-nowcast': sum(x['knmi'] is None for x in lines), 'bruikbare uitkomst': sum(not any(x['ok']) for x in lines)}
+        out += [f'- Rondes: {len(lines)} van {len(want)}' + (f' vanaf {lv.utc(start):%H:%M}' if start % 86400 else '')
+                + (f'; gemist: {", ".join(f"{lv.utc(g):%H:%M}" for g in gone[:12])}{" en meer" if len(gone) > 12 else ""}' if gone else '; geen gemist'),
+                f'- Rekentijd: middelste {calc[len(calc) // 2]:.0f} s, langste {calc[-1]:.0f} s. Klaar na het radarbeeld: middelste '
+                f'{late[len(late) // 2]:.1f} min, langste {late[-1]:.1f} min.',
+                '- Zonder ' + ', '.join(f'{k}: {v}' for k, v in no.items()) + (f'. HARMONIE-run hoogstens {age[-1]:.1f} uur oud.' if age else '.')]
+        if len(gone) > 0.02 * len(want):
+            warn.append(f'{len(gone)} van de {len(want)} rondes gemist')
+        if calc[-1] > 240:
+            warn.append(f'een ronde rekende {calc[-1]:.0f} s (elke 5 minuten komt er een nieuw beeld)')
+        warn += [f'{v} rondes zonder {k}' for k, v in no.items() if v > 0.02 * len(lines)]
+    else:
+        warn.append('geen enkele uitkomst van gisteren of vandaag')
+    mb = lambda x: int(x) >> 20  # noqa: E731
+    out += [f"- De dienst: {unit['ActiveState']}, sinds {unit['ActiveEnterTimestamp']}, {unit['NRestarts']} keer vanzelf herstart; geheugen nu "
+            f"{mb(unit['MemoryCurrent'])} MB, piek {mb(unit['MemoryPeak'])} MB van de 1500; tegen de grens gelopen: {events.get('max', '?')} keer, "
+            f"gestopt door geheugengebrek: {events.get('oom_kill', '?')} keer.",
+            f"- Laatste ronde: {status['nu']} ({status['fase']}). Verzoeken aan het KNMI sinds de start: {status.get('verzoeken_knmi', '?')}.",
+            f'- De server: {raw[5]} MB geheugen vrij, {raw[6]} GB schijf vrij; de app antwoordt {raw[7].split()[0]} in {float(raw[7].split()[1]) * 1000:.0f} ms; '
+            f'regen-backend {raw[3]} en regen-modellen {raw[4]} keer vanzelf herstart.']
+    if unit['ActiveState'] != 'active' or now.timestamp() - stamp(status['nu']) > 1200:
+        warn.append(f"de dienst staat stil: {unit['ActiveState']}, laatste ronde {status['nu']}")
+    if int(unit['NRestarts']) or int(events.get('oom_kill', 0)):
+        warn.append(f"de dienst is {unit['NRestarts']} keer vanzelf herstart")
+    if mb(unit['MemoryPeak']) > 1425 or int(raw[5]) < 500:
+        warn.append('weinig geheugen over')
+    if int(raw[6]) < 10:
+        warn.append('weinig schijfruimte over')
+    if not raw[7].startswith('200'):
+        warn.append(f'/health van de app geeft {raw[7].split()[0]}')
+    errors = [x for x in raw[8:] if x.strip()]
+    if errors:
+        out += ['- Regels uit het logboek van de dienst (2 dagen):', *(f'    - `{x}`' for x in errors)]
+    rows = nareken(pick(lines, count))
+    if rows:
+        out += ['', f'Nagerekend op de laptop, {len(rows)} uitgiften:', '', *table(rows)]
+        bad = [r for r in rows if 'fout' in r or min(r['bomen'][0], r['samen'][0]) < 99.5 or max(r['bomen'][1], r['samen'][1]) > 0.02]
+        if bad:
+            warn.append(f'{len(bad)} van de {len(rows)} nagerekende uitgiften wijken af of zijn niet na te rekenen')
+    out[-1:] = [out[-1], '', *stand(now, rows)]
+    out.insert(1, '**Oordeel: ' + ('in orde.' if not warn else 'let op: ' + '; '.join(warn) + '.') + '**\n')
+    text = '\n'.join(out)
+    print(text)
+    os.makedirs(data('onderzoek', 'server-controle'), exist_ok=True)
+    with open(data('onderzoek', 'server-controle', f'{day:%Y%m%d}.md'), 'w', encoding='utf-8') as fh:
+        fh.write(text + '\n')
 
 
 def main() -> None:
@@ -253,11 +420,15 @@ def main() -> None:
     v = sub.add_parser('vergelijk')
     v.add_argument('--aantal', type=int, default=3)
     v.add_argument('--dag', help='JJJJMMDD (UTC), standaard vandaag')
+    c = sub.add_parser('controle')
+    c.add_argument('--aantal', type=int, default=3)
     a = ap.parse_args()
     if a.wat == 'draai':
         Server(a.extra).draai()
     elif a.wat == 'invoer':
         invoer()
+    elif a.wat == 'controle':
+        controle(a.aantal)
     else:
         vergelijk(a.aantal, a.dag)
 
