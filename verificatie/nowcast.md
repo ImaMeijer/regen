@@ -1821,3 +1821,31 @@ HARMONIE-archief op 7 januari begint. Interval 90 %, bootstrap over dagen.
 
 Nadoen: `python -I tools/nowcast_live.py open2026` (45 minuten met 2 processen). Uitvoer in
 `backend/data/onderzoek/live/open2026.txt`.
+
+## Beslisbomen en netwerk op de server, zonder dat de app het toont (24 december 2026)
+
+Besluit van Ima op 24 december. De dienst `regen-nowcast` (`tools/nowcast_server.py`, beschreven in `backend/README.md`)
+rekent na elk radarbeeld voor de 52 stations en 148 vaste, willekeurige plekken in Nederland en bewaart de kansen, de
+klassen en de KNMI-nowcast op de stations. Er wordt niets naast de gemeten regen gelegd (`nowcast/lat2.md`).
+
+Gemeten op de server, op de eerste ochtend:
+
+| | |
+|---|---|
+| Rekentijd per beeld, 200 plekken | 33 tot 41 s |
+| Rekentijd per beeld, 500 plekken (losse proef van twee rondes) | 52 tot 57 s |
+| Geheugen in rust | ±0,45 GB |
+| Geheugen, piek van de dienst | 1,25 GB (grens 1,5 GB) |
+| Minst beschikbaar geheugen op de hele server, 10:10 tot 10:38 | 1,6 GB (om 10:31, tijdens het verwerken van HARMONIE) |
+| Antwoord van de app terwijl het model rekent | gemiddeld 5 ms, hoogstens 15 ms (229 metingen); in rust hetzelfde |
+| Rondes gelukt | 7 van de 7 sinds de herstart van 10:09 |
+
+- **Rekent de server hetzelfde?** Drie uitgiften (08:45, 09:05 en 09:10 UTC) zijn op de laptop nagerekend, met de
+  bestanden van het KNMI en dezelfde HARMONIE-run: alle klassen gelijk, alle kansen gelijk tot op de afronding.
+- **De andere verwerking op de server** is niet merkbaar trager. De ECMWF-run van 00 UTC liep deels samen met het
+  installeren en de proeven en duurde 71 minuten; van 18 tot en met 23 december was dat 41 minuten tot 2 uur.
+- **Eerste start mislukt.** Na een ronde stond de dienst bijna stil: hij zat boven de zachte geheugengrens (MemoryHigh)
+  en zonder wisselbestand kan er dan niets weg. Nu geeft hij vrijgekomen geheugen meteen terug, is er alleen een harde
+  grens, en begint hij opnieuw als een ronde langer dan tien minuten duurt.
+- **Nog te doen (L3):** een à twee weken blijven controleren of de uitkomst gelijk blijft en hoe vaak een ronde mislukt
+  of een bron ontbreekt (`status.json`, `python -I tools/nowcast_server.py vergelijk`).
