@@ -91,6 +91,8 @@ Brier-score.
 
 ## Een tweede model op dezelfde dagen
 
+*De regel voor welk model wint is op 24 december 2026 aangepast, zie de laatste aanvulling onderaan.*
+
 Een ander model, zoals een neuraal netwerk, mag op dezelfde dagen en met dezelfde eisen getoetst worden, als het vóór
 12 april 2027 op dezelfde manier is vastgelegd: een aanvulling op dit bestand met de controlegetallen en de commit van
 zijn scripts. Halen beide de lat, dan wint het tweede model alleen als zijn raakscore bij 0,1 mm per uur hoger is dan
@@ -221,3 +223,28 @@ op dagen na 10 april 2027.
 
 **Wat niet verandert.** De toets van de beslisbomen, hun modelbestanden, drempels en rekenscripts. Ook het besluit van
 21 december over wat live komt blijft staan: dat gaat over de beslisbomen, tot Ima anders beslist.
+
+## Aanvulling van 24 december 2026: wanneer het tweede model wint
+
+**Besluit van Ima, 24 december 2026** ("Verder mag je ook die ene regel van de toets in april aanpassen"), op advies van
+Claude van dezelfde dag.
+
+**De regel was:** halen beide modellen de lat, dan wint het tweede alleen als het bij 0,1 mm per uur beter is en het
+interval van het verschil boven 0 blijft.
+
+**De regel wordt:** halen beide modellen de lat, dan wint het tweede als het bij 0,1 of bij 1 mm per uur beter is dan de
+beslisbomen met het interval van het verschil boven 0, en bij de andere drempel niet aantoonbaar slechter is (het
+interval ligt daar niet helemaal onder 0). Anders blijft het bij de beslisbomen. De maat blijft de raakscore na 60 tot
+120 minuten, met een interval van 90 % uit een bootstrap over hele dagen, gepaard op dezelfde uitgiften.
+
+**Waarom.** Op de open dagen van 2026 is de menging bij 1 mm per uur aantoonbaar beter (+0,012) en bij 0,1 mm per uur
+gelijk (+0,002, niet aangetoond). De oude regel keek alleen naar de drempel waar het netwerk weinig toevoegt. Zie
+`verificatie/nowcast.md`, "Beslisbomen en netwerk samen op 2026".
+
+**Is dit nog eerlijk?** De reden komt van dagen tot en met 11 december 2026. Op de dagen daarna is nog niets naast de
+gemeten regen gelegd, ook niet voor de maandmeting. Wel heeft het tweede model nu twee kansen in plaats van een, dus het
+wint iets eerder door toeval. Daar staat tegenover dat het bij de andere drempel niet slechter mag zijn. De vijf eisen
+van de lat blijven voor beide modellen hetzelfde.
+
+**Op de server.** Ima besloot dezelfde dag dat beslisbomen en netwerk samen op de server gaan meedraaien, zonder dat de
+app het toont. Voor het tonen in de app is een apart besluit nodig.

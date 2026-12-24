@@ -1795,3 +1795,29 @@ Wat dit toevoegt:
 - Het terugvallen op de KNMI-nowcast als HARMONIE ontbreekt is ook in 2026 terecht: 27 % slechter zonder, 5 % met.
 
 Uitvoer: `nowcast/verlies-weertype.txt`, `nowcast/verlies-dagen.txt` en `nowcast/verlies-diep.txt` (met 2026).
+
+## Beslisbomen en netwerk samen op 2026 (24 december 2026)
+
+De menging uit `nowcast/menging.md`, vastgezet op de trainingsjaren, nagerekend op de open dagen van 2026: 106 dagen, 4
+uitgiften per dag (415 in totaal), 52 stations, 60 tot 120 minuten vooruit, met het hoogtebeeld van 5 minuten eerder
+zoals live. Er is niets op 2026 afgesteld. Drie van de 109 open dagen (1, 2 en 4 januari) doen niet mee, omdat het
+HARMONIE-archief op 7 januari begint. Interval 90 %, bootstrap over dagen.
+
+| | 0,1 mm/u: CSI | verwacht/gemeten | 1 mm/u: CSI | verwacht/gemeten |
+|---|---|---|---|---|
+| KNMI-nowcast | 0,453 | 0,85 | 0,246 | 0,73 |
+| Beslisbomen | 0,552 | 1,05 | 0,364 | 1,07 |
+| Menging | 0,554 | 1,03 | 0,376 | 1,02 |
+| Menging min beslisbomen | +0,002 (-0,001 tot +0,005) | | +0,012 (+0,004 tot +0,020) | |
+| Menging min KNMI-nowcast | +0,102 (+0,090 tot +0,114) | | +0,130 (+0,106 tot +0,153) | |
+
+- Vanaf 1 mm/u voegt het netwerk iets toe, ongeveer evenveel als in de trainingsjaren (+0,008). Bij 0,1 mm/u is geen
+  verschil aangetoond (trainingsjaren: +0,004).
+- De menging is nergens slechter en verwacht bijna precies zo vaak regen als er valt.
+- De regel in `lat2.md` voor een tweede model kijkt alleen naar 0,1 mm/u. Met een uitkomst als deze blijven het in april
+  de beslisbomen, ook al is de menging beter bij 1 mm/u. Of die regel zo blijft, beslist Ima, vóór de dagen opengaan.
+- Vier uitgiften per dag in plaats van een per uur: de getallen zijn niet één op één te vergelijken met de 0,538 en
+  0,332 van 21 december. De verschillen in de tabel zijn wel op dezelfde uitgiften gemeten.
+
+Nadoen: `python -I tools/nowcast_live.py open2026` (45 minuten met 2 processen). Uitvoer in
+`backend/data/onderzoek/live/open2026.txt`.
