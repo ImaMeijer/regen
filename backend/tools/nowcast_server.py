@@ -37,6 +37,7 @@ BACKEND = os.environ.get('REGEN_BACKEND_DATA', '/var/lib/regen')      # de datam
 FM = ('radar_forecast', '2.0', 'RAD_NL25_RAC_FM_{:%Y%m%d%H%M}.h5')
 GRACE = 420                     # zo lang laten we een bestand aan regen-backend over voordat we het zelf vragen
 WAIT_FM = 330                   # zo lang na de tijd van het radarbeeld wachten we op de KNMI-nowcast
+STUCK = 600                     # duurt een ronde langer dan dit, dan stopt de dienst en start systemd hem opnieuw
 MODELS = ('bomen', 'netwerk', 'samen')
 
 
@@ -77,7 +78,7 @@ class Server(lv.Engine):
             self.fixed.append((int(rows[j]), int(cols[j])))
         self.n_stations, self.plek = len(s['cellen']), list(zip(s['lat'], s['lon']))
         self.counts = {'gerekend': 0, 'mislukt': 0, 'zonder_hoogte': 0, 'niet_bruikbaar': 0}
-        self.started = lv.iso(int(time.time()))
+        self.started, self.busy = lv.iso(int(time.time())), None
 
     def newest(self) -> int:
         """Het nieuwste radarbeeld in de map van regen-backend: geen enkel verzoek aan het KNMI."""
@@ -119,17 +120,38 @@ class Server(lv.Engine):
             json.dump(out, fh, indent=1)
         os.replace(data('status.json.part'), data('status.json'))
 
+    @staticmethod
+    def tidy() -> None:
+        """Geeft vrijgekomen geheugen terug aan het systeem: dat scheelt in rust 350 MB (gemeten op 24 december 2026)."""
+        import ctypes
+        import gc
+        gc.collect()
+        ctypes.CDLL('libc.so.6').malloc_trim(0)
+
+    def guard(self) -> None:
+        while True:
+            time.sleep(20)
+            if self.busy and time.time() - self.busy > STUCK:
+                lv.say(f'een ronde duurt al meer dan {STUCK} s: de dienst stopt en begint opnieuw')
+                os._exit(1)
+
     def draai(self) -> None:
         import threading
         threading.Thread(target=self.harmonie_loop, daemon=True).start()
+        threading.Thread(target=self.guard, daemon=True).start()
         while True:
             t = self.newest()
             if t <= self.t or time.time() - t > lv.MAX_AGE:
                 time.sleep(2)
                 continue
             self.t = t
+            self.busy = time.time()
             try:
                 self.results = {}
+                for k in range(3):                             # meteen lezen: regen-backend bewaart maar drie metingen
+                    o = t - t % 600 - k * 600
+                    if os.path.exists(os.path.join(BACKEND, lv.OBS[0], lv.OBS[2].format(lv.utc(o)))):
+                        self.files.get(lv.OBS, o, lv.parse_obs)
                 self.compute(t, self.fixed)
                 if self.results:
                     self.keep(t)
@@ -140,6 +162,8 @@ class Server(lv.Engine):
                 self.counts['mislukt'] += 1
                 self.status = {'fase': f'rekenen mislukt: {e!r}'}
                 lv.say(self.status['fase'])
+            self.busy = None
+            self.tidy()
             self.write_status()
 
 

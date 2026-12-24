@@ -16,16 +16,18 @@ WorkingDirectory=/opt/regen/nowcast/backend
 EnvironmentFile=/etc/regen/regen.env
 Environment=REGEN_DATA_DIR=/var/lib/regen/nowcast
 Environment=REGEN_BACKEND_DATA=/var/lib/regen
-Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR=/tmp MALLOC_ARENA_MAX=2 OMP_NUM_THREADS=2
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR=/tmp OMP_NUM_THREADS=2
+# grote tussenresultaten gaan meteen terug naar het systeem: piek 1,1 GB, in rust 0,45 GB (gemeten op 24 december 2026)
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=16777216
 ExecStart=/opt/regen/venv-nowcast/bin/python tools/nowcast_server.py draai
 Restart=always
 RestartSec=60
 # de app gaat voor: deze dienst krijgt de processor en de schijf pas als de rest ze niet nodig heeft, en als het
-# geheugen opraakt, valt hij als eerste om
+# geheugen opraakt, valt hij als eerste om. Bewust geen MemoryHigh: de server heeft geen wisselbestand, dus boven die
+# grens kan er niets weg en staat de dienst bijna stil (gebeurde op 24 december bij de eerste start)
 Nice=15
 CPUWeight=20
 IOSchedulingClass=idle
-MemoryHigh=1300M
 MemoryMax=1500M
 OOMScoreAdjust=900
 

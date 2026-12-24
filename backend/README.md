@@ -225,7 +225,8 @@ binnen via een MQTT-melding en vraagt de server bij het starten alleen één kee
   (`/var/lib/regen/nowcast`): `status.json` (laatste ronde, rekentijd, geheugen, tellingen) en per dag
   `uitkomst/JJJJMMDD.jsonl.gz` met de kansen, de klassen en de KNMI-nowcast op de stations. Radar, metingen en
   KNMI-nowcast leest hij uit de map van `regen-backend`; alleen de hoogte van de buien en de HARMONIE-velden haalt hij
-  zelf op. Laagste voorrang, geheugen tot 1,3 GB (zacht) en 1,5 GB (hard), en bij geheugentekort valt hij als eerste om.
+  zelf op. Laagste voorrang, geheugen tot 1,5 GB (in gebruik ±0,45 GB, tijdens een ronde kort 1,1 GB), en bij
+  geheugentekort valt hij als eerste om. Een ronde kost ±35 s voor 200 plekken en ±55 s voor 500.
   Neerzetten en bijwerken: `bash backend/deploy/nowcast-uitrollen.sh` (`deploy.sh` raakt hem niet aan). Narekenen op de
   laptop: `python -I tools/nowcast_server.py vergelijk`. Weghalen: `systemctl disable --now regen-nowcast`.
 - **Beveiligingsupdates** gaan automatisch (unattended-upgrades).
