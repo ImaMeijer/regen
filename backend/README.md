@@ -218,6 +218,16 @@ binnen via een MQTT-melding en vraagt de server bij het starten alleen één kee
   Netcup en SSH alleen via Cloudflare Access of een VPN zijn de volgende stap (samen met Ima, want een fout sluit je buiten).
 - **Firewall:** binnen alleen SSH (ufw). De backend luistert alleen op `127.0.0.1:8080`. De buitenwereld komt via **Cloudflare Tunnel** (`cloudflared`, tunnel `regen-api`, configuratie in `/etc/cloudflared/config.yml`), dus er staan geen webpoorten open en HTTPS regelt Cloudflare. DNS: `api.regenapp.nl` is een CNAME naar de tunnel, in de Cloudflare-zone van regenapp.nl.
 - **Service:** `regen-backend` (systemd, `deploy/regen-backend.service`), draait als gebruiker `regen` en mag alleen in `/var/lib/regen` schrijven. Daarnaast `regen-modellen` (`deploy/regen-modellen.service`, fase 2): de modelverwerking, met lagere prioriteit (Nice 10, schijf "idle") en geheugen tot 1,6 GB (zacht) en 2,5 GB (hard); `deploy.sh` zet en herstart ze allebei. Let op: een herstart onderbreekt een ECMWF-run die bezig is (±25 minuten), die begint dan opnieuw. De sleutels staan in `/etc/regen/regen.env` (alleen root en `regen`); vervangen kan met `regen-sleutels` op de server.
+- **Eigen regenmodel, op proef** (sinds 24 december 2026): de dienst `regen-nowcast` (`tools/nowcast_server.py`) rekent na
+  elk radarbeeld de beslisbomen en het netwerk voor de 52 stations van de toets en een aantal vaste, willekeurige plekken.
+  **De app toont dit niet** en de andere diensten weten er niet van. Hij heeft eigen code (`/opt/regen/nowcast`), eigen
+  software (`/opt/regen/venv-nowcast`, versies in `deploy/nowcast-eisen.txt`) en een eigen datamap
+  (`/var/lib/regen/nowcast`): `status.json` (laatste ronde, rekentijd, geheugen, tellingen) en per dag
+  `uitkomst/JJJJMMDD.jsonl.gz` met de kansen, de klassen en de KNMI-nowcast op de stations. Radar, metingen en
+  KNMI-nowcast leest hij uit de map van `regen-backend`; alleen de hoogte van de buien en de HARMONIE-velden haalt hij
+  zelf op. Laagste voorrang, geheugen tot 1,3 GB (zacht) en 1,5 GB (hard), en bij geheugentekort valt hij als eerste om.
+  Neerzetten en bijwerken: `bash backend/deploy/nowcast-uitrollen.sh` (`deploy.sh` raakt hem niet aan). Narekenen op de
+  laptop: `python -I tools/nowcast_server.py vergelijk`. Weghalen: `systemctl disable --now regen-nowcast`.
 - **Beveiligingsupdates** gaan automatisch (unattended-upgrades).
 - **Hartslag** (`deploy/regen-hartslag.timer`, elke 5 minuten): `python -m regen_backend hartslag` kijkt naar de eigen
   `/health` en de vrije schijfruimte (minstens 10 % en 3 GB) en meldt dat aan een bewakingsdienst buiten de server:

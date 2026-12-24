@@ -94,13 +94,9 @@ class Files:
                 return self.got[key]
             if time.time() - self.missing.get(key, 0) < self.retry:
                 return None
-        name = source[2].format(utc(t))
-        url = f'{self.client._files_url(source[0], source[1])}/{urllib.parse.quote(name)}/url'
-        value = None
+        name, value = source[2].format(utc(t)), None
         try:
-            self.asked += 1
-            link = json.loads(self.client._get(url)).get('temporaryDownloadUrl')
-            with h5py.File(io.BytesIO(self.client._get(link, auth=False)), 'r') as f:
+            with h5py.File(io.BytesIO(self.read(source, t, name)), 'r') as f:
                 value = parse(f, name)
         except KnmiError as e:
             if e.code != 404:
@@ -115,6 +111,11 @@ class Files:
                 while sum(k[0] == source[0] for k in self.got) > self.keep:
                     self.got.pop(min((k for k in self.got if k[0] == source[0]), key=lambda k: k[1]))
         return value
+
+    def read(self, source, t: int, name: str) -> bytes:
+        self.asked += 1
+        url = f'{self.client._files_url(source[0], source[1])}/{urllib.parse.quote(name)}/url'
+        return self.client._get(json.loads(self.client._get(url)).get('temporaryDownloadUrl'), auth=False)
 
 
 def parse_radar(f, name: str) -> np.ndarray:
@@ -367,9 +368,9 @@ def merge(slots: list[dict], t: int, cls, mix_: dict) -> list[dict]:
 class Engine(threading.Thread):
     """Rekent na elk nieuw radarbeeld de plekken die de afgelopen twee uur gevraagd zijn, en een nieuwe plek meteen."""
 
-    def __init__(self):
+    def __init__(self, files: Files | None = None):
         super().__init__(daemon=True)
-        self.files, self.model = Files(), Model()
+        self.files, self.model = files or Files(), Model()
         self.rad, self.eth = LiveRadar(self.files), LiveHoogte(self.files)
         self.st, self.har = LiveStations(self.files), LiveHarmonie()
         self.area = nk.netherlands(30)

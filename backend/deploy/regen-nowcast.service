@@ -1,0 +1,41 @@
+# Beslisbomen en netwerk samen, elke 5 minuten, zonder dat de app het toont (24 december 2026, tools/nowcast_server.py).
+# Staat los van de app: eigen code (/opt/regen/nowcast), eigen software (/opt/regen/venv-nowcast), eigen datamap.
+# deploy.sh raakt hem niet aan; neerzetten en bijwerken gaat met deploy/nowcast-uitrollen.sh.
+# Weghalen: systemctl disable --now regen-nowcast
+[Unit]
+Description=Regen-nowcast (eigen model voor de regen van de komende twee uur, draait mee zonder dat de app het toont)
+After=network-online.target regen-backend.service
+Wants=network-online.target
+StartLimitIntervalSec=1800
+StartLimitBurst=5
+
+[Service]
+User=regen
+Group=regen
+WorkingDirectory=/opt/regen/nowcast/backend
+EnvironmentFile=/etc/regen/regen.env
+Environment=REGEN_DATA_DIR=/var/lib/regen/nowcast
+Environment=REGEN_BACKEND_DATA=/var/lib/regen
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR=/tmp MALLOC_ARENA_MAX=2 OMP_NUM_THREADS=2
+ExecStart=/opt/regen/venv-nowcast/bin/python tools/nowcast_server.py draai
+Restart=always
+RestartSec=60
+# de app gaat voor: deze dienst krijgt de processor en de schijf pas als de rest ze niet nodig heeft, en als het
+# geheugen opraakt, valt hij als eerste om
+Nice=15
+CPUWeight=20
+IOSchedulingClass=idle
+MemoryHigh=1300M
+MemoryMax=1500M
+OOMScoreAdjust=900
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/regen/nowcast
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
