@@ -39,6 +39,7 @@ BACKEND = os.environ.get('REGEN_BACKEND_DATA', '/var/lib/regen')      # de datam
 FM = ('radar_forecast', '2.0', 'RAD_NL25_RAC_FM_{:%Y%m%d%H%M}.h5')
 GRACE = 420                     # zo lang laten we een bestand aan regen-backend over voordat we het zelf vragen
 WAIT_FM = 330                   # zo lang na de tijd van het radarbeeld wachten we op de KNMI-nowcast
+BUDGET = 240                    # zo lang begint het narekenen op de laptop aan een volgende uitgifte (de taak heeft 10 minuten)
 STUCK = 600                     # duurt een ronde langer dan dit, dan stopt de dienst en start systemd hem opnieuw
 MODELS = ('bomen', 'netwerk', 'samen')
 FIRST = int(dt.datetime(2026, 12, 24, 9, 5, tzinfo=lv.UTC).timestamp())     # de eerste ronde na de herstelde start
@@ -81,7 +82,8 @@ class Server(lv.Engine):
             self.fixed.append((int(rows[j]), int(cols[j])))
         self.n_stations, self.plek = len(s['cellen']), list(zip(s['lat'], s['lon']))
         self.counts = {'gerekend': 0, 'mislukt': 0, 'zonder_hoogte': 0, 'niet_bruikbaar': 0}
-        self.started, self.busy = lv.iso(int(time.time())), None
+        self.started, self.busy, self.done = lv.iso(int(time.time())), None, None
+        self.har.fetch = self.after_round(self.har.fetch)
 
     def newest(self) -> int:
         """Het nieuwste radarbeeld in de map van regen-backend: geen enkel verzoek aan het KNMI."""
@@ -131,6 +133,16 @@ class Server(lv.Engine):
         gc.collect()
         ctypes.CDLL('libc.so.6').malloc_trim(0)
 
+    def after_round(self, fetch):
+        """Haalt een HARMONIE-run pas op als er net een ronde klaar is. Tegelijk met een ronde kwam het geheugen op 1,42 van
+        de 1,5 GB (24 december 2026). Voor de eerste ronde, of als er lang geen ronde is, begint het ophalen meteen."""
+        def wait(run_t: int) -> bool:
+            end = time.time() + 330
+            while time.time() < end and self.done and (self.busy or time.time() - self.done > 150):
+                time.sleep(1)
+            return fetch(run_t)
+        return wait
+
     def guard(self) -> None:
         while True:
             time.sleep(20)
@@ -165,8 +177,8 @@ class Server(lv.Engine):
                 self.counts['mislukt'] += 1
                 self.status = {'fase': f'rekenen mislukt: {e!r}'}
                 lv.say(self.status['fase'])
-            self.busy = None
             self.tidy()
+            self.busy, self.done = None, time.time()
             self.write_status()
 
 
@@ -248,8 +260,10 @@ def nareken(lines: list[dict]) -> list[dict]:
     files, model = lv.Files(keep=200), lv.Model()
     rad, eth, st, har = lv.LiveRadar(files), lv.LiveHoogte(files), SameStations(files), lv.LiveHarmonie()
     out, tmp = [], tempfile.TemporaryDirectory()              # een eigen map: de laptopversie ruimt haar runs zelf op
-    har.folder = tmp.name
+    har.folder, begin = tmp.name, time.time()
     for x in lines:
+        if out and time.time() - begin > BUDGET:               # een drukke laptop: liever minder uitgiften dan geen verslag
+            break
         t, run = stamp(x['t']), stamp(x['bronnen']['harmonie'])
         row = {'t': x['t'], 'nat': 100 * float((np.array(x['klasse']['samen']) > 0).mean())}
         out.append(row)
