@@ -1446,7 +1446,7 @@ window.RegenTests = function runTests(R) {
     const saved = state.errors;
     try {
       state.errors = {};
-      const host = h('div'); renderInfo(host);
+      const host = h('div'); renderInfo(host, false);
       const qs = host.querySelectorAll('.faq details');
       eq(qs.length, 16, 'zestien vragen (v41: waarschuwingen, v43: wat voorbij is)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
       for (const d of qs) ok(d.querySelector('summary').textContent.trim().endsWith('?'), 'een vraag: ' + d.querySelector('summary').textContent);
@@ -1584,6 +1584,17 @@ window.RegenTests = function runTests(R) {
     eq(p.warnings.length, 1);
     eq(parsePoint({ ...json, nowcast: null, observations: null, warnings: null }, 52.37, 4.9).obs, null);
     let threw = false; try { parsePoint({ version: 2 }, 52, 5); } catch (e) { threw = true; } ok(threw, 'onbekende versie');
+  });
+  test('v71: Info legt het eigen regenmodel alleen uit waar het aanstaat, met wat de server onthoudt', () => {
+    const page = own => { const c = h('div'); renderInfo(c, own); return c; };
+    const off = page(false), on = page(true), q = c => [...c.querySelectorAll('summary')].map(e => e.textContent);
+    ok(!/eigen regenmodel/i.test(off.textContent), 'uit: geen woord over het model'); ok(q(off).length + 1 === q(on).length, 'aan: één vraag erbij');
+    ok(q(on).includes('Wat is het eigen regenmodel?') && !q(off).includes('Wat is het eigen regenmodel?'), 'de vraag');
+    ok(/ongeveer twee uur voor welke vakjes van 1 bij 1 km/.test(on.textContent), 'wat de server onthoudt');
+    const row = c => [...c.querySelectorAll('table.src tr')].map(r => r.textContent).filter(t => /elke 5 min/.test(t)).join('|');
+    ok(/^Radar, 2 uur/.test(row(off)) && /^Komende 2 uur.*eigen regenmodel/.test(row(on)), 'de brontabel');
+    ok(/bewaart je positie niet/.test(off.textContent) && /bewaart je positie niet/.test(on.textContent), 'je positie zelf blijft onbewaard');
+    ok(!/undefined|NaN|\$\{/.test(on.textContent + off.textContent), 'geen losse eindjes in de tekst');
   });
   test('v70: de proef met het eigen model staat uit tot ?eigen=1, en de app zegt welke staafjes hij toont', () => {
     const box = {}, store = { getItem: k => (k in box ? box[k] : null), setItem: (k, v) => { box[k] = v; }, removeItem: k => { delete box[k]; } };

@@ -3,7 +3,8 @@
 The model runs in a service of its own, regen-nowcast (tools/nowcast_server.py). The two only share two small files in
 memory (/run is a tmpfs, so nothing reaches the disk):
   plekken.json    written here: the radar cells (1 km) that were asked for in the last two hours, without anything about
-                  who asked. Not the position itself, and gone when the service stops.
+                  who asked. Not the position itself, and gone when the service stops. The privacy statement says so
+                  (website/privacy): a change here is a change there.
   uitkomst.json   written by regen-nowcast after every radar image: per cell dry, light or from 1 mm/h, per quarter.
 So a request never waits for the model. No file, an old one, or a cell that is not in it yet: the KNMI nowcast stays.
 
@@ -46,6 +47,15 @@ class OwnNowcast:
         self.cells[cell] = now                                 # to the end: the one asked last stays longest
         if not new and now - self.written < WRITE_EVERY:
             return
+        self._write(now)
+
+    def forget(self, now: float) -> None:
+        """Takes the cells off the list that nobody asked for in two hours. ask() does that too, but on a quiet night
+        nobody asks; /health calls this one, and regen-hartslag asks for /health every five minutes."""
+        if any(now - a > KEEP for a in self.cells.values()):
+            self._write(now)
+
+    def _write(self, now: float) -> None:
         self.cells = dict([(c, a) for c, a in self.cells.items() if now - a <= KEEP][-MAX_CELLS:])
         try:
             with open(self.asked_path + '.part', 'w', encoding='utf-8') as fh:
@@ -80,6 +90,7 @@ class OwnNowcast:
             return slots, None
 
     def status(self, now: float) -> dict:
+        self.forget(now)
         body = self.read()
         t = body.get('t') if isinstance(body, dict) else None
         return {'age_minutes': round((now - t) / 60, 1) if t else None, 'fresh': bool(t) and now - t <= MAX_AGE}

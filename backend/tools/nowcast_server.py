@@ -144,6 +144,14 @@ class Server(lv.Engine):
         except OSError as e:
             lv.say(f'de uitkomst voor de app is niet geschreven: {e!r}')
 
+    def forget(self) -> None:
+        """Komt er een kwartier geen nieuw radarbeeld, dan gebruikt de app de uitkomst niet meer. Weg ermee: er staan
+        vakjes in die iemand vroeg, en die blijven niet langer dan nodig (website/privacy)."""
+        if self.results and time.time() - self.t > lv.MAX_AGE:
+            self.results = {}
+            if UITKOMST and os.path.exists(UITKOMST):
+                os.remove(UITKOMST)
+
     def between(self) -> None:
         """Een korte ronde voor vakjes die er na de laatste ronde bij kwamen. Niet als er net HARMONIE binnenkomt (geheugen),
         en niet als het volgende radarbeeld er zo is: dan komen ze in de gewone ronde."""
@@ -221,6 +229,7 @@ class Server(lv.Engine):
         while True:
             t = self.newest()
             if t <= self.t or time.time() - t > lv.MAX_AGE:
+                self.forget()
                 self.between()
                 time.sleep(2)
                 continue

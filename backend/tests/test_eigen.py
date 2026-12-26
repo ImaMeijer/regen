@@ -69,6 +69,17 @@ def test_asked_cells_go_to_the_file_and_leave_it_after_two_hours(own):
     assert json.load(open(own.asked_path)) == [[1, 2, 1080], [5, 6, 1010 + KEEP + 1]]
 
 
+def test_cells_leave_the_file_when_nobody_asks_any_more(own):
+    own.ask((1, 2), 1000)
+    own.ask((3, 4), 1300)
+    own.status(1000 + KEEP)                                  # /health, every five minutes
+    assert json.load(open(own.asked_path)) == [[1, 2, 1000], [3, 4, 1300]]
+    own.status(1000 + KEEP + 1)
+    assert json.load(open(own.asked_path)) == [[3, 4, 1300]] and list(own.cells) == [(3, 4)]
+    own.status(1300 + KEEP + 1)
+    assert json.load(open(own.asked_path)) == [] and not own.cells
+
+
 def test_at_most_so_many_cells_the_last_asked(own):
     for k in range(MAX_CELLS + 30):
         own.ask((k, 0), 1000 + k)
