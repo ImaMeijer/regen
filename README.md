@@ -928,3 +928,14 @@ Op verzoek van Ima (12 december 2026), vlak voor het insturen bij Apple: het wol
 - `icon.svg` en `website/icon.svg`: het nieuwe icoon met ronde hoeken (beginscherm, favicon, de kop van regenapp.nl).
 - `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png`: hetzelfde, 1024 × 1024, vierkant en zonder transparantie (iOS rondt zelf af).
 - Cache v67.
+
+## Versie 68: van dag naar dag vegen
+
+Op verzoek van Ima (26 december 2026): op de pagina van een dag naar links vegen opent de volgende dag, naar rechts de vorige, zonder eerst terug te gaan naar Overzicht.
+
+- **De dag volgt de vinger** (`daySwipe` in `app.js`): kop en inhoud schuiven mee en de dag ernaast komt in beeld; het blad met zijn greepje blijft staan. Een snelle veeg, of meer dan 40% van de breedte, gaat naar de andere dag; anders veert de pagina terug. Voor vandaag en na de laatste dag geeft de pagina alleen een beetje mee.
+- **Over een grafiek kies je nog steeds een uur.** Alleen een korte, snelle veeg (hooguit 0,3 seconde, minstens 50 px, `DAY_FLICK`) gaat ook daar naar de andere dag, zodra je loslaat.
+- Omhoog vegen blijft scrollen en omlaag slepen sluit het blad. Terug vanaf elke dag is Overzicht: vegen legt geen bladen op elkaar. In een browsertab blijft de linkerrand (30 px) van de browser, voor terug.
+- **De dag die je verlaat is een plaatje** (`.daypic`, `pictureOf`); de echte pagina is dan al de volgende dag. Het element waar de vinger op begon is daarmee weg: de aanraking wordt ook op dat element zelf gevolgd, anders blijft de pagina halverwege hangen.
+- Hersteld: in een plaatje van een pagina verloor de temperatuurlijn haar kleurverloop zodra de echte pagina opnieuw getekend werd. Info zegt nu ook dat een gekozen uur blijft staan (sinds versie 66).
+- Cache v68. Zelftests: 126.

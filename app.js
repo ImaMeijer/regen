@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 67;
+const APP_VERSION = 68;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -3402,8 +3402,8 @@ function renderInfo(c) {
     c.lastChild.querySelector('p').className = 'err';
   }
   const SEE = [
-    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>: de temperatuur per uur, met het weerbeeld als icoontjes erboven en de wind als rondjes eronder. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip); voor de dagen die HARMONIE niet meer dekt komt die uit het ECMWF-ensemble: de lijn en de regenstaven zijn de middelste van de 50 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de windrondjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>: de komende 48 uur (of zo ver als HARMONIE reikt) als boompjes en windrondjes. Alles begint op Overzicht; er is geen tabbalk.`,
-    'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan staat de tegel na een ogenblik weer op de dag of op nu.',
+    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met een mini-radar per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de radar voor de komende 2 uur en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>: de temperatuur per uur, met het weerbeeld als icoontjes erboven en de wind als rondjes eronder. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag; veeg daar naar links voor de volgende dag en naar rechts voor de vorige (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip); voor de dagen die HARMONIE niet meer dekt komt die uit het ECMWF-ensemble: de lijn en de regenstaven zijn de middelste van de 50 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de windrondjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>: de komende 48 uur (of zo ver als HARMONIE reikt) als boompjes en windrondjes. Alles begint op Overzicht; er is geen tabbalk.`,
+    'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan blijft dat moment staan tot je de pagina verlaat. Op de pagina van een dag brengt een korte, snelle veeg over een grafiek je naar de volgende of de vorige dag.',
     'De achtergrond van elke grafiek volgt alleen de zon: licht met een zachte gele gloed overdag, donker in de nacht, met schemer ertussen. Het weer (bewolking, mist, regen) staat in de icoontjes erboven. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
     'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen, of <b>sneeuw</b> als het model zegt dat minstens de helft als sneeuw valt. Waar het model dat niet zegt (de dagen van ECMWF, of een uur waarin alleen de radar regen ziet) is het sneeuw bij een temperatuur van 1 graad of minder: een vuistregel, dus "waarschijnlijk sneeuw"; natte sneeuw onderscheidt de app niet. Het weerbeeld van nu in de tegel komt uit de metingen.',
     'Bovenaan <b>Overzicht</b> staat het weer per uur, zo ver als HARMONIE vooruit rekent (tot 48 uur): het icoontje van elk uur (zie "Hoe komt een uur aan zijn icoontje?") en de temperatuur van HARMONIE, bijgestuurd op de meting van nu. Nu komt, net als de kaart van nu, uit de metingen; om middernacht staat de naam van de nieuwe dag, en zonsopkomst en -ondergang staan als eigen vakje tussen de uren. Schemer staat op Per uur en de dagpagina\'s. Veeg opzij voor de volgende uren; tik erop voor Per uur.',
@@ -4070,20 +4070,25 @@ function behindSync() {
 const MOTION = { page: 220, fast: 150, ease: 'cubic-bezier(.2,.8,.2,1)', push: 500, pushEase: 'cubic-bezier(.32,.72,0,1)', quiet: false }; // = --dur-page, --dur-fast, --ease, --dur-push and --ease-push in app.css
 const UNDER = { shift: 30, dim: 0 }; // the page underneath: 30 % to the left and faded away when fully covered (pages are glass: the sky stays, the content changes)
 const motionOk = () => !matchMedia('(prefers-reduced-motion: reduce)').matches && !!$('screen').animate;
-function snapPage() {
-  const s = $('screen'), el = s.cloneNode(true), scrolls = [[el, 0, s.scrollTop]];
+function pictureOf(s, suffix) {
+  const el = s.cloneNode(true), scrolls = [];
   const a = s.querySelectorAll('*'), b = el.querySelectorAll('*');
   for (let i = 0; i < a.length; i++) {
     const n = a[i], m = b[i];
     if (n instanceof HTMLElement && (n.scrollLeft || n.scrollTop)) scrolls.push([m, n.scrollLeft, n.scrollTop]);
     // the copy gets ids of its own, so $() and the gradients and clips of the live page keep finding their own
-    if (m.id) m.id += '-snap';
-    if (m instanceof SVGElement) for (const at of m.attributes) if (at.value.includes('url(#')) at.value = at.value.replace(/url\(#([^)]+)\)/g, 'url(#$1-snap)');
+    if (m.id) m.id += suffix;
+    if (m instanceof SVGElement) for (const at of m.attributes) if (at.value.includes('url(')) at.value = at.value.replace(/url\(("?)#([^)"]+)\1\)/g, `url(#$2${suffix})`); // in a style the browser puts quotes in it (the colours of the temperature line)
   }
-  el.id += '-snap';
+  el.id += suffix;
+  el.setAttribute('aria-hidden', 'true'); el.inert = true;
+  return { el, scrolls };
+}
+function snapPage() {
+  const s = $('screen'), { el, scrolls } = pictureOf(s, '-snap');
+  scrolls.unshift([el, 0, s.scrollTop]);
   el.classList.remove('swiping', 'sliding', 'settling'); el.classList.add('snap');
   el.style.transform = ''; el.style.opacity = '';
-  el.setAttribute('aria-hidden', 'true'); el.inert = true;
   return { el, scrolls };
 }
 /* after the live screen in the document (so every lookup finds the live page first); CSS puts it under or over */
@@ -4210,20 +4215,135 @@ function swipeEnd(t, instant) {
   return back;
 }
 function swipeCancel() { if (swipe.on && swipe.engaged) { swipe.on = false; swipe.engaged = false; swipeFinish(false); } else swipe.on = false; }
+
+/* ---- v68 (Ima, 26 December): on the page of a day, swiping left opens the next day and swiping right the one before.
+   The sheet itself stays where it is, with its grabber; its header and content follow the finger, with the day beside
+   it next to them. The day under the finger is a picture (.daypic) and the live page already is
+   the day it goes to, so letting go only has to finish the movement; going back draws the first day again. Before
+   today and after the last day there is nothing: the page gives a little and springs back.
+   A chart keeps the finger, to choose an hour. Only a flick over it (short, fast and level: too quick to read an hour
+   from) also goes to another day, once the finger lets go. ---- */
+const daySwipe = { on: false, engaged: false, chart: false, x0: 0, y0: 0, t0: 0, x: 0, y: 0, trail: [], dx: 0, dir: 0, end: false, off: 0, w: 0, from: null, pic: null, anims: [] };
+const DAY_FLICK = { ms: 300, px: 50 }; // over a chart: at most this long, at least this far
+const DAY_MOVE = 340; // ms of the movement after letting go, at most
+const dayParts = () => [$('title'), $('subtitle'), $('sunline'), $('infoBtn'), $('content')]; // what moves of the live page
+/* the day with a page of its own next to `day`: dir 1 the next, -1 the one before; null at either end of the week */
+function dayBeside(day, dir) {
+  const days = weekDays().filter(hasDayPage), i = days.findIndex(d => sameDay(d.day, day));
+  return i >= 0 && days[i + dir] ? days[i + dir].day : null;
+}
+function daySwipeStart(target, x, y, t) {
+  daySwipe.on = false;
+  if (state.tab !== 'day' || !state.day || !$('sheet').hidden) return false;
+  const at = sel => (target && target.closest ? target.closest(sel) : null);
+  const table = at('.table-wrap'); if (table && table.scrollWidth > table.clientWidth) return false; // a wide table scrolls sideways itself
+  Object.assign(daySwipe, { on: true, engaged: false, chart: !!at('.chart'), x0: x, y0: y, t0: t, x, y, trail: [{ x, t }], dx: 0, dir: 0 });
+  return true;
+}
+/* true when this move belongs to the swipe (then the caller stops the page from scrolling) */
+function daySwipeMove(x, y, t) {
+  const d = daySwipe; if (!d.on) return false;
+  const dx = x - d.x0, dy = y - d.y0;
+  d.x = x; d.y = y; d.trail.push({ x, t }); while (d.trail.length > 2 && t - d.trail[1].t > 80) d.trail.shift();
+  if (!d.engaged) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { d.on = false; return false; } // scrolling, or closing the sheet
+    if (d.chart || Math.abs(dx) <= 10) return false;
+    daySwipeGrab();
+  }
+  daySwipeTo(dx - Math.sign(dx) * Math.min(10, Math.abs(dx)));
+  return d.engaged;
+}
+/* the day on screen becomes the picture that moves */
+function daySwipeGrab() {
+  navSettle(); // a day (or the sheet itself) that is still moving arrives first
+  for (const hh of document.querySelectorAll('.chart')) if (hh._scrubTo) hh._scrubTo(null);
+  const s = $('screen'), pic = h('div', 'daypic'), parts = [pictureOf($('top'), '-day'), pictureOf($('content'), '-day')];
+  for (const p of parts) pic.appendChild(p.el);
+  s.appendChild(pic);
+  for (const p of parts) for (const [n, x, y] of p.scrolls) { n.scrollLeft = x; n.scrollTop = y; }
+  s.classList.add('dayswipe');
+  Object.assign(daySwipe, { engaged: true, from: state.day, pic, dir: 0, w: s.clientWidth || 390 });
+  navDone = () => { daySwipe.on = false; daySwipeDone(false); }; // whatever else moves the page first puts this day back
+}
+/* the page `dx` px along; the live page is drawn anew when the finger crosses to the other side */
+function daySwipeTo(dx) {
+  const d = daySwipe, dir = dx < 0 ? 1 : dx > 0 ? -1 : d.dir || 1;
+  if (dir !== d.dir) {
+    const beside = dayBeside(d.from, dir), to = beside || d.from;
+    d.dir = dir; d.end = !beside; d.off = dir * d.w * (d.end ? 2 : 1); // no day beside this one: the live page (still this day) stays out of sight
+    if (!sameDay(state.day, to)) { state.day = to; render(); if (!d.engaged) return; }
+  }
+  d.dx = d.end ? dx * 0.3 : dx;
+  d.pic.style.transform = `translateX(${d.dx}px)`;
+  for (const el of dayParts()) el.style.transform = `translateX(${d.dx + d.off}px)`;
+}
+/* everything in place: on the new day, or back on the day it started from. Leaves `on` alone: the next swipe may have
+   begun while this one was still moving */
+function daySwipeDone(go) {
+  const d = daySwipe, s = $('screen');
+  navDone = null; d.engaged = false;
+  for (const an of d.anims) an.cancel(); d.anims = [];
+  for (const el of dayParts()) el.style.transform = '';
+  s.classList.remove('dayswipe');
+  if (!go && state.tab === 'day' && !sameDay(state.day, d.from)) { state.day = d.from; render(); }
+  if (d.pic) d.pic.remove(); d.pic = null; // last: until here it kept the page as long as it was, so nothing jumps
+}
+/* a flick, or more than 40 % of the width without moving back, goes to the other day; otherwise the page springs back */
+function daySwipeEnd(t, instant) {
+  const d = daySwipe; if (!d.on) return false;
+  d.on = false;
+  if (d.chart && !d.engaged) {
+    const dx = d.x - d.x0, dir = dx < 0 ? 1 : -1;
+    if (t - d.t0 > DAY_FLICK.ms || Math.abs(dx) < DAY_FLICK.px || Math.abs(dx) < 2 * Math.abs(d.y - d.y0) || !dayBeside(state.day, dir)) return false;
+    daySwipeGrab(); daySwipeTo(-dir); // from its place: the page did not move along with the finger
+  }
+  if (!d.engaged) return false;
+  const v = -d.dir * (d.x - d.trail[0].x) / Math.max(1, t - d.trail[0].t); // px per ms towards the other day, over the last moment
+  const go = !d.end && (d.chart || (v > 0.3 && Math.abs(d.dx) > 20) || (Math.abs(d.dx) > d.w * 0.4 && v > -0.3));
+  if (instant || !motionOk()) { daySwipeDone(go); return go; }
+  const to = go ? -d.dir * d.w : 0, opts = { duration: DAY_MOVE, easing: MOTION.pushEase, fill: 'both' };
+  const move = (el, a, b) => el.animate([{ transform: `translateX(${a}px)` }, { transform: `translateX(${b}px)` }], opts);
+  d.anims = [move(d.pic, d.dx, to), ...dayParts().map(el => move(el, d.dx + d.off, to + d.off))];
+  let done = false;
+  const finish = () => { if (done) return; done = true; clearTimeout(timer); daySwipeDone(go); };
+  const timer = setTimeout(finish, DAY_MOVE + 150); // in case the animation never ends (tab in the background)
+  d.anims[0].finished.then(finish, () => {});
+  navDone = finish;
+  return go;
+}
+function daySwipeCancel() { if (daySwipe.on && daySwipe.engaged) daySwipeDone(false); daySwipe.on = false; }
 {
   const phone = $('phone');
+  /* The next day takes the place of the node the finger started on (as fresh data can, halfway through a swipe). A touch
+     keeps going to that node, now out of the page, and no longer passes the phone: so it is heard there as well. */
+  let held = null;
+  const loose = {};
+  const letGo = () => { if (held) for (const type in loose) held.removeEventListener(type, loose[type]); held = null; };
+  const hold = node => { letGo(); held = node; for (const type in loose) node.addEventListener(type, loose[type], { passive: false }); };
   phone.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1) { swipeCancel(); return; }
+    if (e.touches.length !== 1) { swipeCancel(); daySwipeCancel(); return; }
+    hold(e.target);
     if (e.target && e.target.closest && e.target.closest('.wk-map, .wk-scrub')) { swipeCancel(); return; } // a map and its time bar keep the finger
-    swipeStart(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp);
+    const { clientX: x, clientY: y } = e.touches[0];
+    swipeStart(x, y, e.timeStamp);
+    // in a browser tab the left edge is Safari's own way back
+    if (useHistory && !NATIVE && x < 30) daySwipe.on = false; else daySwipeStart(e.target, x, y, e.timeStamp);
   }, { passive: true, capture: true });
-  phone.addEventListener('touchmove', e => {
-    if (!swipe.on) return;
-    if (e.touches.length !== 1) { swipeCancel(); return; }
-    if (swipeMove(e.touches[0].clientX, e.touches[0].clientY) && e.cancelable) e.preventDefault();
-  }, { passive: false, capture: true });
-  phone.addEventListener('touchend', e => { swipeEnd(e.timeStamp); }, true);
-  phone.addEventListener('touchcancel', swipeCancel, true);
+  const on = {};
+  on.touchmove = e => {
+    if (!swipe.on && !daySwipe.on) return;
+    if (e.touches.length !== 1) { swipeCancel(); daySwipeCancel(); return; }
+    const { clientX: x, clientY: y } = e.touches[0];
+    let mine = swipeMove(x, y);
+    if (mine) daySwipe.on = false; else mine = daySwipeMove(x, y, e.timeStamp); // down closes the sheet, sideways goes to another day: whichever comes first
+    if (mine && e.cancelable) e.preventDefault();
+  };
+  on.touchend = e => { letGo(); swipeEnd(e.timeStamp); daySwipeEnd(e.timeStamp); };
+  on.touchcancel = () => { letGo(); swipeCancel(); daySwipeCancel(); };
+  for (const type in on) {
+    phone.addEventListener(type, on[type], { passive: false, capture: true });
+    loose[type] = e => { if (!e.currentTarget.isConnected) on[type](e); };
+  }
   // the finger that swipes must not also scrub a chart it happened to start on
   phone.addEventListener('pointermove', e => { if (swipe.engaged) e.stopPropagation(); }, true);
 }
@@ -4483,7 +4603,7 @@ function runTests() {
     rainRow, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
-    sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
+    sunWords, swipe, swipeEnd, swipeMove, swipeStart, daySwipe, daySwipeStart, daySwipeMove, daySwipeEnd, dayBeside, hasDayPage, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
     weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
     placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,

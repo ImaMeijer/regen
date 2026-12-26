@@ -16,7 +16,7 @@ window.RegenTests = function runTests(R) {
     rainRow, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
-    sunWords, swipe, swipeEnd, swipeMove, swipeStart, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
+    sunWords, swipe, swipeEnd, swipeMove, swipeStart, daySwipe, daySwipeStart, daySwipeMove, daySwipeEnd, dayBeside, hasDayPage, tempColor, tempModel, tickStepHours, tintCover, TIP_GAP,
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
     weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
     placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,
@@ -1321,6 +1321,44 @@ window.RegenTests = function runTests(R) {
     } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.tab = saved.t; state.day = saved.d; nav.stack = saved.n; render(); }
   });
 
+  test('v68: op een dag naar links vegen is de volgende dag, naar rechts de vorige; over een grafiek alleen kort en snel', () => {
+    const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, t: state.tab, d: state.day, n: nav.stack };
+    try {
+      state.forecast = withDays(mkJson(), NOW, 52.37, 4.9); state.obs = null; state.ens = null; state.ecmwf = null;
+      nav.stack = []; state.tab = 'overview'; render();
+      ok(!daySwipeStart($('content'), 300, 200, 0), 'op Overzicht niet');
+      const days = weekDays().filter(hasDayPage).map(d => d.day); ok(days.length >= 2, 'uitgangspunt: minstens twee dagen');
+      ok(!dayBeside(days[0], -1), 'voor de eerste dag is er niets'); eq(dayBeside(days[0], 1).getTime(), days[1].getTime()); ok(!dayBeside(days[days.length - 1], 1), 'na de laatste ook niet');
+      $('content').querySelectorAll('.week-row.open')[0].click(); navSettle(); eq(state.tab, 'day');
+      const on = i => eq(state.day.toDateString(), days[i].toDateString(), 'dag'), first = $('title').textContent;
+      const clean = () => { ok(!$('phone').querySelector('.daypic'), 'geen plaatje over'); eq($('content').style.transform, ''); ok(!$('screen').classList.contains('dayswipe')); };
+      // een snelle veeg naar links: de volgende dag komt mee van rechts
+      ok(daySwipeStart($('title'), 300, 200, 0)); ok(!daySwipeMove(294, 200, 16), 'te klein'); ok(daySwipeMove(230, 203, 60)); ok(daySwipeMove(200, 204, 90));
+      const pic = $('screen').querySelector('.daypic'); ok(pic && [...pic.children].every(n => n.inert), 'de dag die je verlaat is een plaatje'); eq(pic.querySelector('h1').textContent, first);
+      eq(pic.style.transform, 'translateX(-90px)', 'volgt de vinger'); eq($('content').style.transform, `translateX(${daySwipe.w - 90}px)`, 'de volgende dag ligt ernaast'); eq($('title').textContent, pageTitle());
+      const urls = [...pic.querySelectorAll('svg *')].flatMap(n => [...n.attributes].flatMap(a => [...a.value.matchAll(/url\("?#([^)"]+)/g)].map(m => m[1])));
+      ok(urls.length && urls.every(u => pic.querySelector('#' + u)), 'het plaatje heeft zijn eigen kleurverlopen');
+      ok(daySwipeEnd(100, true)); on(1); clean(); eq(nav.stack.length, 1, 'nog steeds één blad boven Overzicht');
+      // langzaam en kort veert terug, langzaam en ver niet
+      ok(daySwipeStart($('title'), 100, 200, 0)); ok(daySwipeMove(170, 200, 900)); ok(daySwipeMove(171, 200, 1200)); ok(!daySwipeEnd(1300, true), 'kort en langzaam: terug'); on(1); clean();
+      ok(daySwipeStart($('title'), 10, 200, 0)); ok(daySwipeMove(20 + daySwipe.w * 0.5, 200, 900)); ok(daySwipeMove(21 + daySwipe.w * 0.5, 200, 1200)); ok(daySwipeEnd(1300, true), 'ver genoeg naar rechts: de vorige dag'); on(0); clean();
+      // voor de eerste dag geeft de pagina alleen mee; omhoog en omlaag is scrollen of sluiten
+      ok(daySwipeStart($('title'), 100, 200, 0)); ok(daySwipeMove(210, 200, 90)); ok(daySwipe.end); eq(daySwipe.dx, 30, 'een derde van de vinger'); ok(!daySwipeEnd(100, true)); on(0); clean();
+      ok(daySwipeStart($('title'), 300, 200, 0)); ok(!daySwipeMove(296, 230, 50)); ok(!daySwipeMove(200, 232, 90), 'eenmaal scrollen blijft scrollen'); ok(!daySwipeEnd(100, true)); on(0);
+      // een grafiek houdt de vinger om een uur te kiezen; alleen een korte, snelle veeg gaat naar de andere dag
+      const hit = $('content').querySelector('.chart .hit');
+      ok(daySwipeStart(hit, 300, 400, 0)); ok(!daySwipeMove(180, 402, 500), 'de grafiek volgt de vinger, niet de pagina'); ok(!daySwipeEnd(520, true), 'langzaam: een uur kiezen'); on(0); clean();
+      ok(daySwipeStart(hit, 300, 400, 0)); daySwipeMove(180, 402, 120); ok(daySwipeEnd(140, true), 'kort en snel: de volgende dag'); on(1); clean();
+      // de aanraking blijft bij het element waar ze begon, ook als dat met de vorige dag verdwijnt
+      if (typeof Touch === 'function' && typeof TouchEvent === 'function') {
+        const el = $('content').querySelector('.card-head');
+        const fire = (type, x) => { const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 }); el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [t], changedTouches: [t] })); };
+        fire('touchstart', 60); fire('touchmove', 90); ok(!el.isConnected, 'uitgangspunt: het element is weg'); fire('touchmove', 170);
+        eq($('screen').querySelector('.daypic').style.transform, 'translateX(100px)', 'volgt de vinger nog'); fire('touchmove', 60 + daySwipe.w); fire('touchend', 60 + daySwipe.w); navSettle(); on(0); clean();
+      }
+      ok(goBack()); eq(state.tab, 'overview'); navSettle();
+    } finally { navSettle(); state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.ecmwf = saved.c; state.tab = saved.t; state.day = saved.d; nav.stack = saved.n; render(); }
+  });
   test('v23: terugknop in de kop zegt waarheen; geen pijltjes op de dagen, de strook of de regenregel', () => {
     const saved = { f: state.forecast, o: state.obs, e: state.ens, c: state.ecmwf, t: state.tab, d: state.day, n: nav.stack };
     try {

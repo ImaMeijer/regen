@@ -359,6 +359,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .screen.snap { z-index: 2; scroll-behavior: auto; pointer-events: none; will-change: transform; }
 .screen.snap.over { z-index: 4; }
 .screen { transform-origin: 50% 0; } /* Overzicht gets smaller from its top edge, as a picture and as the live page */
+/* v68: from day to day. The day you leave is a picture inside the sheet, over the live page that is already the next
+   one; the grabber is the live one and stays where it is. */
+.daypic { position: absolute; left: 0; right: 0; top: 0; padding: 0 16px; pointer-events: none; }
+.daypic .loc-pill { visibility: hidden; }
+.dayswipe .daypic, .dayswipe #title, .dayswipe #subtitle, .dayswipe #sunline, .dayswipe #infoBtn, .dayswipe #content { will-change: transform; }
 /* the dim layer between Overzicht and a sheet */
 .scrim { position: absolute; inset: 0; z-index: 1; background: rgba(4, 8, 22, 0.42); opacity: 0; pointer-events: none; }
 .phone.has-sheet .scrim { opacity: 1; }
