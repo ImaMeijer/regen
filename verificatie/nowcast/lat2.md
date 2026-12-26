@@ -248,3 +248,20 @@ van de lat blijven voor beide modellen hetzelfde.
 
 **Op de server.** Ima besloot dezelfde dag dat beslisbomen en netwerk samen op de server gaan meedraaien, zonder dat de
 app het toont. Voor het tonen in de app is een apart besluit nodig.
+
+## Aanvulling van 26 december 2026: naar de app, eerst alleen voor Ima
+
+**Besluit van Ima, 26 december 2026** ("Ja, ga bouwen"), op dit voorstel van Claude van dezelfde dag:
+
+- **Beslisbomen en netwerk gaan samen de app in**, met de vaste menging van `menging.md`. Dat komt in de plaats van het
+  besluit van 21 december, dat alleen over de beslisbomen ging. De regels voor de staafjes blijven die van 21 december.
+- **Eerst alleen zichtbaar voor Ima** (`?eigen=1` in de app). Voor iedereen vanaf 7 januari 2027, als de dagelijkse controle
+  goed blijft; dan zijn er 14 dagen geteld. Het moment zelf is weer een besluit van Ima.
+- **Valt de toets van april tegen, dan gaat de app terug naar de KNMI-nowcast.** Alleen als het enkel misgaat op de
+  hoeveelheid regen (eis 3), blijft het model en worden de drempels daarna opnieuw bepaald. Dat waren de punten 3 en 4 van
+  het voorstel van 21 december.
+
+Nog open: punt 1 van dat voorstel (wat er gebeurt als een maandmeting onder de KNMI-nowcast uitkomt).
+
+**Wat dit voor de toets betekent.** Niets: beide modellen, de drempels, de dagen en de eisen blijven zoals ze zijn. Ima ziet
+nu wel wat de menging op nieuwe dagen zegt. Er wordt niets op grond daarvan veranderd.

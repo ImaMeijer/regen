@@ -36,6 +36,14 @@ Tonen in de app is ook dan een apart besluit van Ima.
   derde ontbrak, zegt het verslag niet. In één ronde ontbrak de KNMI-nowcast als bron. De eerste poging van de controle
   brak af op een verbroken verbinding met de server; de tweede, een minuut later, lukte. De dienst is vanochtend om
   10:50 (servertijd) opnieuw gestart, niet vanzelf, op hetzelfde moment als die verbroken verbinding.
+- **26 december 2026 (toelichting, met de hand):** de herstarts zijn verklaard. Op 25 december om 06:51 waren het de
+  automatische beveiligingsupdates, die alle diensten herstarten. Op 26 december om 10:50 en 11:52 zette Claude een nieuwe
+  versie neer, na een ja van Ima. De verbroken verbindingen lagen aan de laptop of het netwerk, niet aan de server; de
+  controle probeert het voortaan zelf opnieuw. Sinds de versie van 10:50 wordt HARMONIE pas na een ronde opgehaald: van
+  10:55 tot 11:44, met een nieuwe HARMONIE-run erbij, gebruikte het model zelf hoogstens 923 MB. De piek van het systeem
+  (1408 MB in die versie) viel bij het opstarten en telt ook gelezen bestanden mee, die vanzelf plaatsmaken.
+- **26 december 2026 (proef in de app):** sinds 11:53 rekent de dienst ook voor plekken die de app vraagt met
+  `?nowcast=eigen`; alleen Ima gebruikt dat. Een nieuwe plek krijgt een korte tussenronde van ±15 seconden.
 
 ## Lopende stand
 
