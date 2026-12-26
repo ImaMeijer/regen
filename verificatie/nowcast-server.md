@@ -28,35 +28,47 @@ Tonen in de app is ook dan een apart besluit van Ima.
 - **24 december 2026:** eerste geplande run, in de avond. Er is nog geen hele dag van gisteren, dus het ging over
   vandaag tot 17:30 UTC: 102 van 102 rondes gelukt; de drie nagerekende uitgiften (09:05, 13:15, 17:30) gelijk aan de
   server; geen bijzonderheden. Het geheugen piekte op 1358 MB van de 1500, zonder de grens te raken.
+- **25 december 2026:** over 24 december (UTC), de eerste dag die meetelt, vanaf 09:05: 179 van 179 rondes gelukt; de
+  drie nagerekende uitgiften (09:05, 16:30, 23:55) gelijk aan de server; geen bijzonderheden. De dienst is vanochtend
+  om 06:51 (servertijd) opnieuw gestart, niet vanzelf; de geheugenpiek van 1298 MB telt dus pas vanaf dat moment.
+- **26 december 2026:** over 25 december (UTC), de eerste hele dag: 288 van 288 rondes gelukt; de twee nagerekende
+  uitgiften (00:00, 11:55) gelijk aan de server. Het script rekende er dit keer twee na in plaats van drie; waarom de
+  derde ontbrak, zegt het verslag niet. In één ronde ontbrak de KNMI-nowcast als bron. De eerste poging van de controle
+  brak af op een verbroken verbinding met de server; de tweede, een minuut later, lukte. De dienst is vanochtend om
+  10:50 (servertijd) opnieuw gestart, niet vanzelf, op hetzelfde moment als die verbroken verbinding.
 
 ## Lopende stand
 
-_Bijgewerkt op 24 december 2026._
+_Bijgewerkt op 26 december 2026._
 
-- Nog niet te zeggen of het klaar is om te tonen: er is nog geen enkele hele dag geteld (0 van de minstens 14).
-- Rondes: sinds de herstelde start is er geen gemist (102 van 102 vandaag, 100 %). Deze dag telt pas mee als hij compleet is.
-- Server en laptop rekenen gelijk: alle 5 nagerekende uitgiften tot nu toe geven in 100 % van de uitspraken hetzelfde
-  (eis: 99,5 %); het grootste verschil in kans was 0,016.
-- De dienst is niet door geheugengebrek gestopt en niet herstart. De piek steeg wel van 1245 naar 1358 MB van de 1500:
-  de marge is 142 MB, dat blijft het punt om te volgen. De app bleef snel (antwoord in 7 ms).
+- Nog niet te zeggen of het klaar is om te tonen: er zijn 2 dagen geteld van de minstens 14.
+- Rondes: 467 van 467 gelukt (100 %, eis 99 %). Op 25 december alle 288; in één ronde ontbrak de KNMI-nowcast als
+  bron, de ronde zelf gaf wel een bruikbare uitkomst.
+- Server en laptop rekenen gelijk: alle 9 nagerekende uitgiften tot nu toe geven in 100 % van de uitspraken hetzelfde
+  (eis: 99,5 %); het grootste verschil in kans was gisteren 0,001. Er zijn dit keer twee uitgiften nagerekend in
+  plaats van drie.
+- De dienst is niet door geheugengebrek gestopt en niet vanzelf herstart. Hij is wel vanochtend om 10:50 opnieuw
+  gestart, precies toen de eerste poging van de controle haar verbinding met de server verloor. Zeker is alleen dat
+  die twee samenvielen; of iemand de dienst opnieuw startte of de server zelf even opnieuw opkwam, is vanuit de
+  controle niet te zien. De piek sinds die start is 1342 MB van de 1500 (marge 158 MB). De app bleef snel (antwoord
+  in 6 ms).
 
-**Dag: 2026-12-24 (UTC), nog niet compleet**
+**Dag: 2026-12-25 (UTC)**
 
 **Oordeel: in orde.**
 
-- Rondes: 102 van 102 vanaf 09:05; geen gemist
-- Rekentijd: middelste 34 s, langste 44 s. Klaar na het radarbeeld: middelste 2.1 min, langste 5.2 min.
-- Zonder hoogte: 0, HARMONIE: 0, KNMI-nowcast: 0, bruikbare uitkomst: 0. HARMONIE-run hoogstens 3.6 uur oud.
-- De dienst: active, sinds Thu 2026-12-24 10:09:19 CET, 0 keer vanzelf herstart; geheugen nu 634 MB, piek 1358 MB van de 1500; tegen de grens gelopen: 0 keer, gestopt door geheugengebrek: 0 keer.
-- Laatste ronde: 2026-12-24T17:32:12Z (loopt). Verzoeken aan het KNMI sinds de start: 182.
-- De server: 1979 MB geheugen vrij, 48 GB schijf vrij; de app antwoordt 200 in 7 ms; regen-backend 0 en regen-modellen 0 keer vanzelf herstart.
+- Rondes: 288 van 288; geen gemist
+- Rekentijd: middelste 23 s, langste 32 s. Klaar na het radarbeeld: middelste 1.9 min, langste 7.1 min.
+- Zonder hoogte: 0, HARMONIE: 0, KNMI-nowcast: 1, bruikbare uitkomst: 0. HARMONIE-run hoogstens 3.7 uur oud.
+- De dienst: active, sinds Sat 2026-12-26 10:50:55 CET, 0 keer vanzelf herstart; geheugen nu 708 MB, piek 1342 MB van de 1500; tegen de grens gelopen: 0 keer, gestopt door geheugengebrek: 0 keer.
+- Laatste ronde: 2026-12-26T09:52:22Z (loopt). Verzoeken aan het KNMI sinds de start: 55.
+- De server: 2081 MB geheugen vrij, 48 GB schijf vrij; de app antwoordt 200 in 6 ms; regen-backend 0 en regen-modellen 0 keer vanzelf herstart.
 
-Nagerekend op de laptop, 3 uitgiften:
+Nagerekend op de laptop, 2 uitgiften:
 
 | Uitgifte (UTC) | Bomen: zelfde uitspraak | grootste verschil in kans | Samen: zelfde uitspraak | grootste verschil in kans | Nat |
 |---|---|---|---|---|---|
-| 2026-12-24 09:05 | 100,0 % | 0,002 | 100,0 % | 0,001 | 18 % |
-| 2026-12-24 13:15 | 100,0 % | 0,016 | 100,0 % | 0,009 | 18 % |
-| 2026-12-24 17:30 | 100,0 % | 0,008 | 100,0 % | 0,006 | 50 % |
+| 2026-12-25 00:00 | 100,0 % | 0,001 | 100,0 % | 0,001 | 0 % |
+| 2026-12-25 11:55 | 100,0 % | 0,000 | 100,0 % | 0,000 | 0 % |
 
-- Stand sinds 24 december: 0 dagen, 0 van 0 rondes gelukt; 5 van de 5 nagerekende uitgiften gelijk.
+- Stand sinds 24 december: 2 dagen, 467 van 467 rondes gelukt (100,0 %); 9 van de 9 nagerekende uitgiften gelijk.

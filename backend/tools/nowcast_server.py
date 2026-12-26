@@ -224,13 +224,23 @@ def invoer() -> None:
 
 # ---------------------------------------------------------------- op de laptop: rekent de server hetzelfde?
 def ssh(command: str) -> bytes:
-    """Een leesopdracht op de server. Het adres komt nooit in de uitvoer: de repo is openbaar."""
+    """Een leesopdracht op de server. Het adres komt nooit in de uitvoer: de repo is openbaar. Valt de verbinding weg (de
+    laptop komt net uit de slaapstand), dan nog twee keer opnieuw."""
     host = open(lv.na.SERVER_FILE, encoding='utf-8').read().strip()
-    r = subprocess.run(['ssh', '-i', lv.na.SSH_KEY, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', host, command], capture_output=True, timeout=120)
-    if r.returncode:
-        text = r.stderr.decode(errors='replace').strip().replace(host, 'SERVER').replace(host.split('@')[-1], 'SERVER')
-        raise RuntimeError(f'de server gaf een fout ({r.returncode}): {text[-300:]}')
-    return r.stdout
+    for wait in (15, 30, None):
+        try:
+            r = subprocess.run(['ssh', '-i', lv.na.SSH_KEY, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=10',
+                                host, command], capture_output=True, timeout=60)
+            code, text = r.returncode, r.stderr.decode(errors='replace').strip()
+        except subprocess.TimeoutExpired:                      # de melding van Python zelf noemt het adres
+            code, text = 255, 'geen antwoord binnen een minuut'
+        if code == 0:
+            return r.stdout
+        if code != 255 or wait is None:                        # 255: de verbinding, niet de opdracht
+            break
+        time.sleep(wait)
+    text = text.replace(host, 'SERVER').replace(host.split('@')[-1], 'SERVER')
+    raise RuntimeError(f'de server gaf een fout ({code}): {text[-300:]}')
 
 
 def stamp(x: str) -> int:

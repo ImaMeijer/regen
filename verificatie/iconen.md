@@ -1,5 +1,8 @@
 # Verificatie weericoontjes (dunne bewolking)
 
+> **Afgesloten op 24 december 2026.** De vraag of de icoonregels van versie 37 beter zijn dan die van versie 36 is beantwoord: ja. Over 33 dagen (19 november t/m 21 december) had nieuw per uur 115 tegen 105 van 211 goed bij HARMONIE en 143 tegen 118 van 209 bij ECMWF; waar ze bij HARMONIE verschilden, had nieuw 12 keer gelijk en oud 2 keer. Het dagicoon van HARMONIE maakte geen verschil van betekenis (20 tegen 21 van 33). De grenzen blijven zoals ze zijn. Niet getoetst: een sluierdag na 1 december, en andere stations dan Schiphol.
+> Wat de meeste uren kost is de bewolking van HARMONIE zelf. Daarover gaat de opvolger: `bewolking.md`.
+
 Dagelijkse check van de icoonregel `forecastKind` (app.js, versie 20) tegen waarnemingen, 6 t/m 12 november 2026.
 De taak `regen-iconen-check` vult dit bestand; per dag één sectie, onderaan een lopende stand.
 
