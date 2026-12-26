@@ -169,6 +169,12 @@ Wat de API levert, in de vorm van Open-Meteo, zodat de app het leest zoals hij O
 
 - `GET /v1/point?lat=52.37&lon=4.90` → JSON met `nowcast` (vakjes `start` + `mmh`), `observations` (stations met
   afstand), `warnings` (`active`) en `past`, elk met bestand en tijden; `null` voor een bron die er niet is.
+  - `&nowcast=eigen` (proef, sinds 26 december 2026): de vakjes met het eigen model erin (`regen_backend/eigen.py`).
+    `nowcast.model` noemt het radarbeeld waar het model op rekende, of is `null` zolang de KNMI-nowcast er staat: bij een
+    nieuwe plek de eerste minuten, buiten Nederland met 30 km rand, zonder HARMONIE of stations, en als de uitkomst ouder
+    is dan 15 minuten. Standaard geeft de server de KNMI-nowcast. Voor iedereen aanzetten:
+    `Environment=REGEN_NOWCAST=eigen` in `deploy/regen-backend.service`, dan `deploy.sh`; `&nowcast=knmi` geeft dan nog
+    steeds de KNMI-nowcast. Terugzetten: de regel weghalen.
   Coördinaten worden op 3 decimalen afgerond (±100 m). `Cache-Control: max-age=60`, CORS open voor GET.
   - `past`: `hours` (de 26 hele uren vóór het lopende uur, UTC, oudste eerst: genoeg voor vandaag vanaf middernacht,
     ook op de dag van 25 uur), `radar.mm` (gemeten mm per uur op de plek, `null` zonder som) en `stations` (binnen
@@ -219,8 +225,11 @@ binnen via een MQTT-melding en vraagt de server bij het starten alleen één kee
 - **Firewall:** binnen alleen SSH (ufw). De backend luistert alleen op `127.0.0.1:8080`. De buitenwereld komt via **Cloudflare Tunnel** (`cloudflared`, tunnel `regen-api`, configuratie in `/etc/cloudflared/config.yml`), dus er staan geen webpoorten open en HTTPS regelt Cloudflare. DNS: `api.regenapp.nl` is een CNAME naar de tunnel, in de Cloudflare-zone van regenapp.nl.
 - **Service:** `regen-backend` (systemd, `deploy/regen-backend.service`), draait als gebruiker `regen` en mag alleen in `/var/lib/regen` schrijven. Daarnaast `regen-modellen` (`deploy/regen-modellen.service`, fase 2): de modelverwerking, met lagere prioriteit (Nice 10, schijf "idle") en geheugen tot 1,6 GB (zacht) en 2,5 GB (hard); `deploy.sh` zet en herstart ze allebei. Let op: een herstart onderbreekt een ECMWF-run die bezig is (±25 minuten), die begint dan opnieuw. De sleutels staan in `/etc/regen/regen.env` (alleen root en `regen`); vervangen kan met `regen-sleutels` op de server.
 - **Eigen regenmodel, op proef** (sinds 24 december 2026): de dienst `regen-nowcast` (`tools/nowcast_server.py`) rekent na
-  elk radarbeeld de beslisbomen en het netwerk voor de 52 stations van de toets en een aantal vaste, willekeurige plekken.
-  **De app toont dit niet** en de andere diensten weten er niet van. Hij heeft eigen code (`/opt/regen/nowcast`), eigen
+  elk radarbeeld de beslisbomen en het netwerk voor de 52 stations van de toets, een aantal vaste, willekeurige plekken en
+  de plekken die de app vraagt. **De app toont dit alleen met `?eigen=1`** (proef). De twee diensten wisselen twee kleine
+  bestanden uit in `/run`, dus in het geheugen: `regen-backend` zet er de gevraagde radarvakjes van 1 km in (hoogstens 250,
+  twee uur lang, zonder iets over wie het vroeg), `regen-nowcast` de klassen per vakje. Er komt geen plek op schijf. Valt
+  `regen-nowcast` uit, dan toont de app vanzelf de KNMI-nowcast. Hij heeft eigen code (`/opt/regen/nowcast`), eigen
   software (`/opt/regen/venv-nowcast`, versies in `deploy/nowcast-eisen.txt`) en een eigen datamap
   (`/var/lib/regen/nowcast`): `status.json` (laatste ronde, rekentijd, geheugen, tellingen) en per dag
   `uitkomst/JJJJMMDD.jsonl.gz` met de kansen, de klassen en de KNMI-nowcast op de stations. Radar, metingen en

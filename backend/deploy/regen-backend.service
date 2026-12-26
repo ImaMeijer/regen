@@ -9,6 +9,11 @@ Group=regen
 WorkingDirectory=/opt/regen
 EnvironmentFile=/etc/regen/regen.env
 Environment=REGEN_DATA_DIR=/var/lib/regen
+# het eigen model (regen_backend/eigen.py): de gevraagde radarvakjes voor regen-nowcast, alleen in het geheugen (/run)
+RuntimeDirectory=regen-backend
+RuntimeDirectoryMode=0700
+Environment=REGEN_PLEKKEN=/run/regen-backend/plekken.json REGEN_UITKOMST=/run/regen-nowcast/uitkomst.json
+# iedereen het eigen model laten zien: REGEN_NOWCAST=eigen (pas na het besluit van Ima)
 # alleen op de server zelf; de buitenwereld komt via cloudflared
 ExecStart=/opt/regen/venv/bin/python -m regen_backend serve --host 127.0.0.1 --port 8080
 Restart=always

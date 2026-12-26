@@ -11,7 +11,12 @@ bouwplan "live zetten", met de vastgezette menging van verificatie/nowcast/mengi
 De dienst staat los van de app: hij leest de bestanden die regen-backend al ophaalt (radar, 10-minutenmetingen,
 KNMI-nowcast) en haalt zelf alleen de hoogte van de buien en de HARMONIE-velden op. Valt hij om, dan merkt de app niets.
 Hij rekent voor de 52 stations van de toets en voor een aantal vaste, willekeurige plekken in Nederland. Die extra
-plekken zijn er alleen om de belasting te meten; ze worden niet bewaard en er komt geen plek van een gebruiker aan te pas.
+plekken zijn er alleen om de belasting te meten; ze worden niet bewaard.
+
+Sinds 26 december 2026 rekent hij ook voor de plekken die de app vraagt (stap L4, regen_backend/eigen.py). regen-backend
+zet de gevraagde radarvakjes van 1 km in REGEN_PLEKKEN, deze dienst zet de klassen in REGEN_UITKOMST. Beide staan in /run,
+dus in het geheugen: geen plek van een gebruiker komt op schijf, in het logboek of in uitkomst/. Een nieuwe plek komt
+meteen aan de beurt (een korte tussenronde), en telt daarna twee uur lang elke ronde mee.
 
 Per uitgifte een regel JSON in uitkomst/JJJJMMDD.jsonl.gz (elke regel een eigen gzip-deel, dus gewoon te lezen met
 gzip.open): per station de kansen van bomen, netwerk en menging in duizendsten, de klassen en de KNMI-nowcast. Zonder
@@ -39,6 +44,10 @@ BACKEND = os.environ.get('REGEN_BACKEND_DATA', '/var/lib/regen')      # de datam
 FM = ('radar_forecast', '2.0', 'RAD_NL25_RAC_FM_{:%Y%m%d%H%M}.h5')
 GRACE = 420                     # zo lang laten we een bestand aan regen-backend over voordat we het zelf vragen
 WAIT_FM = 330                   # zo lang na de tijd van het radarbeeld wachten we op de KNMI-nowcast
+PLEKKEN = os.environ.get('REGEN_PLEKKEN', '')          # de vakjes die de app vraagt (regen-backend schrijft)
+UITKOMST = os.environ.get('REGEN_UITKOMST', '')        # de klassen per vakje (regen-backend leest)
+MAX_ASKED = 250                 # hoogstens zoveel gevraagde vakjes per ronde, de laatst gevraagde eerst
+ASKED_FOR = 7200                # zo lang na de laatste vraag rekent een vakje mee
 BUDGET = 240                    # zo lang begint het narekenen op de laptop aan een volgende uitgifte (de taak heeft 10 minuten)
 STUCK = 600                     # duurt een ronde langer dan dit, dan stopt de dienst en start systemd hem opnieuw
 MODELS = ('bomen', 'netwerk', 'samen')
@@ -78,11 +87,11 @@ class Server(lv.Engine):
         s = stations()
         self.fixed = [tuple(c) for c in s['cellen']]
         rows, cols = np.nonzero(self.area)
-        for j in np.random.default_rng(24).permutation(len(rows))[:extra]:
-            self.fixed.append((int(rows[j]), int(cols[j])))
+        self.fill = [(int(rows[j]), int(cols[j])) for j in np.random.default_rng(24).permutation(len(rows))[:extra]]
         self.n_stations, self.plek = len(s['cellen']), list(zip(s['lat'], s['lon']))
         self.counts = {'gerekend': 0, 'mislukt': 0, 'zonder_hoogte': 0, 'niet_bruikbaar': 0}
         self.started, self.busy, self.done = lv.iso(int(time.time())), None, None
+        self.fetching, self.tried = False, set()
         self.har.fetch = self.after_round(self.har.fetch)
 
     def newest(self) -> int:
@@ -104,12 +113,63 @@ class Server(lv.Engine):
         slots = [nc.point(la, lo) for la, lo in self.plek]
         return {'eerste': slots[0][0]['start'].isoformat().replace('+00:00', 'Z'), 'mmh': [[x['mmh'] for x in s] for s in slots]}
 
+    def asked(self) -> list:
+        """De vakjes die de app de afgelopen twee uur vroeg, het laatst gevraagde eerst; alleen waar het model geldt."""
+        try:
+            with open(PLEKKEN, encoding='utf-8') as fh:
+                rows = sorted(json.load(fh), key=lambda x: -x[2])
+            return [(r, c) for r, c, at in rows if time.time() - at < ASKED_FOR and 0 <= r < self.area.shape[0]
+                    and 0 <= c < self.area.shape[1] and self.area[r, c]][:MAX_ASKED]
+        except (OSError, ValueError, TypeError, IndexError):   # geen bestand: niemand vroeg iets
+            return []
+
+    def cells_now(self) -> list:
+        """De stations, de gevraagde vakjes, en opvulling tot de belasting die op 24 december is gemeten."""
+        out = list(dict.fromkeys(self.fixed + self.asked()))
+        have = set(out)
+        return out + [c for c in self.fill if c not in have][:max(0, len(self.fixed) + len(self.fill) - len(out))]
+
+    def publish(self, t: int) -> None:
+        """De klassen van de menging voor de gevraagde vakjes. Een vakje zonder bruikbare uitkomst staat er niet in: dan
+        toont de app de KNMI-nowcast."""
+        if not UITKOMST:
+            return
+        res = {c: self.results.get(c) for c in self.asked()}
+        out = {'t': t, 'gerekend': int(time.time()), 'minuten': lv.kk.LEADS, 'gewoon': self.model.mix['gewone_mmu'],
+               'cellen': {f'{r},{c}': x['klasse']['samen'].tolist() for (r, c), x in res.items() if x and x['ok'] and x['t'] == t}}
+        try:
+            with open(UITKOMST + '.part', 'w', encoding='utf-8') as fh:
+                json.dump(out, fh, separators=(',', ':'))
+            os.replace(UITKOMST + '.part', UITKOMST)
+        except OSError as e:
+            lv.say(f'de uitkomst voor de app is niet geschreven: {e!r}')
+
+    def between(self) -> None:
+        """Een korte ronde voor vakjes die er na de laatste ronde bij kwamen. Niet als er net HARMONIE binnenkomt (geheugen),
+        en niet als het volgende radarbeeld er zo is: dan komen ze in de gewone ronde."""
+        t = self.t
+        if not self.results or self.fetching or time.time() - t > 330:
+            return
+        new = [c for c in self.asked() if c not in self.results and c not in self.tried]
+        if not new:
+            return
+        self.tried.update(new)
+        self.busy = time.time()
+        try:
+            self.compute(t, new)
+            self.publish(t)
+            self.counts['tussenrondes'] = self.counts.get('tussenrondes', 0) + 1
+        except Exception as e:  # noqa: BLE001 - dan komen ze in de volgende ronde
+            lv.say(f'tussenronde mislukt: {e!r}')
+        self.tidy()
+        self.busy = None
+
     def keep(self, t: int) -> None:
-        res = [self.results[c] for c in self.fixed[:self.n_stations]]
+        res = [self.results[c] for c in self.fixed]
         ok = [r['ok'] for r in res]
         self.counts['niet_bruikbaar'] += not any(ok)
         self.counts['zonder_hoogte'] += self.status['bronnen']['hoogte'] is None
-        line = {'t': lv.iso(t), 'gerekend': self.status['gerekend'], 'bronnen': self.status['bronnen'], 'plekken': len(self.fixed),
+        line = {'t': lv.iso(t), 'gerekend': self.status['gerekend'], 'bronnen': self.status['bronnen'], 'plekken': self.status['plekken'],
                 'ophalen_s': self.status['ophalen_s'], 'rekenen_s': self.status['rekenen_s'], 'ok': [int(x) for x in ok],
                 'kans': {k: {thr: [[round(1000 * v) for v in r['kans'][k][thr]] for r in res] for thr in ('0.1', '1.0')} for k in MODELS},
                 'klasse': {k: [r['klasse'][k].tolist() for r in res] for k in ('bomen', 'samen')}, 'knmi': self.knmi(t)}
@@ -140,7 +200,11 @@ class Server(lv.Engine):
             end = time.time() + 330
             while time.time() < end and self.done and (self.busy or time.time() - self.done > 150):
                 time.sleep(1)
-            return fetch(run_t)
+            self.fetching = True
+            try:
+                return fetch(run_t)
+            finally:
+                self.fetching = False
         return wait
 
     def guard(self) -> None:
@@ -157,18 +221,20 @@ class Server(lv.Engine):
         while True:
             t = self.newest()
             if t <= self.t or time.time() - t > lv.MAX_AGE:
+                self.between()
                 time.sleep(2)
                 continue
             self.t = t
             self.busy = time.time()
             try:
-                self.results = {}
+                self.results, self.tried = {}, set()
                 for k in range(3):                             # meteen lezen: regen-backend bewaart maar drie metingen
                     o = t - t % 600 - k * 600
                     if os.path.exists(os.path.join(BACKEND, lv.OBS[0], lv.OBS[2].format(lv.utc(o)))):
                         self.files.get(lv.OBS, o, lv.parse_obs)
-                self.compute(t, self.fixed)
+                self.compute(t, self.cells_now())
                 if self.results:
+                    self.publish(t)                            # eerst de app, want keep wacht op de KNMI-nowcast
                     self.keep(t)
                     self.counts['gerekend'] += 1
                 else:

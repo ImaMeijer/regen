@@ -1,9 +1,10 @@
-# Beslisbomen en netwerk samen, elke 5 minuten, zonder dat de app het toont (24 december 2026, tools/nowcast_server.py).
+# Beslisbomen en netwerk samen, elke 5 minuten (24 december 2026, tools/nowcast_server.py). Sinds 26 december ook voor de
+# plekken die de app vraagt met ?nowcast=eigen.
 # Staat los van de app: eigen code (/opt/regen/nowcast), eigen software (/opt/regen/venv-nowcast), eigen datamap.
 # deploy.sh raakt hem niet aan; neerzetten en bijwerken gaat met deploy/nowcast-uitrollen.sh.
 # Weghalen: systemctl disable --now regen-nowcast
 [Unit]
-Description=Regen-nowcast (eigen model voor de regen van de komende twee uur, draait mee zonder dat de app het toont)
+Description=Regen-nowcast (eigen model voor de regen van de komende twee uur)
 After=network-online.target regen-backend.service
 Wants=network-online.target
 StartLimitIntervalSec=1800
@@ -16,6 +17,10 @@ WorkingDirectory=/opt/regen/nowcast/backend
 EnvironmentFile=/etc/regen/regen.env
 Environment=REGEN_DATA_DIR=/var/lib/regen/nowcast
 Environment=REGEN_BACKEND_DATA=/var/lib/regen
+# de gevraagde vakjes en de uitkomst voor de app (regen_backend/eigen.py), alleen in het geheugen (/run)
+RuntimeDirectory=regen-nowcast
+RuntimeDirectoryMode=0700
+Environment=REGEN_PLEKKEN=/run/regen-backend/plekken.json REGEN_UITKOMST=/run/regen-nowcast/uitkomst.json
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR=/tmp OMP_NUM_THREADS=2
 # grote tussenresultaten gaan meteen terug naar het systeem: piek 1,1 GB, in rust 0,45 GB (gemeten op 24 december 2026)
 Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=16777216

@@ -6,7 +6,11 @@ sunshine weighted within 40 km) and the warnings that cover its point.
 
 `past` (fase 2): the whole hours before the current one (PAST_HOURS, enough for today since midnight), with the
 measured radar at the point in mm per hour and, per station within STATION_KM, its hourly values as lists aligned
-with `hours`. The app picks from these with the same rules as for now."""
+with `hours`. The app picks from these with the same rules as for now.
+
+?nowcast=eigen (26 December 2026, not on by default): the bars of the next two hours with the own model in them
+(eigen.py); nowcast.model then says from which radar image, or is null as long as the KNMI nowcast is shown.
+REGEN_NOWCAST=eigen makes that the default for everyone; ?nowcast=knmi always gives the KNMI nowcast."""
 from __future__ import annotations
 
 import contextlib
@@ -24,6 +28,7 @@ from starlette.routing import Route
 
 from . import ecmwf, harmonie
 from .beheer import version
+from .eigen import OwnNowcast
 from .knmi import DEPRECATION_FILE, read_deprecations
 from .history import HOUR, HOURLY_FIELDS, History, past_hours
 from .store import Store, utcnow
@@ -56,7 +61,8 @@ def _round(v, nd=1):
     return None if v is None else round(v, nd)
 
 
-def point_json(store: Store, lat: float, lon: float, now: dt.datetime | None = None, history: History | None = None) -> dict:
+def point_json(store: Store, lat: float, lon: float, now: dt.datetime | None = None, history: History | None = None,
+               own: OwnNowcast | None = None) -> dict:
     now = now or utcnow()
     out = {'version': API_VERSION, 'lat': lat, 'lon': lon, 'generated': iso(now), 'attribution': ATTRIBUTION,
            'nowcast': None, 'observations': None, 'warnings': None, 'past': None}
@@ -68,6 +74,12 @@ def point_json(store: Store, lat: float, lon: float, now: dt.datetime | None = N
             out['nowcast'] = {'source': SOURCE_NAMES['nowcast'], 'file': e.filename, 'issued': iso(e.data_time),
                               'fetched': iso(e.fetched), 'step_minutes': 5,
                               'slots': [{'start': iso(s['start']), 'mmh': s['mmh']} for s in slots]}
+            if own:
+                cell = e.value.grid.cell(lat, lon)
+                own.ask(cell, now.timestamp())
+                slots, t = own.slots(cell, slots, now.timestamp())
+                out['nowcast']['slots'] = [{'start': iso(s['start']), 'mmh': s['mmh']} for s in slots]
+                out['nowcast']['model'] = None if t is None else {'name': 'eigen', 'radar': iso(dt.datetime.fromtimestamp(t, dt.timezone.utc))}
 
     e = store.get('observations')
     if e:
@@ -121,8 +133,9 @@ def model_status(model_stores: dict, now: dt.datetime) -> dict:
 
 
 def create_app(store: Store, on_startup=None, history: History | None = None, model_stores: dict | None = None,
-               data_dir: str | None = None) -> Starlette:
+               data_dir: str | None = None, own: OwnNowcast | None = None) -> Starlette:
     model_stores = model_stores or {}
+    own_default = os.environ.get('REGEN_NOWCAST', 'knmi') == 'eigen'
 
     def coords(req: Request):
         return _coord(req, 'lat', -90, 90), _coord(req, 'lon', -180, 180)
@@ -233,7 +246,9 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
         lat, lon = _coord(req, 'lat', -90, 90), _coord(req, 'lon', -180, 180)
         if lat is None or lon is None:
             return JSONResponse({'error': 'lat en lon nodig, in graden'}, status_code=400, headers=CORS)
-        return JSONResponse(point_json(store, lat, lon, history=history),
+        which = req.query_params.get('nowcast')
+        use = which == 'eigen' or (own_default and which != 'knmi')
+        return JSONResponse(point_json(store, lat, lon, history=history, own=own if use else None),
                             headers={**CORS, 'Cache-Control': 'public, max-age=60'})
 
     async def health(req: Request):
@@ -261,6 +276,8 @@ def create_app(store: Store, on_startup=None, history: History | None = None, mo
             body['history'] = history.coverage(now)
         if models is not None:
             body['models'] = models
+        if own:  # the own model; without it the bars show the KNMI nowcast, so not part of ok
+            body['eigen_model'] = own.status(now.timestamp())
         # what the KNMI said will go away (the X-KNMI-Deprecation header, knmi.py); a notice, not part of ok
         gone = read_deprecations(os.path.join(data_dir, DEPRECATION_FILE)) if data_dir else {}
         if gone:

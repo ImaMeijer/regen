@@ -98,8 +98,9 @@ def main() -> None:
 
     import uvicorn
     # no access log: a request line holds the user's position, and the server does not keep positions
+    from .eigen import from_env
     from .models import stores
-    uvicorn.run(create_app(store, startup, history, stores(s.data_dir), data_dir=s.data_dir), host=args.host, port=args.port, log_level='info', proxy_headers=True,
+    uvicorn.run(create_app(store, startup, history, stores(s.data_dir), data_dir=s.data_dir, own=from_env()), host=args.host, port=args.port, log_level='info', proxy_headers=True,
                 access_log=False)
 
 

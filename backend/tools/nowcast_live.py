@@ -54,6 +54,7 @@ import nowcast_kenmerken as kk  # noqa: E402
 import nowcast_kern as nk  # noqa: E402
 import nowcast_menging as mix  # noqa: E402
 import nowcast_netwerk as nn  # noqa: E402
+from regen_backend.eigen import own_mmh  # noqa: E402
 from regen_backend.knmi import KnmiError, OpenDataClient  # noqa: E402
 
 UTC = dt.timezone.utc
@@ -349,19 +350,10 @@ class Model:
 
 
 def merge(slots: list[dict], t: int, cls, mix_: dict) -> list[dict]:
-    """De staafjes van het KNMI met de klassen van het model erin (zie boven)."""
-    out = []
-    for s in slots:
-        end = int(dt.datetime.fromisoformat(s['start'].replace('Z', '+00:00')).timestamp()) + nk.STEP
-        lead, v = (end - t) / 60, s['mmh']
-        if not 15 < lead <= 120 or v is None:
-            out.append(s)
-            continue
-        c = int(cls[int(np.argmin(np.abs(np.array(kk.LEADS) - lead)))])
-        have = 2 if v >= 1 else 1 if v >= 0.1 else 0
-        new = v if have == c else 0.0 if c == 0 else mix_['gewone_mmu']['licht' if c == 1 else 'vanaf1']
-        out.append({**s, 'mmh': new})
-    return out
+    """De staafjes van het KNMI met de klassen van het model erin (zie boven). De regel staat in regen_backend/eigen.py,
+    zodat de app-server en de laptop precies hetzelfde doen."""
+    return [{**s, 'mmh': own_mmh(s['mmh'], dt.datetime.fromisoformat(s['start'].replace('Z', '+00:00')).timestamp() + nk.STEP, t, cls,
+                                 kk.LEADS, mix_['gewone_mmu'])} for s in slots]
 
 
 # ---------------------------------------------------------------- live
