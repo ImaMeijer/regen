@@ -939,3 +939,16 @@ Op verzoek van Ima (26 december 2026): op de pagina van een dag naar links vegen
 - **De dag die je verlaat is een plaatje** (`.daypic`, `pictureOf`); de echte pagina is dan al de volgende dag. Het element waar de vinger op begon is daarmee weg: de aanraking wordt ook op dat element zelf gevolgd, anders blijft de pagina halverwege hangen.
 - Hersteld: in een plaatje van een pagina verloor de temperatuurlijn haar kleurverloop zodra de echte pagina opnieuw getekend werd. Info zegt nu ook dat een gekozen uur blijft staan (sinds versie 66).
 - Cache v68. Zelftests: 126.
+
+## Versie 72: plaatsen kiezen en favorieten
+
+Op verzoek van Ima (26 december 2026): "Je kan een locatie typen en dan op het vinkje drukken en dan gebeurt er niks". Gekozen uit drie klikbare voorstellen: de lijst met het weer erbij.
+
+- **Wat er mis was.** Het vinkje boven een iPhone-toetsenbord sluit alleen het toetsenbord; zoeken begon pas met de blauwe toets. En PDOK (`free`) vindt niets bij een half getypte naam.
+- **Zoeken terwijl je typt.** Vanaf twee letters, 0,2 seconde na de laatste, via `suggest` van PDOK. De treffers blijven staan als het toetsenbord weggaat. Namen die beginnen met wat je typte staan bovenaan (`sortHits`), zonder te letten op accenten, hoofdletters en de krul die een iPhone van een apostrof maakt. Plaatsen houden hun officiële naam ('s-Gravenhage), een keuze van Ima.
+- **Favorieten** (`regen.favs`, alleen op het toestel, hoogstens `FAVS_MAX` = 12): de ster achter een plaats bewaart hem of haalt hem weg. Een ster die je weghaalt laat de rij staan tot je de lijst sluit, om een vergissing terug te draaien. De plaats op het scherm staat onder "Nu in beeld" zolang ze geen favoriet is.
+- **Het weer per plaats** (`placeWeather`): temperatuur, weerbeeld en de regenzin van nu, met precies de regels van Overzicht. Daarvoor staat de andere plaats heel even in `state` (`withPlace`); de zin van de regenregel is losgemaakt (`rainWords`). Per favoriet drie verzoeken (samen ongeveer 25 KB) als de lijst opent, daarna 5 minuten bewaard. Met 12 favorieten blijft dat onder de grens van Cloudflare (60 verzoeken per 10 seconden). Met het eigen model aan komen ook de favorieten op de lijst van plekken die de server doorrekent (hoogstens 250, `eigen.py`).
+- **"Mijn locatie"** is de bovenste rij, in plaats van "Volg mijn locatie"; volgen werkt zoals het was. Staat het uit, dan staat het weer waar je bent er toch bij als je de app eerder toestemming gaf (`hereLook`). Zonder toestemming vraagt het openen van de lijst nergens om.
+- **Het blad** heeft één hoogte met het zoekveld bovenaan, en opent het toetsenbord niet meer vanzelf (met een muis staat de cursor wel in het veld). Achter het toetsenbord van een iPhone krijgt de lijst ruimte aan het eind (`--kb`). Escape sluit het.
+- Info heeft een vraag "Hoe kies en bewaar ik plaatsen?". De privacyverklaring zegt erbij dat wat je typt al tijdens het typen naar PDOK gaat, en dat het openen van de lijst het weer van je favorieten en van je eigen plek ophaalt.
+- Getest in de browser op telefoonformaat, met een nagemaakte positie; nog niet op een iPhone. Cache v72. Zelftests: 131.

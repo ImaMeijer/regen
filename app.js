@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 71;
+const APP_VERSION = 72;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -1611,9 +1611,10 @@ function nextRain(nowcast, H, ens, now = new Date()) {
   return { kind: 'dry', until: new Date(end), maxMm, maxT };
 }
 /* v44 (fase 2, punt 5): zoeken via de PDOK Locatieserver (Kadaster; gratis, zonder sleutel), net als de plaatsnaam bij
-   je positie. Alleen woonplaatsen in Nederland, dus "Bergen" geeft Bergen (L), Bergen (NH), Bergen aan Zee en Bergen op
-   Zoom (audit F27). Ook woonplaatsen in een gemeente met die naam komen mee; die krijgen de gemeente erbij. */
-const geoUrl = q => `https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=${encodeURIComponent(q)}&fq=type:woonplaats&rows=10&fl=woonplaatsnaam,gemeentenaam,provincienaam,centroide_ll`;
+   je positie. Alleen woonplaatsen in Nederland, dus "Bergen" geeft Bergen (NH), Bergen L, Bergen aan Zee en Bergen op
+   Zoom (audit F27). Ook woonplaatsen in een gemeente met die naam komen mee; die krijgen de gemeente erbij.
+   v72: "suggest" in plaats van "free": die vindt een plaats ook als de naam nog maar half getypt is ("Utr"). */
+const geoUrl = q => `https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest?q=${encodeURIComponent(q)}&fq=type:woonplaats&rows=10&fl=woonplaatsnaam,gemeentenaam,provincienaam,centroide_ll`;
 function placesFromPdok(json) {
   const docs = json && json.response && Array.isArray(json.response.docs) ? json.response.docs : [];
   const out = [];
@@ -1624,6 +1625,14 @@ function placesFromPdok(json) {
     out.push({ name: d.woonplaatsnaam, admin: d.provincienaam || '', lat: +m[2], lon: +m[1], gemeente: gem });
   }
   return out;
+}
+/* v72: an iPhone types ’ for ', and "sudwest" should find Súdwest: compare without accents, capitals and curly quotes */
+const searchText = s => s.replace(/[‘’`´]/g, "'").replace(/\s+/g, ' ').trim();
+const fold = s => searchText(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/* the places whose name begins with what was typed come first; for the rest PDOK's own order */
+function sortHits(hits, q) {
+  const f = fold(q).replace(/^'/, ''), later = p => (fold(p.name).replace(/^'/, '').startsWith(f) ? 0 : 1);
+  return hits.slice().sort((a, b) => later(a) - later(b));
 }
 
 /* v59 (QA-20): every request stops after FETCH_TIMEOUT. Without it one request that hangs (weak signal, a phone
@@ -2359,16 +2368,18 @@ function nowCard(c) {
 }
 /* Rain bar: what the Regen page's tile says (radar first, then HARMONIE) beside a mini radar of the coming
    2 hours, one bar per 5 minutes. Stays put while the hours below are swiped; a tap opens Regen. */
-function rainRow() {
-  const now = new Date(), nc = state.nowcast;
+function rainWords(now = new Date()) { // { text, wet } of the place in state; the list of places says it with the same words
   const H = state.forecast && state.forecast.models && state.forecast.models.harmonie;
-  const nr = nextRain(nc, H, state.ens, now);
+  const nr = nextRain(state.nowcast, H, state.ens, now);
   const What = nr && nr.snow ? 'Sneeuw' : 'Regen', at = nr && nr.t ? `${sameDay(nr.t, now) ? 'om' : 'vanaf'} ${fmtWhen(nr.t)}` : '';
   const text = !nr ? 'Regen' : nr.kind === 'radar' ? (nr.now ? `Nu ${What.toLowerCase()}` : `${What} om ${fmtTime(nr.t)}`)
     : nr.kind === 'model' ? `${What} ${at}`
     : nr.kind === 'chance' ? `Kans op ${What.toLowerCase()} ${at}` // v59 (QA-7)
     : `Droog ${dryFor(nr.until, now)}`;
-  const wet = !!nr && nr.kind !== 'dry';
+  return { text, wet: !!nr && nr.kind !== 'dry' };
+}
+function rainRow() {
+  const nc = state.nowcast, { text, wet } = rainWords();
   const row = h('button', 'rain-row' + (wet ? ' wet' : ''));
   row.type = 'button';
   row.setAttribute('aria-label', `${text}. Open Regen`);
@@ -3423,7 +3434,7 @@ function renderInfo(c, own = TRIAL || !!state.ownModel) { // v71: own = this pho
     c.lastChild.querySelector('p').className = 'err';
   }
   const SEE = [
-    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop om een andere te kiezen) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met staafjes per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de komende 2 uur per 5 minuten, en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>: de temperatuur per uur, met het weerbeeld als icoontjes erboven en de wind als rondjes eronder. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag; veeg daar naar links voor de volgende dag en naar rechts voor de vorige (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip); voor de dagen die HARMONIE niet meer dekt komt die uit het ECMWF-ensemble: de lijn en de regenstaven zijn de middelste van de 50 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de windrondjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>: de komende 48 uur (of zo ver als HARMONIE reikt) als boompjes en windrondjes. Alles begint op Overzicht; er is geen tabbalk.`,
+    `De app toont de verwachting voor de gekozen plaats. <b>Overzicht</b> draagt de naam van de plaats (tik erop voor je favorieten of een andere plaats) en begint met het weer van nu: de temperatuur, het weerbeeld, hoe koud het voelt en de laagste en hoogste temperatuur van vandaag. Daaronder de regenregel: hoe lang het droog blijft, of wanneer het gaat regenen; komt er regen aan, dan kleurt de regel blauw met staafjes per 5 minuten. Daaronder het weer per uur en de komende zeven dagen, met per dag het weerbeeld, de laagste en hoogste temperatuur en de kans op regen. Tik op de regenbalk voor <b>Regen</b> (de komende 2 uur per 5 minuten, en de neerslag per uur met de kans op regen) en op de uurstrook voor <b>Per uur</b>: de temperatuur per uur, met het weerbeeld als icoontjes erboven en de wind als rondjes eronder. Tik op een dag in de lijst voor dezelfde pagina voor alleen die dag; veeg daar naar links voor de volgende dag en naar rechts voor de vorige (vandaag de hele dag vanaf middernacht, met een stippellijn op nu; de uren daarvoor zijn gemeten, waar een meting ontbreekt staat de verwachting en dat zegt de tooltip); voor de dagen die HARMONIE niet meer dekt komt die uit het ECMWF-ensemble: de lijn en de regenstaven zijn de middelste van de 50 berekeningen en de band laat zien waar 8 van de 10 berekeningen zitten (de hoogste en de laagste 10% vallen erbuiten), voor temperatuur én regen; bij regen noemt de tooltip die band gewoon als "0,0 tot 0,4 mm", omdat de middelste waarde bij buien bijna altijd 0 is, en de windrondjes tonen de wind van de middelste berekening; "‹ Overzicht" linksboven brengt je terug. Trek een pagina bovenaan omlaag om te verversen. Tik op het boompje in de kaart van nu voor <b>Wind</b>: de komende 48 uur (of zo ver als HARMONIE reikt) als boompjes en windrondjes. Alles begint op Overzicht; er is geen tabbalk.`,
     'Zoomen: spreid twee vingers op een grafiek om in te zoomen, knijp ze samen om weer verder vooruit te kijken (tot 48 uur). De grafiek begint altijd bij nu; de titel van de kaart toont hoeveel uur je ziet en de keuze wordt onthouden. Sleep met één vinger over een grafiek om de waarden van dat moment te zien: de stippellijn volgt je vinger en de tegel bovenaan de pagina toont dat moment. Laat je los, dan blijft dat moment staan tot je de pagina verlaat. Op de pagina van een dag brengt een korte, snelle veeg over een grafiek je naar de volgende of de vorige dag.',
     'De achtergrond van elke grafiek volgt alleen de zon: licht met een zachte gele gloed overdag, donker in de nacht, met schemer ertussen. Het weer (bewolking, mist, regen) staat in de icoontjes erboven. De zonnetjes boven de grafiek staan op zonsopkomst en -ondergang en tonen het weerbeeld van dat moment.',
     'Het <b>weerbeeld</b> van een verwacht uur (zonnig, half bewolkt, dunne bewolking, bewolkt, mist, regen) komt uit de bewolking van het model. Eerst het zicht: zakt dat in het model onder 1 km, dan is het <b>mist</b> (vier strepen, zonder zon of maan), wat de wolken ook doen; regen gaat wel voor. Eén uur opklaring midden in een mistnacht telt niet, want de app neemt het middelste zicht van het uur en de uren ervoor en erna. Hoe dicht de mist is zegt de app alleen uit een meting: het model zat in de mistnacht van 29 op 30 november op 100 m waar Schiphol 250 tot 600 m mat, en liet de mist een paar uur te laat optrekken. Daarna de bewolking: minder dan 30% is zonnig, 30 tot 70% half bewolkt. Ziet het model alleen hoge wolken (40% of meer, met weinig lage en middelbare bewolking), dan is het een sluier: dunne bewolking (zon boven drie strepen), ook als de zon er vrijwel ongehinderd doorheen schijnt. Is de lucht verder (bijna) dicht, dan kijkt de app hoeveel zon er nog doorkomt, vergeleken met een heldere hemel: 90% of meer betekent losse wolken (half bewolkt), 70 tot 90% dunne bewolking en minder een dik wolkendek (bewolkt). Bij lage zon en \'s nachts is een dichte lucht bewolkt, behalve als het alleen hoge wolken zijn. Vanaf 0,1 mm in het uur is het regen, of <b>sneeuw</b> als het model zegt dat minstens de helft als sneeuw valt. Waar het model dat niet zegt (de dagen van ECMWF, of een uur waarin alleen de radar regen ziet) is het sneeuw bij een temperatuur van 1 graad of minder: een vuistregel, dus "waarschijnlijk sneeuw"; natte sneeuw onderscheidt de app niet. Het weerbeeld van nu in de tegel komt uit de metingen.',
@@ -3461,6 +3472,7 @@ function renderInfo(c, own = TRIAL || !!state.ownModel) { // v71: own = this pho
   // with the keyboard and a screen reader without any script); then the sources as a table and Beaufort
   const QUESTIONS = [
     ['Wat zie ik op Overzicht en de pagina’s eronder?', [SEE[0]]],
+    ['Hoe kies en bewaar ik plaatsen?', ['Tik op Overzicht op de naam van de plaats. Bovenaan de lijst staat <b>Mijn locatie</b>: kies je die, dan volgt de app waar je bent. Daaronder staan je <b>favorieten</b>, elk met de temperatuur en het weerbeeld van nu en wanneer het gaat regenen, volgens dezelfde regels als op Overzicht. Typ in het zoekveld de eerste letters van een plaats in Nederland; de plaatsen verschijnen terwijl je typt. Tik op een plaats om het weer daar te zien, of op de ster erachter om die plaats te bewaren (nog een keer tikken haalt hem weg). Je kunt er ' + FAVS_MAX + ' bewaren.']],
     ['Wat staat er in de uurstrook?', [SEE[4]]],
     ['Hoe komt een uur aan zijn icoontje?', [SEE[3], SEE[7]]],
     ['Hoe komt een dag aan zijn icoontje en kans op regen?', [SEE[5]]],
@@ -3531,7 +3543,7 @@ function renderInfo(c, own = TRIAL || !!state.ownModel) { // v71: own = this pho
   ]);
   // v61 (QA-2, QA-3, QA-40): no "prototype" any more; a disclaimer, the version and the links to the website
   c.appendChild(h('p', 'info-foot', 'De app is geen officieel kanaal voor waarschuwingen: volg bij gevaarlijk weer ook het KNMI en de berichten van de overheid.'));
-  c.appendChild(h('p', 'info-foot', `Instellingen zoals plaats en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; de app heeft geen account en houdt geen gegevens over jou bij. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden. Zoek je een plaats, dan gaat wat je intypt ook naar PDOK. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet). ${own ? 'Voor het eigen regenmodel onthoudt de server ongeveer twee uur voor welke vakjes van 1 bij 1 km iemand het weer vroeg, zonder wie dat was. ' : ''}Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.`));
+  c.appendChild(h('p', 'info-foot', `Instellingen zoals plaats, favorieten en zoom, en de laatst opgehaalde weergegevens, blijven op je eigen telefoon; de app heeft geen account en houdt geen gegevens over jou bij. Volgt de app je locatie, dan gaat je positie, afgerond op ongeveer 100 meter, naar PDOK (de kaartdienst van de overheid) om de naam van de plaats te vinden. Zoek je een plaats, dan gaat wat je intypt ook naar PDOK, terwijl je typt. Open je de lijst met plaatsen, dan haalt de app het weer van je favorieten op, en ook dat van je eigen plek als je de app eerder toestemming gaf voor je locatie. Het weer zelf wordt voor je positie opgevraagd bij de eigen server van de app (api.regenapp.nl, via Cloudflare; afgerond op ongeveer 100 meter, en de server bewaart je positie niet). ${own ? 'Voor het eigen regenmodel onthoudt de server ongeveer twee uur voor welke vakjes van 1 bij 1 km iemand het weer vroeg, zonder wie dat was. ' : ''}Sta je 300 meter of meer verder dan de vorige keer, dan wordt het weer voor je nieuwe plek geladen.`));
   const about = h('p', 'info-foot');
   about.innerHTML = `Versie ${APP_VERSION} · <a href="${SITE}/privacy" target="_blank" rel="noopener">Privacyverklaring</a> · <a href="${SITE}/support" target="_blank" rel="noopener">Hulp en contact</a>`;
   c.appendChild(about);
@@ -4453,14 +4465,212 @@ function ptrCancel() { if (ptr.engaged) ptrHide(); ptr.on = false; ptr.engaged =
 
 $('infoBtn').addEventListener('click', () => openPage('info'));
 $('backBtn').addEventListener('click', goBackOrHome);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav.stack.length && $('sheet').hidden) goBack(); }); // Esc closes a sheet, as it closes a dialog
-function openSheet() { $('sheet').hidden = false; $('sheetBackdrop').hidden = false; $('results').textContent = ''; $('q').value = ''; setTimeout(() => $('q').focus(), 50); }
-function closeSheet() { $('sheet').hidden = true; $('sheetBackdrop').hidden = true; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav.stack.length && $('sheet').hidden) goBack(); else if (e.key === 'Escape' && !$('sheet').hidden) closeSheet(); }); // Esc closes a sheet, as it closes a dialog
+/* ---- Plaatsen (v72, Ima's choice of 26 December: the list with the weather in it). The sheet behind the name of the
+   place: where you are, the places you starred, each with its weather of now and its rain line, and a search field.
+   Until v71 a search only started with the blue key of the keyboard. The check above an iPhone's keyboard just closes
+   it, so whoever typed a place and tapped the check saw nothing happen. Now the places come while you type, and stay
+   when the keyboard goes. The sheet has one height and the field is at the top, so the keyboard covers the end of the
+   list and not the list; it no longer opens the keyboard by itself, as that would hide the favourites. ---- */
+const FAVS_KEY = 'regen.favs', FAVS_MAX = 12; // 3 requests per place at once; Cloudflare stops at 60 per 10 seconds
+const plainPlace = p => ({ name: p.name, admin: p.admin || '', lat: p.lat, lon: p.lon });
+/* the same place, also when its point moved a little: the Amsterdam the app starts with is not PDOK's point for it */
+const samePlace = (a, b) => sameLoc(a, b) || (a.name === b.name && a.admin === b.admin && haversineKm(a.lat, a.lon, b.lat, b.lon) < 5);
+function favPlaces() {
+  try {
+    const l = JSON.parse(localStorage.getItem(FAVS_KEY) || '[]');
+    return Array.isArray(l) ? l.filter(p => p && p.name && typeof p.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lon)).map(plainPlace) : [];
+  } catch (e) { return []; }
+}
+const isFav = p => favPlaces().some(f => samePlace(f, p));
+/* star or unstar; false when there is no room for more */
+function favToggle(p) {
+  const l = favPlaces(), on = l.some(f => samePlace(f, p));
+  if (!on && l.length >= FAVS_MAX) return false;
+  try { localStorage.setItem(FAVS_KEY, JSON.stringify(on ? l.filter(f => !samePlace(f, p)) : [...l, plainPlace(p)])); } catch (e) {}
+  return true;
+}
+
+/* The weather of now in one line, for the place in state: the same measurement, icon and rain line as the card of now */
+function nowSummary(now = new Date()) {
+  const T = tempModel(), o = state.obs, temp = o && o.temp != null ? o.temp : T && T.instant[0] ? T.instant[0].temperature_2m : null;
+  if (temp == null) return null;
+  const kind = nowKind(now), night = sunAltitude(now, state.loc.lat, state.loc.lon) < SUN_RISESET, rain = rainWords(now);
+  return { temp, kind, night, word: kindWord(kind, night, kind === 'fog' && o ? o.vis : null), rain: rain.text, wet: rain.wet };
+}
+/* fn with another place in state, which is put back at once. Every rule (nowKind, nextRain …) reads the place from
+   state; this way the list cannot get rules of its own. Only for a fn that does not wait for anything. */
+function withPlace(parts, fn) {
+  const keep = {};
+  for (const k of Object.keys(parts)) keep[k] = state[k];
+  try { Object.assign(state, parts); return fn(); } finally { Object.assign(state, keep); }
+}
+async function fetchPlace(p) {
+  const { lat, lon } = p, now = new Date();
+  const get = (url, parse) => fetchOk(url).then(parse).catch(() => null); // what is missing is missing: the radar alone still says when it rains
+  const [forecast, ens, point] = await Promise.all([
+    get(forecastUrl(lat, lon), j => withDays(testRain(j, now, false), now, lat, lon)),
+    get(ensembleUrl(lat, lon), j => parseEnsemble(testRain(j, now, true), now, lat, lon)),
+    get(pointUrl(lat, lon), j => parsePoint(j, lat, lon)),
+  ]);
+  const { nowcast, obs } = freshOnly(point && point.nowcast, point && point.obs, now);
+  const H = forecast && forecast.models.harmonie;
+  if (H) H.interval = blendRain(H.interval, nowcast);
+  return withPlace({ loc: p, forecast, ens, nowcast, obs }, nowSummary);
+}
+/* The place on screen has its weather already; the others are asked when the list opens and kept for 5 minutes. */
+const placeCache = new Map();
+function placeWeather(p) {
+  if (samePlace(p, state.loc) && state.forecast) return Promise.resolve(nowSummary());
+  const key = `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`, c = placeCache.get(key);
+  if (c && Date.now() - c.at < REFRESH_EVERY) return c.weather;
+  const weather = fetchPlace(p).catch(() => null).then(w => { if (!w) placeCache.delete(key); return w; });
+  placeCache.set(key, { at: Date.now(), weather });
+  return weather;
+}
+
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+const CHECK = '<svg class="ico check" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ARROW = '<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M17 3L3.5 8.6l5.6 2.3 2.3 5.6z" fill="currentColor"/></svg>';
+const DROP = '<svg class="drop" viewBox="0 0 8 10" aria-hidden="true"><path d="M4 .6C2.6 2.6 1 4.5 1 6.4a3 3 0 0 0 6 0C7 4.5 5.4 2.6 4 .6z"/></svg>';
+function starButton(p) {
+  const b = h('button', 'place-star'); b.type = 'button'; b.innerHTML = STAR;
+  const sync = () => {
+    const on = isFav(p);
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.setAttribute('aria-label', `${p.name} als favoriet bewaren`);
+  };
+  b.addEventListener('click', () => { if (!favToggle(p)) toast(`Je kunt ${FAVS_MAX} favorieten bewaren. Haal er eerst een weg.`); sync(); });
+  sync();
+  return b;
+}
+/* A row: { icon, name (text or nodes), where (grey, behind the name), sub, on, weather: the place to ask it for, pick, star } */
+function placeRow(o) {
+  const row = h('div', 'place-row' + (o.on ? ' on' : '')), b = h('button', 'place-open'), t = h('span', 'pt'), nm = h('span', 'pn');
+  b.type = 'button';
+  if (o.on) b.setAttribute('aria-current', 'true');
+  if (o.icon) nm.innerHTML = o.icon;
+  const name = h('span', 'nm'); name.append(...[].concat(o.name)); nm.appendChild(name);
+  if (o.where) nm.appendChild(h('span', 'where', o.where));
+  if (o.on) nm.insertAdjacentHTML('beforeend', CHECK);
+  const sub = h('span', 'ps', o.sub || '');
+  t.append(nm, sub); b.appendChild(t); row.appendChild(b);
+  if (o.weather) {
+    const w = h('span', 'pw'); b.appendChild(w);
+    placeWeather(o.weather).then(x => {
+      if (!x) { sub.textContent = 'Het weer is niet opgehaald'; return; }
+      const svg = svgEl('svg', { class: 'wicon-big', viewBox: '-10 -10 20 20', 'aria-hidden': 'true' });
+      svg.appendChild(weatherIcon(0, 0, x.kind, x.night));
+      w.append(svg, h('span', 'tmp', `${fmtNum(x.temp, 0)}°`));
+      sub.innerHTML = DROP; sub.appendChild(document.createTextNode(x.rain)); sub.classList.toggle('wet', x.wet);
+      b.setAttribute('aria-label', [name.textContent, o.where, `${fmtNum(x.temp, 0)} graden`, x.word, x.rain].filter(Boolean).join(', '));
+    });
+  }
+  b.addEventListener('click', o.pick);
+  row.appendChild(o.star ? starButton(o.star) : h('span', 'place-star'));
+  return row;
+}
+/* a tap on the place that is on screen already only closes the list */
+const pickPlace = p => { if (!state.loc.here && samePlace(p, state.loc)) closeSheet(); else setLocation(plainPlace(p)); };
+
+/* "Mijn locatie", on top: on while the place follows you (v33). While it is off the row can still show the weather
+   where you are, but only when you gave the app your position before: opening the list never asks for it. */
+const peek = { loc: null, at: 0 };
+function hereRow() {
+  const on = !!state.follow, p = on ? (state.loc.here ? state.loc : null) : peek.loc;
+  const row = placeRow({
+    icon: ARROW, name: 'Mijn locatie', where: p && p.named ? p.name : '', on, weather: p,
+    sub: p ? '' : here.busy ? 'Je locatie wordt bepaald…' : 'Het weer waar je bent',
+    pick: () => {
+      if (!p) { locate(true); geoSync(); return; } // geoSync: the row says that it is looking
+      if (on) closeSheet(); else setLocation(p, true); // the position is known already: show it, then look exactly
+      locate(false);
+    },
+  });
+  row.id = 'placeHere';
+  return row;
+}
+async function hereLook() {
+  if (state.follow || Date.now() - peek.at < HERE_EVERY) return;
+  if (peek.loc) { peek.loc = null; geoSync(); } // you may be somewhere else by now
+  if (!navigator.geolocation || !navigator.permissions) return;
+  try {
+    if ((await navigator.permissions.query({ name: 'geolocation' })).state !== 'granted') return;
+    const pos = await new Promise((done, fail) => navigator.geolocation.getCurrentPosition(done, fail, { timeout: 8000, maximumAge: HERE_EVERY }));
+    const lat = pos.coords.latitude, lon = pos.coords.longitude, place = await placeName(lat, lon);
+    if (!place) return; // outside the Netherlands, or no connection
+    peek.loc = { name: place.name, admin: place.admin, lat, lon, here: true, named: true }; peek.at = Date.now();
+    geoSync();
+  } catch (e) {}
+}
+/* the row again after something changed about following; only when the list shows it */
+function geoSync() { const r = $('placeHere'); if (r) r.replaceWith(hereRow()); }
+
+/* Nothing typed: where you are, the place on screen when it has no star yet, your favourites. `listed` is how the
+   favourites were when the list opened, plus what got a star since: a star taken away by mistake is still there to
+   put back. */
+let listed = [];
+function showPlaces() {
+  const c = $('places'); c.textContent = '';
+  listed = [...listed, ...favPlaces().filter(p => !listed.some(f => samePlace(f, p)))];
+  c.appendChild(hereRow());
+  const row = p => placeRow({
+    name: p.name, where: listed.some(f => f.name === p.name && !samePlace(f, p)) ? p.admin : '', // two places called Den Ham
+    on: !state.loc.here && samePlace(p, state.loc), weather: p, star: p, pick: () => pickPlace(p),
+  });
+  if (!state.loc.here && !listed.some(f => samePlace(f, state.loc))) c.append(h('h3', null, 'Nu in beeld'), row(plainPlace(state.loc)));
+  c.appendChild(h('h3', null, 'Favorieten'));
+  if (listed.length) c.append(...listed.map(row));
+  else c.appendChild(h('p', 'place-note', 'Tik op de ster achter een plaats om die hier te bewaren.'));
+}
+function showNote(text) { const c = $('places'), n = h('p', 'place-note', text); n.setAttribute('role', 'status'); c.textContent = ''; c.appendChild(n); }
+function showHits(hits, q) {
+  if (!hits.length) { showNote(`Geen plaats in Nederland gevonden met "${q}".`); return; }
+  const c = $('places'); c.textContent = ''; c.scrollTop = 0;
+  for (const p of sortHits(hits, q)) {
+    const i = fold(p.name).indexOf(fold(q)), n = i < 0 ? 0 : fold(q).length; // what you typed, bold in the name
+    c.appendChild(placeRow({
+      name: n ? [p.name.slice(0, i), h('b', null, p.name.slice(i, i + n)), p.name.slice(i + n)] : p.name,
+      sub: [p.gemeente ? `gemeente ${p.gemeente}` : null, p.admin].filter(Boolean).join(' · '),
+      star: p, pick: () => pickPlace(p),
+    }));
+  }
+  c.classList.add('hits');
+}
+const search = { nr: 0, timer: null };
+async function searchPlaces() {
+  clearTimeout(search.timer);
+  const q = searchText($('q').value), nr = ++search.nr; // an answer that comes after a newer one is dropped
+  $('places').classList.toggle('hits', q.length > 1);
+  if (q.length < 2) { showPlaces(); return; }
+  try {
+    const hits = placesFromPdok(await fetchOk(geoUrl(q)));
+    if (nr === search.nr) showHits(hits, q);
+  } catch (e) { if (nr === search.nr) showNote('Zoeken lukt nu niet. Controleer je verbinding en probeer het opnieuw.'); }
+}
+$('q').addEventListener('input', () => { $('qClear').hidden = !$('q').value; clearTimeout(search.timer); search.timer = setTimeout(searchPlaces, 200); });
+$('searchForm').addEventListener('submit', ev => { ev.preventDefault(); searchPlaces(); $('q').blur(); }); // the blue key: the same places, and the keyboard goes
+$('qClear').addEventListener('click', () => { $('q').value = ''; $('qClear').hidden = true; searchPlaces(); $('q').focus(); });
+
+function openSheet() {
+  listed = favPlaces();
+  $('q').value = ''; $('qClear').hidden = true;
+  $('sheet').hidden = false; $('sheetBackdrop').hidden = false;
+  searchPlaces(); $('places').scrollTop = 0;
+  hereLook();
+  // with a mouse there is a real keyboard: type right away. On a phone the favourites come first.
+  $(matchMedia('(hover: hover) and (pointer: fine)').matches ? 'q' : 'sheet').focus({ preventScroll: true });
+}
+function closeSheet() { search.nr++; clearTimeout(search.timer); $('q').blur(); $('sheet').hidden = true; $('sheetBackdrop').hidden = true; }
 $('locBtn').addEventListener('click', openSheet);
 $('sheetClose').addEventListener('click', closeSheet);
 $('sheetBackdrop').addEventListener('click', closeSheet);
+/* an iPhone lays its keyboard over the page: the list gets that much room at its end, so its last row can come above it */
+if (window.visualViewport) visualViewport.addEventListener('resize', () => {
+  const v = visualViewport, kb = v.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - v.height));
+  $('phone').style.setProperty('--kb', `${kb}px`); // the toast stays above it too
+});
 const saveLoc = () => { try { localStorage.setItem('regen.loc', JSON.stringify(state.loc)); localStorage.setItem('regen.follow', state.follow ? '1' : '0'); } catch (e) {} };
-/* a place chosen from the list stays put; only "Volg mijn locatie" (locate) passes follow */
+/* a place chosen from the list stays put; only "Mijn locatie" (locate) passes follow */
 function setLocation(loc, follow = false) {
   state.loc = loc; state.follow = follow;
   saveLoc(); geoSync();
@@ -4468,22 +4678,6 @@ function setLocation(loc, follow = false) {
   state.nowcast = null; state.forecast = null; state.ecmwf = null; state.updated = null; render();
   load();
 }
-$('searchForm').addEventListener('submit', async ev => {
-  ev.preventDefault();
-  const q = $('q').value.trim(); if (!q) return;
-  const list = $('results'); list.textContent = '';
-  try {
-    const hits = placesFromPdok(await fetchOk(geoUrl(q)));
-    if (!hits.length) { const li = h('li'); li.appendChild(h('button', null, 'Geen plaats gevonden in Nederland')); list.appendChild(li); }
-    for (const x of hits) {
-      const li = h('li'); const btn = h('button'); btn.type = 'button';
-      btn.appendChild(document.createTextNode(x.name));
-      btn.appendChild(h('span', 'sub', [x.gemeente ? `gemeente ${x.gemeente}` : null, x.admin].filter(Boolean).join(' · ')));
-      btn.addEventListener('click', () => setLocation({ name: x.name, admin: x.admin, lat: x.lat, lon: x.lon }));
-      li.appendChild(btn); list.appendChild(li);
-    }
-  } catch (e) { const li = h('li'); li.appendChild(h('button', null, `Zoeken mislukt: ${e.message}`)); list.appendChild(li); }
-});
 /* ---- Volg mijn locatie (v33). With this on, the place is where you are: asked when the app opens and every
    time you come back to it (a website cannot follow you in the background), and the weather is loaded again
    once you are HERE_MOVE_KM further. A place picked from the list switches it off.
@@ -4526,19 +4720,11 @@ function locate(manual, coarse = false) {
       else { state.loc = { ...named, lat: cur.lat, lon: cur.lon }; state.follow = true; saveLoc(); geoSync(); if (manual) closeSheet(); render(); } // only the name is new: nothing to load
     } finally { here.busy = false; }
   }, err => {
-    here.busy = false;
+    here.busy = false; geoSync();
     if (err.code !== 1 && !coarse) { locate(manual, true); return; } // no exact fix in time (indoors): the quick, coarse one
     if (manual) toast(err.code === 1 ? (NATIVE ? 'Geen toestemming voor je locatie. Sta die toe in Instellingen op je iPhone, bij Regen.' : 'Geen toestemming voor je locatie. Sta die toe bij de instellingen van je browser.') : 'Je locatie is nu niet te bepalen');
   }, { enableHighAccuracy: !coarse, timeout: 10000, maximumAge: 120000 });
 }
-/* the button in the location sheet says whether the place follows you */
-function geoSync() {
-  const b = $('geoBtn'), on = !!state.follow;
-  b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
-  $('geoLabel').textContent = on ? 'Volgt je locatie' : 'Volg mijn locatie';
-  $('geoHint').textContent = on ? (state.loc.here ? state.loc.name : 'aan') : '';
-}
-$('geoBtn').addEventListener('click', () => locate(true));
 /* at start: follow if that is on; a place saved by the old button ("Huidige locatie", with coordinates for a
    name) was meant as where you are, so it follows from now on and gets its name */
 function hereBoot() {
@@ -4637,7 +4823,8 @@ function runTests() {
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
     weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
     placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,
-    snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY
+    snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY,
+    openSheet, closeSheet, favPlaces, isFav, favToggle, FAVS_KEY, FAVS_MAX, samePlace, showHits, sortHits, fold, searchText, nowSummary, withPlace, rainWords, placeCache
   };
   Object.assign(internals, { MAP_TABS, MAP_OF, loadKaarten, placeWindAt, mapButton, renderMap, mapClose, SUBPAGES, TABS });
   // the maps are tested too: their files come first (without them the tests of the maps say so)

@@ -451,34 +451,55 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- sheet ---------- */
 .sheet-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.35); z-index: 20; }
+/* v72: one height, up to just under the status bar, with the search field on top: the keyboard covers the end of the
+   list only, and nothing jumps when it comes or goes */
 .sheet {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 21;
-  background: var(--card); border-radius: var(--r-card) var(--r-card) 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
-  max-height: 80%; display: flex; flex-direction: column;
+  position: absolute; left: 0; right: 0; bottom: 0; top: calc(44px + env(safe-area-inset-top)); z-index: 21;
+  background: var(--card); border-radius: var(--r-card) var(--r-card) 0 0; padding: 8px 16px 0;
+  display: flex; flex-direction: column;
   animation: rise var(--dur-page) var(--ease);
 }
+.sheet:focus { outline: none; }
 @keyframes rise { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--separator); margin: 0 auto 10px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
 .sheet h2 { font-size: var(--t-title3); font-weight: 700; margin: 0; }
 .text-btn { color: var(--tint); font-weight: 600; font-size: var(--t-body); padding: 6px 0; }
 .search-field {
-  display: flex; align-items: center; gap: 8px; background: var(--bg); border-radius: var(--r-inner); padding: 8px 10px; margin: 12px 0 8px;
+  display: flex; align-items: center; gap: 8px; min-height: var(--hit); background: var(--bg); border-radius: var(--r-inner); padding: 0 10px; margin: 10px 0 4px;
   color: var(--label-3);
 }
-.search-field input { flex: 1; border: 0; background: transparent; font: inherit; color: var(--label); outline: none; min-width: 0; }
-.search-field:focus-within { outline: var(--focus-ring); outline-offset: 2px; }
-.list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
-.list button { display: block; width: 100%; text-align: left; padding: 10px 4px; border-bottom: 1px solid var(--separator); }
-.list button:active { background: var(--tint-wash); }
-.list .sub { display: block; font-size: var(--t-foot); color: var(--label-3); }
-.list-btn { display: flex; align-items: center; gap: 10px; padding: 12px 4px; color: var(--tint); font-weight: 500; }
-/* v33: "Volg mijn locatie", above the search field: a check and the place when it is on */
-#geoBtn { width: 100%; min-height: var(--hit); text-align: left; margin-top: var(--sp-1); }
-#geoBtn .hint { margin-left: auto; font-weight: 400; font-size: var(--t-sub); color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#geoBtn .check { display: none; color: var(--s1); }
-#geoBtn.on .check { display: block; }
-#geoBtn:active { background: var(--tint-wash); border-radius: var(--r-inner); }
+.search-field input { flex: 1; align-self: stretch; border: 0; padding: 0; background: transparent; font: inherit; color: var(--label); outline: none; min-width: 0; -webkit-appearance: none; appearance: none; }
+.search-field input::-webkit-search-cancel-button { display: none; } /* our own: the browser's is small and not on every phone */
+.search-field:focus-within { outline: var(--focus-ring); }
+.clear-btn { position: relative; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--label-3); color: var(--card); }
+.clear-btn::before { content: ""; position: absolute; inset: -12px; }
+.clear-btn svg { display: block; width: 20px; height: 20px; }
+/* v72: the list of places: where you are, the place on screen, the favourites; while you type the places found */
+.places { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -16px; padding-bottom: calc(24px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
+.places h3 { font-size: var(--t-foot); font-weight: 600; color: var(--label-2); margin: 18px 16px 0; }
+.place-row { display: flex; margin-left: 16px; border-bottom: 1px solid var(--separator); }
+.place-open { flex: 1; min-width: 0; min-height: 58px; display: flex; align-items: center; gap: 8px; padding: 7px 0; text-align: left; }
+.place-open:active { background: var(--tint-wash); }
+.place-open:focus-visible, .place-star:focus-visible { outline-offset: -2px; border-radius: var(--r-inner); }
+.place-row .pt { flex: 1; min-width: 0; }
+.place-row .pn { display: flex; align-items: center; gap: 6px; }
+.place-row .nm { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.places.hits .nm { font-weight: 400; } .places.hits .nm b { font-weight: 700; }
+.place-row .where { flex-shrink: 2; min-width: 0; font-size: var(--t-sub); color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.place-row .pn .ico { width: 15px; height: 15px; }
+.place-row .pn .check { width: 18px; height: 18px; color: var(--s1); }
+.place-row .ps { display: block; min-height: 18px; font-size: var(--t-foot); color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.place-row .ps .drop { width: 8px; height: 10px; margin-right: 5px; fill: var(--label-3); }
+.place-row .ps.wet { color: var(--label); font-weight: 600; }
+.place-row .ps.wet .drop { fill: var(--s1); }
+.place-row .pw { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 72px; }
+.place-row .wicon-big { width: 28px; height: 28px; overflow: visible; }
+.place-row .tmp { min-width: 36px; text-align: right; font-size: var(--t-title3); font-weight: 500; font-variant-numeric: tabular-nums; }
+.place-star { flex: none; width: 52px; display: grid; place-items: center; }
+.place-star svg { width: 23px; height: 23px; fill: none; stroke: var(--label-3); }
+.place-star.on svg { fill: var(--sun); stroke: var(--sun); }
+.place-note { margin: 12px 16px; font-size: var(--t-sub); color: var(--label-2); }
 /* the arrow behind the place name on Overzicht: this is where you are */
 .title-btn .here { width: 15px; height: 15px; margin: 6px 0 0 2px; opacity: 0.85; }
 
@@ -496,7 +517,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tooltip .row .v { font-weight: 600; font-size: var(--t-sub); min-width: 56px; }
 .tooltip .row .n { opacity: 0.75; }
 .toast {
-  position: absolute; left: 16px; right: 16px; bottom: calc(var(--sp-6) + env(safe-area-inset-bottom)); z-index: 30;
+  position: absolute; left: 16px; right: 16px; bottom: calc(var(--sp-6) + env(safe-area-inset-bottom) + var(--kb, 0px)); z-index: 30;
   background: var(--tooltip-bg); color: var(--tooltip-fg); border-radius: var(--r-inner); padding: 10px 14px; font-size: var(--t-sub); text-align: center;
 }
 .attribution { font-size: var(--t-caption); color: var(--label-3); margin: 18px 0 8px; line-height: 1.5; }

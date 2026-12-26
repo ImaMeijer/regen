@@ -20,7 +20,8 @@ window.RegenTests = function runTests(R) {
     todayRange, tooltipEl, toTop, TREE, treeView, VARS, warnBlock, warnWhen, weatherAt, weatherIcon, weatherLine,
     weekDays, whenWords, wholeDeg, WIND_FIELD, windTree, withDays, withPast, snugScale, weekTempScale, interpAt, fromNow, bandFromNow, BAND_EASE, windMark, WIND_MARK_GAP, renderWind, windStrip, windMarkStep, treeScene, beaufortAt, BFT_COLORS, WIND_MARKS, windMarkR,
     placeIn, ensTempsAt, collapsedAt, collapseTemp, COLLAPSE_HALF, BAND_REACH, dayRange, iconSlots, ICON_BIG, blockKind,
-    snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY
+    snowShare, isPrecip, hourIsSnow, SNOW_T, outsideState, retryDelay, lastNl, saveLastNl, fetchOk, RAIN_CHANCE, UNSURE_DEG, FETCH_TIMEOUT, LAST_NL_KEY,
+    openSheet, closeSheet, favPlaces, isFav, favToggle, FAVS_KEY, FAVS_MAX, samePlace, showHits, sortHits, fold, searchText, nowSummary, withPlace, rainWords, placeCache
   } = R;
 
   const results = [];
@@ -1411,7 +1412,7 @@ window.RegenTests = function runTests(R) {
     eq(f.models.harmonie.interval[0].precipitation, 1.2, 'de regen van 20:00-21:00 UTC');
   });
   test('v44: zoeken via PDOK: alleen Nederlandse woonplaatsen, met de gemeente als die anders heet (F27)', () => {
-    ok(geoUrl('den bosch').startsWith('https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=den%20bosch&fq=type:woonplaats'), geoUrl('den bosch'));
+    ok(geoUrl('den bosch').startsWith('https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest?q=den%20bosch&fq=type:woonplaats'), geoUrl('den bosch'));
     const doc = (w, g, p, ll) => ({ type: 'woonplaats', woonplaatsnaam: w, gemeentenaam: g, provincienaam: p, centroide_ll: ll });
     const r = placesFromPdok({ response: { docs: [doc('Bergen L', 'Bergen (L)', 'Limburg', 'POINT(6.06477211 51.605255)'),
       doc('Bergen (NH)', 'Bergen (NH)', 'Noord-Holland', 'POINT(4.69334523 52.66421061)'), doc('Siebengewald', 'Bergen (L)', 'Limburg', 'POINT(6.07637166 51.65134186)'),
@@ -1438,9 +1439,65 @@ window.RegenTests = function runTests(R) {
     try {
       nav.stack = []; state.tab = 'overview'; state.loc = { name: 'Breda', admin: 'Noord-Brabant', lat: 51.59, lon: 4.78, here: true, named: true }; state.follow = true; render(); geoSync();
       ok($('title').querySelector('.here'), 'pijltje achter de naam'); eq($('title').textContent, 'Breda'); ok($('title').querySelector('button').getAttribute('aria-label').includes('je locatie'));
-      eq($('geoLabel').textContent, 'Volgt je locatie'); eq($('geoHint').textContent, 'Breda'); eq($('geoBtn').getAttribute('aria-pressed'), 'true');
-      state.follow = false; render(); geoSync(); ok(!$('title').querySelector('.here'), 'gekozen plaats: geen pijltje'); eq($('geoLabel').textContent, 'Volg mijn locatie');
-    } finally { state.loc = saved.l; state.follow = saved.f; state.tab = saved.t; nav.stack = saved.n; render(); geoSync(); }
+      const me = () => $('placeHere');
+      openSheet(); ok(me().classList.contains('on') && me().textContent.startsWith('Mijn locatieBreda'), 'Mijn locatie staat aan, met de plaats: ' + me().textContent);
+      ok(!$('places').textContent.includes('Nu in beeld'), 'waar je bent staat er maar één keer'); eq($('places').querySelectorAll('.place-row.on').length, 1);
+      state.loc = { name: 'Breda', admin: 'Noord-Brabant', lat: 51.59, lon: 4.78 }; state.follow = false; render(); geoSync(); ok(!$('title').querySelector('.here'), 'gekozen plaats: geen pijltje');
+      ok(!me().classList.contains('on'), 'volgen uit: geen vinkje, zonder de lijst opnieuw te openen');
+    } finally { closeSheet(); state.loc = saved.l; state.follow = saved.f; state.tab = saved.t; nav.stack = saved.n; render(); geoSync(); }
+  });
+  test('v72: favorieten: bewaren, weghalen, hoogstens FAVS_MAX, en tegen rommel in de opslag kunnen', () => {
+    const saved = localStorage.getItem(FAVS_KEY), U = { name: 'Utrecht', admin: 'Utrecht', lat: 52.0907, lon: 5.1214 };
+    try {
+      localStorage.removeItem(FAVS_KEY); eq(favPlaces().length, 0); ok(!isFav(U));
+      ok(favToggle({ ...U, gemeente: 'x', here: true })); ok(isFav(U)); eq(JSON.stringify(favPlaces()), JSON.stringify([U]), 'alleen naam, provincie en plek worden bewaard');
+      ok(favToggle(U)); eq(favPlaces().length, 0, 'nog een keer: weg');
+      for (let i = 0; i < FAVS_MAX; i++) ok(favToggle({ name: `P${i}`, admin: '', lat: 51 + i / 10, lon: 5 }));
+      eq(favToggle(U), false, 'vol'); eq(favPlaces().length, FAVS_MAX); ok(favToggle({ name: 'P3', admin: '', lat: 51.3, lon: 5 }), 'weghalen kan altijd'); eq(favPlaces().length, FAVS_MAX - 1);
+      for (const x of ['kapot{', '{}', 'null', '[null,{"name":"X"},{"name":"","lat":1,"lon":2}]']) { localStorage.setItem(FAVS_KEY, x); eq(favPlaces().length, 0, x); }
+    } finally { if (saved == null) localStorage.removeItem(FAVS_KEY); else localStorage.setItem(FAVS_KEY, saved); }
+    ok(samePlace({ name: 'Amsterdam', admin: 'Noord-Holland', lat: 52.37, lon: 4.9 }, { name: 'Amsterdam', admin: 'Noord-Holland', lat: 52.3727, lon: 4.8936 }), 'de Amsterdam van het begin is die van PDOK');
+    ok(!samePlace({ name: 'Den Ham', admin: 'Groningen', lat: 53.28, lon: 6.44 }, { name: 'Den Ham', admin: 'Overijssel', lat: 52.46, lon: 6.49 }), 'twee keer Den Ham');
+    ok(!samePlace({ name: 'Haarle', admin: 'Overijssel', lat: 52.36, lon: 6.39 }, { name: 'Haarle', admin: 'Overijssel', lat: 52.42, lon: 6.79 }), 'twee keer Haarle in één provincie');
+  });
+  test('v72: de lijst met plaatsen: treffers blijven staan als het toetsenbord weggaat (het vinkje van de iPhone)', () => {
+    const p = (name, admin, lat, lon, gemeente = null) => ({ name, admin, lat, lon, gemeente });
+    const hits = [p('Bosch en Duin', 'Utrecht', 52.11, 5.24, 'Zeist'), p("'s-Hertogenbosch", 'Noord-Brabant', 51.69, 5.3), p('Súdwest', 'Fryslân', 53, 5.5)];
+    eq(sortHits(hits, 's-h')[0].name, "'s-Hertogenbosch", 'wat zo begint eerst, ook zonder het streepje ervoor'); eq(sortHits(hits, 'SUDW')[0].name, 'Súdwest', 'zonder accent en met hoofdletters'); eq(sortHits(hits, 'x')[0].name, 'Bosch en Duin', 'anders de volgorde van PDOK');
+    eq(searchText(' ’s-herto '), "'s-herto", 'de krul van een iPhone-toetsenbord');
+    const saved = { l: state.loc, f: state.follow, v: localStorage.getItem(FAVS_KEY) }, names = () => [...$('places').querySelectorAll('.nm')].map(n => n.textContent);
+    try {
+      state.loc = p('Amsterdam', 'Noord-Holland', 52.37, 4.9); state.follow = false;
+      const favs = [{ name: 'Den Ham', admin: 'Groningen', lat: 53.28, lon: 6.44 }, { name: 'Den Ham', admin: 'Overijssel', lat: 52.46, lon: 6.49 }];
+      for (const f of [...favs, state.loc]) placeCache.set(`${f.lat.toFixed(3)},${f.lon.toFixed(3)}`, { at: Date.now(), weather: Promise.resolve(null) }); // geen netwerk
+      localStorage.setItem(FAVS_KEY, JSON.stringify(favs));
+      openSheet(); ok(!$('sheet').hidden); eq(names().join(), 'Mijn locatie,Amsterdam,Den Ham,Den Ham'); ok($('places').textContent.includes('Nu in beeld'));
+      eq([...$('places').querySelectorAll('.where')].map(n => n.textContent).join(), 'Groningen,Overijssel', 'twee met dezelfde naam: de provincie erbij');
+      const star = $('places').querySelectorAll('button.place-star')[1]; eq(star.getAttribute('aria-pressed'), 'true'); star.click(); eq(favPlaces().length, 1); eq(names().length, 4, 'een ster weghalen laat de rij staan, om hem terug te kunnen zetten'); star.click(); eq(favPlaces().length, 2);
+      $('q').value = 'bosch'; showHits(hits, 'bosch'); $('q').blur(); $('q').dispatchEvent(new Event('change', { bubbles: true }));
+      eq(names().length, 3, 'na het vinkje staan de treffers er nog'); eq($('places').querySelector('.nm b').textContent, 'Bosch'); ok($('places').textContent.includes('gemeente Zeist · Utrecht'));
+      showHits([], 'xyz'); ok($('places').textContent.includes('"xyz"') && !$('places').querySelector('button'), 'niets gevonden is een zin, geen knop');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); ok($('sheet').hidden && $('sheetBackdrop').hidden, 'Escape sluit de lijst');
+      localStorage.setItem(FAVS_KEY, JSON.stringify([{ name: 'Amsterdam', admin: 'Noord-Holland', lat: 52.3727, lon: 4.8936 }]));
+      openSheet(); eq(names().join(), 'Mijn locatie,Amsterdam', 'de plaats op het scherm is een favoriet: één keer in de lijst'); ok($('places').querySelector('.place-row.on .place-star.on'));
+      $('places').querySelector('.place-row.on .place-open').click(); ok($('sheet').hidden, 'tikken op de plaats die er al staat sluit alleen de lijst'); eq(state.loc.lat, 52.37);
+    } finally { closeSheet(); placeCache.clear(); state.loc = saved.l; state.follow = saved.f; if (saved.v == null) localStorage.removeItem(FAVS_KEY); else localStorage.setItem(FAVS_KEY, saved.v); }
+  });
+  test('v72: het weer in de lijst is dat van de kaart van nu, en de plaats op het scherm blijft zoals ze was', () => {
+    const saved = { f: state.forecast, o: state.obs, e: state.ens, n: state.nowcast, t: state.tab, s: nav.stack, c: state.ecmwf };
+    try {
+      const now = new Date(), slot = i => ({ t: new Date(Math.floor(now / MIN5) * MIN5 + i * MIN5), v: i > 5 ? 2 : 0 });
+      nav.stack = []; state.tab = 'overview'; state.ens = null; state.ecmwf = null; state.forecast = null; state.nowcast = Array.from({ length: 24 }, (_, i) => slot(i));
+      state.obs = { temp: 7.4, feel: 5, time: now, station: 'Test', dist: 3, desc: 'Zwaar bewolkt', wind: 10, dir: 200 };
+      const s = nowSummary(now); render();
+      const page = document.createElement('div'); page.appendChild(rainRow());
+      eq(s.rain, page.querySelector('.rt').textContent, 'zelfde zin als de regenregel'); ok(s.wet && s.rain.startsWith('Regen om'), s.rain); eq(s.temp, 7.4); eq(s.kind, nowKind(now));
+      const before = state.obs, loc = state.loc;
+      eq(withPlace({ loc: { name: 'Elders', lat: 51, lon: 6 }, obs: { ...before, temp: 1 }, nowcast: null }, () => nowSummary(now).temp), 1);
+      ok(state.obs === before && state.loc === loc && state.nowcast.length === 24, 'teruggezet');
+      try { withPlace({ obs: null }, () => { throw new Error('x'); }); } catch (e) {} ok(state.obs === before, 'ook na een fout');
+      state.obs = null; state.nowcast = null; eq(nowSummary(now), null, 'niets opgehaald: geen weer');
+    } finally { state.forecast = saved.f; state.obs = saved.o; state.ens = saved.e; state.nowcast = saved.n; state.ecmwf = saved.c; state.tab = saved.t; nav.stack = saved.s; render(); }
   });
   test('v24: Info als vragen die dicht beginnen, met alle tekst; brontabel; Beaufort', () => {
     const saved = state.errors;
@@ -1448,7 +1505,7 @@ window.RegenTests = function runTests(R) {
       state.errors = {};
       const host = h('div'); renderInfo(host, false);
       const qs = host.querySelectorAll('.faq details');
-      eq(qs.length, 16, 'zestien vragen (v41: waarschuwingen, v43: wat voorbij is)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
+      eq(qs.length, 17, 'zeventien vragen (v41: waarschuwingen, v43: wat voorbij is, v72: plaatsen)'); ok([...qs].every(d => !d.open), 'alle vragen dicht');
       for (const d of qs) ok(d.querySelector('summary').textContent.trim().endsWith('?'), 'een vraag: ' + d.querySelector('summary').textContent);
       ok([...qs].find(d => d.querySelector('summary').textContent.includes('Hoe komt een uur aan zijn icoontje')).textContent.includes('icoontjes boven de grafiek'), 'v58: de icoontjes boven de grafiek, bij de vraag over het uur');
       for (const words of ['HARMONIE-AROME', 'HARMONIE-ensemble', 'Zonder verbinding', 'neerslagstaaf', 'Windpijlen', 'Zoomen', 'weerbeeld van een dag', 'ECMWF-ensemble'])

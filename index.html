@@ -33,25 +33,20 @@
 
 
   <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
-  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1" hidden>
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-head">
-      <h2 id="sheetTitle">Locatie</h2>
+      <h2 id="sheetTitle">Plaatsen</h2>
       <button class="text-btn" id="sheetClose" type="button">Gereed</button>
     </div>
-    <button class="list-btn" id="geoBtn" type="button" aria-pressed="false">
-      <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M17 3L3.5 8.6l5.6 2.3 2.3 5.6z" fill="currentColor"/></svg>
-      <span id="geoLabel">Volg mijn locatie</span>
-      <span class="hint" id="geoHint"></span>
-      <svg class="ico check" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
     <form id="searchForm" autocomplete="off">
       <div class="search-field">
         <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input type="search" id="q" placeholder="Of kies een plaats in Nederland" aria-label="Zoek plaats" enterkeyhint="search">
+        <input type="search" id="q" placeholder="Zoek een plaats" aria-label="Zoek een plaats in Nederland" enterkeyhint="search" autocorrect="off" spellcheck="false">
+        <button class="clear-btn" id="qClear" type="button" aria-label="Wis wat je typte" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 6.5l7 7M13.5 6.5l-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       </div>
     </form>
-    <ul class="list" id="results"></ul>
+    <div class="places" id="places"></div>
   </section>
 
   <div class="toast" id="toast" role="status" hidden></div>
