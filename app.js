@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 68;
+const APP_VERSION = 70;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -1260,7 +1260,20 @@ const API_BASE = (() => {
     return apiBaseFrom(devParam('api')) || API_PROD; // v61: only when the app itself runs on this computer (QA-2)
   } catch (e) { return API_PROD; }
 })();
-const pointUrl = (lat, lon) => `${API_BASE}/v1/point?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
+/* v70 (Ima, 26 December): a trial of the own model (gradient boosted trees and a small neural network, made for the
+   rain of the next two hours) in the 5-minute bars, before everyone gets it. ?eigen=1 turns it on on this phone and
+   ?eigen=0 off again; the choice is remembered. Unlike the test switches it also works on the live site: all it does is
+   ask the app's own server for the other bars, and the card "Komende 2 uur" then says so. */
+const TRIAL_KEY = 'regen.eigen';
+function trialFrom(search, store) {
+  try {
+    const v = new URLSearchParams(search).get('eigen');
+    if (v === '1') store.setItem(TRIAL_KEY, '1'); else if (v === '0') store.removeItem(TRIAL_KEY);
+    return store.getItem(TRIAL_KEY) === '1';
+  } catch (e) { return false; }
+}
+const TRIAL = (() => { try { return trialFrom(location.search, localStorage); } catch (e) { return false; } })();
+const pointUrl = (lat, lon, trial = TRIAL) => `${API_BASE}/v1/point?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}${trial ? '&nowcast=eigen' : ''}`;
 /* The server's JSON (all times UTC) → what the rest of the app already knows: the radar as [{t, v}] with t the start
    of a 5-minute slot, the measurements through parseObs (the stations put in the shape of the Buienradar feed), and
    the warnings that cover this place. */
@@ -1280,6 +1293,8 @@ function parsePoint(json, lat, lon) {
     obs: feed ? parseObs(feed, lat, lon) : null,
     warnings: json.warnings && Array.isArray(json.warnings.active) ? json.warnings.active : null,
     past: parsePast(json.past, lat, lon),
+    // v70: the radar image the own model started from, null while the bars are the KNMI's
+    model: json.nowcast && json.nowcast.model && !isNaN(new Date(json.nowcast.model.radar)) ? new Date(json.nowcast.model.radar) : null,
   };
 }
 /* v43 (phase 2 of the backend): the hours that have passed, measured. The server keeps the measurements and sends per
@@ -1569,6 +1584,11 @@ function dryFor(until, now = new Date()) {
   if (min >= 110) return `de komende ${Math.round(min / 60)} uur`;
   return `tot ${fmtTime(until)}`;
 }
+/* v70: where a 5-minute bar comes from: the own model from 15 minutes after its radar image, before that the KNMI's */
+const barFrom = (t, radar = state.ownModel) => (radar && t - radar >= 15 * 60e3 ? 'eigen model' : 'radar');
+/* v70: during the trial the card says which bars it shows */
+const trialNote = radar => (radar ? `Proef: eigen model, op het radarbeeld van ${fmtTime(radar)}. De eerste 15 minuten zijn van het KNMI.`
+  : 'Proef: dit is nog de verwachting van het KNMI. Bij een nieuwe plaats staat het eigen model er na ongeveer 5 minuten.');
 function nextRain(nowcast, H, ens, now = new Date()) {
   const ok = H && H.applicable && H.interval.length;
   // v59 (QA-14): snow when the model's hour is snow; the radar has no type, so a radar slot takes it from its hour
@@ -1752,14 +1772,14 @@ async function load() {
   if (!sameLoc(state.loc, loc)) return;
   // v59 (QA-1): the server answers 404 for a place outside the area of the models (the Netherlands)
   state.outside = fc.status === 'rejected' && fc.reason && fc.reason.status === 404;
-  state.warnings = null;
+  state.warnings = null; state.ownModel = null;
   let measured = null;
   // one answer carries radar, measurements and warnings: split it so the rest of the app sees its usual sources.
   // A stored copy keeps its radar for 30 minutes only, as before (MAX_AGE.nowcast).
   const part = k => (pt.status !== 'fulfilled' ? pt : { status: 'fulfilled', value: { ...pt.value,
     value: k === 'nowcast' && pt.value.stored && now - pt.value.at > MAX_AGE.nowcast ? null : pt.value.value[k] } });
   const nc = part('nowcast'), ob = part('obs');
-  if (pt.status === 'fulfilled') { state.warnings = pt.value.value.warnings; measured = pt.value.value.past; }
+  if (pt.status === 'fulfilled') { state.warnings = pt.value.value.warnings; state.ownModel = pt.value.value.model; measured = pt.value.value.past; }
   state.errors = {}; state.fetched = {};
   const take = (key, r) => {
     if (r.status === 'fulfilled') { state.fetched[key] = { at: r.value.at, stored: r.value.stored }; return r.value.value; }
@@ -2085,7 +2105,7 @@ function renderRain(c) {
   ht.appendChild(h('div', 'l', nr && nr.kind === 'chance' ? `Kans op ${nr.snow ? 'sneeuw' : 'regen'}` : 'Eerstvolgende neerslag'));
   const big = h('div', 'big'); const hint = h('div', 'h'); let sub = null;
   if (!nr) big.textContent = '–';
-  else if (nr.kind === 'radar') { big.textContent = nr.now ? 'Nu' : `om ${fmtTime(nr.t)}`; hint.textContent = `${fmtMm(nr.mmh)} mm/u · radar${nr.snow ? ' · sneeuw' : ''}`; }
+  else if (nr.kind === 'radar') { big.textContent = nr.now ? 'Nu' : `om ${fmtTime(nr.t)}`; hint.textContent = `${fmtMm(nr.mmh)} mm/u · ${barFrom(nr.t)}${nr.snow ? ' · sneeuw' : ''}`; }
   else if (nr.kind === 'model') {
     big.textContent = fmtDayTime(nr.t);
     hint.textContent = `${fmtMm(nr.mm)} mm in dat uur${nr.prob != null ? ` · kans ${fmtProb(nr.prob)}` : ''}${nr.snow ? ' · sneeuw' : ''}`;
@@ -2112,7 +2132,7 @@ function renderRain(c) {
     const pts = nc.map(p => ({ t: p.t, tEnd: new Date(p.t.getTime() + MIN5), v: p.v }));
     drawChart(k1.body, { sky: skyOf(),
       tMin, tMax, now, unit: 'mm/u', unitTip: 'mm/u', ticks: 'nowcast', yOpts: { zero: true, minSpan: 1, headroom: 1.15 },
-      series: [{ kind: 'bar', name: 'Radar', color: 'var(--s1)', points: pts }],
+      series: [{ kind: 'bar', name: state.ownModel ? 'Verwachting' : 'Radar', color: 'var(--s1)', points: pts }],
       fmt: fmtMm, directLabels: 'peak', tipTime: p => `${fmtTime(p.t)}–${fmtTime(p.tEnd)}`,
       aria: 'Neerslagintensiteit per 5 minuten voor de komende 2 uur',
     });
@@ -2123,12 +2143,13 @@ function renderRain(c) {
     const at = (state.fetched && state.fetched.nowcast && state.fetched.nowcast.at) || nc[0].t;
     const line = h('p', 'quiet-line');
     line.innerHTML = '<svg class="drop" viewBox="0 0 8 10" aria-hidden="true"><path d="M4 .6C2.6 2.6 1 4.5 1 6.4a3 3 0 0 0 6 0C7 4.5 5.4 2.6 4 .6z"/></svg>';
-    const span = h('span', null, `Droog${tMax - now >= 110 * 60e3 ? '' : ' tot ' + fmtTime(tMax)} volgens de radar `);
+    const span = h('span', null, `Droog${tMax - now >= 110 * 60e3 ? '' : ' tot ' + fmtTime(tMax)} volgens ${state.ownModel ? 'het eigen model' : 'de radar'} `);
     span.appendChild(h('span', 'when', `· ${fmtTime(at)}`));
     line.appendChild(span);
     k1.body.replaceWith(line);
     k1.el.querySelector('.icon-btn').remove(); // a table of zeros says nothing
   } else errorNote(k1.body, 'nowcast', 'Radar');
+  if (TRIAL && nc && nc.length) k1.el.appendChild(h('p', 'card-note', trialNote(state.ownModel)));
 
   // HARMONIE card
   const k2 = card('Komende dagen', []);
@@ -2137,7 +2158,7 @@ function renderRain(c) {
   k2.el.querySelector('h2').textContent = spanTitle();
 
   const modelPts = m => m.interval.map(p => ({ t: p.t, tEnd: p.tEnd, v: p.precipitation, rain: p.rain, snow: p.snowfall, src: p.src }));
-  const SRC_NOTE = { radar: ' · radar', mix: ' · radar en verwachting' };
+  const near = state.ownModel ? 'eigen model' : 'radar', SRC_NOTE = { radar: ` · ${near}`, mix: ` · ${near} en verwachting` };
   drawChart(k2.body, { sky: skyOf(),
     ...spanFor([H]), unit: 'mm', unitTip: 'mm', ticks: 'days', now, yOpts: { zero: true, minSpan: 1, headroom: 1.15 },
     series: [{ kind: 'bar', name: 'Neerslag', color: 'var(--s1)', points: modelPts(H) }], fmt: fmtMm, directLabels: 'peak', group: 'rain',
@@ -4599,7 +4620,7 @@ function runTests() {
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowKind, OBS_MAX_KM, obsSky, pageTitle,
     parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, placeFromPdok, placesFromPdok, renderEnsDay,
-    placeUrlNl, geoUrl, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
+    placeUrlNl, geoUrl, trialFrom, trialNote, barFrom, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
     rainRow, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,

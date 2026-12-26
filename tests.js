@@ -12,7 +12,7 @@ window.RegenTests = function runTests(R) {
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowKind, OBS_MAX_KM, obsSky, pageTitle,
     parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, placeFromPdok, placesFromPdok, renderEnsDay,
-    placeUrlNl, geoUrl, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
+    placeUrlNl, geoUrl, trialFrom, trialNote, barFrom, pointUrl, PRIMARY, probFor, ptr, PTR_PULL, ptrEnd, ptrHide, ptrMove, ptrStart, quantile,
     rainRow, readoutFromTip, render, renderInfo, renderOverview, renderRain, renderWeek, scrollJump,
     setTree, setWindField, skyColor, skyColors, skyFromSun, skyPalette, skyScene, smoothAt, solarEvents, spanFor,
     staleSince, staleText, state, STORE_PREFIX, storeLoad, storeSave, SUN_WORDS, sunGlyph, sunPhase, sunWeatherKind,
@@ -1584,6 +1584,21 @@ window.RegenTests = function runTests(R) {
     eq(p.warnings.length, 1);
     eq(parsePoint({ ...json, nowcast: null, observations: null, warnings: null }, 52.37, 4.9).obs, null);
     let threw = false; try { parsePoint({ version: 2 }, 52, 5); } catch (e) { threw = true; } ok(threw, 'onbekende versie');
+  });
+  test('v70: de proef met het eigen model staat uit tot ?eigen=1, en de app zegt welke staafjes hij toont', () => {
+    const box = {}, store = { getItem: k => (k in box ? box[k] : null), setItem: (k, v) => { box[k] = v; }, removeItem: k => { delete box[k]; } };
+    eq(trialFrom('', store), false); eq(trialFrom('?eigen=ja', store), false, 'alleen 1 zet hem aan');
+    eq(trialFrom('?eigen=1', store), true); eq(trialFrom('', store), true, 'de keuze blijft onthouden');
+    eq(trialFrom('?eigen=0', store), false); eq(trialFrom('', store), false);
+    eq(trialFrom('?eigen=1', null), false, 'zonder opslag gewoon uit');
+    ok(!pointUrl(52.37, 4.9, false).includes('nowcast'), 'iedereen: het gewone verzoek');
+    eq(pointUrl(52.37, 4.9, true), 'https://api.regenapp.nl/v1/point?lat=52.370&lon=4.900&nowcast=eigen');
+    const nowcast = m => parsePoint({ version: 1, nowcast: { slots: [{ start: '2026-12-26T10:00:00Z', mmh: 0.24 }], ...m } }, 52.37, 4.9);
+    eq(nowcast({ model: { name: 'eigen', radar: '2026-12-26T09:55:00Z' } }).model.getTime(), Date.UTC(2026, 11, 26, 9, 55));
+    eq(nowcast({ model: null }).model, null); eq(nowcast({}).model, null, 'een server zonder het model'); eq(nowcast({ model: { radar: 'x' } }).model, null);
+    const r = new Date(2026, 11, 26, 10, 55), at = m => new Date(r.getTime() + m * 60e3);
+    eq([barFrom(at(10), r), barFrom(at(15), r), barFrom(at(60), null)].join(), 'radar,eigen model,radar', 'de eerste 15 minuten zijn van het KNMI');
+    ok(trialNote(new Date(2026, 11, 26, 10, 55)).includes('10:55') && trialNote(null).includes('nog de verwachting van het KNMI'));
   });
   test('v43: wat voorbij is, gemeten: één station voor de dag, zicht en zon met de regels van nu, radar op de plek', () => {
     const t = k => new Date(2026, 9, 31, 9 + k); // 09:00 tot 12:00 op 31 oktober: de zon is op
