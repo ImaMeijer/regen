@@ -952,3 +952,12 @@ Op verzoek van Ima (26 december 2026): "Je kan een locatie typen en dan op het v
 - **Het blad** heeft één hoogte met het zoekveld bovenaan, en opent het toetsenbord niet meer vanzelf (met een muis staat de cursor wel in het veld). Achter het toetsenbord van een iPhone krijgt de lijst ruimte aan het eind (`--kb`). Escape sluit het.
 - Info heeft een vraag "Hoe kies en bewaar ik plaatsen?". De privacyverklaring zegt erbij dat wat je typt al tijdens het typen naar PDOK gaat, en dat het openen van de lijst het weer van je favorieten en van je eigen plek ophaalt.
 - Getest in de browser op telefoonformaat, met een nagemaakte positie; nog niet op een iPhone. Cache v72. Zelftests: 131.
+
+## Versie 73: geen "localhost" meer in de locatievraag van de iPhone-app
+
+Op verzoek van Ima (30 december 2026): mensen kregen op hun iPhone de melding dat "localhost" hun huidige locatie wil gebruiken.
+
+- **Oorzaak.** De app vroeg de positie met `navigator.geolocation`. Na de vraag van iOS zelf stelt het webvenster dan nog een eigen vraag, uit naam van het adres van de pagina, en dat is in de app `capacitor://localhost`.
+- **Oplossing.** In de app komt de positie nu van iOS zelf, via `@capacitor/geolocation` (`geoSource` in `app.js`). Er blijft één vraag over, met de naam van de app en de uitleg uit `Info.plist`; wie die al beantwoord heeft, krijgt geen nieuwe. Ontbreekt de plug-in, dan is de locatie niet beschikbaar; de app valt nooit terug op het webvenster. In een browser verandert er niets.
+- De webbestanden zitten in de app, dus dit komt pas bij mensen aan met een nieuwe versie uit de App Store: versienummer 1.1.1.
+- Cache v73. Zelftests: 132.

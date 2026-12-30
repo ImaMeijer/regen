@@ -8,7 +8,7 @@ window.RegenTests = function runTests(R) {
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, BAND_NAME, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
-    geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
+    geoSource, geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowKind, OBS_MAX_KM, obsSky, pageTitle,
     parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, placeFromPdok, placesFromPdok, renderEnsDay,
@@ -25,7 +25,12 @@ window.RegenTests = function runTests(R) {
   } = R;
 
   const results = [];
-  const test = (name, fn) => { try { fn(); results.push({ name, ok: true }); } catch (e) { results.push({ name, ok: false, msg: e.message }); } };
+  const waiting = []; // v73: a test may be async; the result page waits for it
+  const test = (name, fn) => {
+    const r = { name, ok: true }, fail = e => { r.ok = false; r.msg = e.message; };
+    results.push(r);
+    try { const p = fn(); if (p && p.then) waiting.push(p.then(() => {}, fail)); } catch (e) { fail(e); }
+  };
   const eq = (a, b, msg = '') => { if (a !== b) throw new Error(`${msg} verwacht ${JSON.stringify(b)}, kreeg ${JSON.stringify(a)}`); };
   const near = (a, b, tol, msg = '') => { if (Math.abs(a - b) > tol) throw new Error(`${msg} verwacht ≈${b}, kreeg ${a}`); };
   const ok = (c, msg) => { if (!c) throw new Error(msg || 'conditie faalt'); };
@@ -1446,6 +1451,17 @@ window.RegenTests = function runTests(R) {
       ok(!me().classList.contains('on'), 'volgen uit: geen vinkje, zonder de lijst opnieuw te openen');
     } finally { closeSheet(); state.loc = saved.l; state.follow = saved.f; state.tab = saved.t; nav.stack = saved.n; render(); geoSync(); }
   });
+  test('v73: in de iOS-app komt de positie van iOS, nooit van het webvenster (de melding met "localhost")', async () => {
+    let web = 0; const pos = { coords: { latitude: 52, longitude: 5, accuracy: 10 } }, opts = { timeout: 5 };
+    const nav = { geolocation: { getCurrentPosition: (done, fail, o) => { web++; eq(o, opts); done(pos); } }, permissions: { query: async () => ({ state: 'granted' }) } };
+    const app = code => geoSource(true, { checkPermissions: async () => ({ location: 'prompt' }), getCurrentPosition: async o => { eq(o, opts); if (code) throw { code }; return pos; } }, nav);
+    ok(app().has()); eq(await app().granted(), false, 'nog niet gevraagd'); eq(await app().get(opts), pos);
+    for (const [code, want] of [['OS-PLUG-GLOC-0003', 1], ['OS-PLUG-GLOC-0007', 1], ['OS-PLUG-GLOC-0008', 1], ['OS-PLUG-GLOC-0010', 3], ['OS-PLUG-GLOC-0002', 2]]) {
+      let got = null; try { await app(code).get(opts); } catch (e) { got = e.code; } eq(got, want, code);
+    }
+    ok(!geoSource(true, undefined, nav).has(), 'zonder de plug-in: niet beschikbaar, geen omweg via het webvenster'); eq(web, 0, 'het webvenster is niet gevraagd');
+    const browser = geoSource(false, undefined, nav); ok(browser.has() && await browser.granted()); eq(await browser.get(opts), pos); eq(web, 1, 'in een browser wel');
+  });
   test('v72: favorieten: bewaren, weghalen, hoogstens FAVS_MAX, en tegen rommel in de opslag kunnen', () => {
     const saved = localStorage.getItem(FAVS_KEY), U = { name: 'Utrecht', admin: 'Utrecht', lat: 52.0907, lon: 5.1214 };
     try {
@@ -1987,6 +2003,7 @@ window.RegenTests = function runTests(R) {
   });
 
   nav.stack = []; // tests that open a page and do not come back leave it behind; the app is back on a tab
+  return Promise.all(waiting).then(() => {
   const panel = h('div', 'tests');
   const passed = results.filter(r => r.ok).length;
   panel.appendChild(h('h2', null, `Zelftest: ${passed}/${results.length} geslaagd`));
@@ -1998,4 +2015,5 @@ window.RegenTests = function runTests(R) {
   $('phone').appendChild(panel);
   console.table(results);
   return results;
+  });
 };

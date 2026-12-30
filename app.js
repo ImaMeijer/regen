@@ -36,7 +36,7 @@ const NATIVE = (() => {
   catch (e) { return false; }
 })();
 /* v61 (QA-3): the version in Info, the same number as CACHE in sw.js (the publishing workflow checks that) */
-const APP_VERSION = 72;
+const APP_VERSION = 73;
 const SITE = 'https://regenapp.nl';
 // a missing value shows as "–": a model can end at different hours per variable
 // v59 (QA-26): a value that rounds to zero is "0", never "-0" ("-0°" in the week list for −0,3°)
@@ -4592,10 +4592,10 @@ function hereRow() {
 async function hereLook() {
   if (state.follow || Date.now() - peek.at < HERE_EVERY) return;
   if (peek.loc) { peek.loc = null; geoSync(); } // you may be somewhere else by now
-  if (!navigator.geolocation || !navigator.permissions) return;
+  if (!geo.has()) return;
   try {
-    if ((await navigator.permissions.query({ name: 'geolocation' })).state !== 'granted') return;
-    const pos = await new Promise((done, fail) => navigator.geolocation.getCurrentPosition(done, fail, { timeout: 8000, maximumAge: HERE_EVERY }));
+    if (!(await geo.granted())) return;
+    const pos = await geo.get({ timeout: 8000, maximumAge: HERE_EVERY });
     const lat = pos.coords.latitude, lon = pos.coords.longitude, place = await placeName(lat, lon);
     if (!place) return; // outside the Netherlands, or no connection
     peek.loc = { name: place.name, admin: place.admin, lat, lon, here: true, named: true }; peek.at = Date.now();
@@ -4691,6 +4691,28 @@ function setLocation(loc, follow = false) {
    unsure, and at HERE_COARSE_KM (the old 2 km) always. The position is asked as exactly as the phone can
    (enableHighAccuracy); when that fails, once more the quick, coarse way. */
 const HERE_MOVE_KM = 0.3, HERE_COARSE_KM = 2, HERE_EVERY = 2 * 60e3;
+/* v73: where the position comes from. In the iOS app always from iOS itself (@capacitor/geolocation), never from
+   navigator.geolocation: the web view asks for permission a second time, in the name of the page's address, and
+   people saw "localhost wil je huidige locatie gebruiken". A browser keeps using navigator.geolocation.
+   Both give the same: has() = can it be asked, granted() = allowed before (never asks), get() = the position, or an
+   error with the code of the browser (1 = no permission, 2 = not found, 3 = too late). */
+const GEO_DENIED = ['OS-PLUG-GLOC-0003', 'OS-PLUG-GLOC-0007', 'OS-PLUG-GLOC-0008']; // refused, location services off, restricted
+function geoSource(native, plugin, nav = navigator) {
+  if (native) return {
+    has: () => !!plugin,
+    granted: async () => (await plugin.checkPermissions()).location === 'granted',
+    get: async opts => {
+      try { return await plugin.getCurrentPosition(opts); }
+      catch (e) { const c = e && e.code; throw { code: GEO_DENIED.includes(c) ? 1 : c === 'OS-PLUG-GLOC-0010' ? 3 : 2 }; }
+    },
+  };
+  return {
+    has: () => !!nav.geolocation,
+    granted: async () => !!nav.permissions && (await nav.permissions.query({ name: 'geolocation' })).state === 'granted',
+    get: opts => new Promise((done, fail) => nav.geolocation.getCurrentPosition(done, fail, opts)),
+  };
+}
+const geo = geoSource(NATIVE, NATIVE && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation);
 const placeUrlNl = (lat, lon) => `https://api.pdok.nl/bzk/locatieserver/search/v3_1/reverse?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&type=woonplaats&rows=1&distance=1000&fl=woonplaatsnaam,provincienaam,afstand`;
 function placeFromPdok(json) { // only the woonplaats you are in (afstand 0): across the border PDOK names the nearest Dutch one, km away
   const d = json && json.response && json.response.docs && json.response.docs[0];
@@ -4707,10 +4729,10 @@ function hereStep(cur, lat, lon, accuracyM = 0) {
 }
 const here = { busy: false, at: 0 };
 function locate(manual, coarse = false) {
-  if (!navigator.geolocation) { if (manual) toast('Je locatie is op dit apparaat niet beschikbaar'); return; }
+  if (!geo.has()) { if (manual) toast('Je locatie is op dit apparaat niet beschikbaar'); return; }
   if (here.busy) return;
   here.busy = true; here.at = Date.now();
-  navigator.geolocation.getCurrentPosition(async pos => {
+  geo.get({ enableHighAccuracy: !coarse, timeout: 10000, maximumAge: 120000 }).then(async pos => {
     try {
       const lat = pos.coords.latitude, lon = pos.coords.longitude, cur = state.loc, step = hereStep(cur, lat, lon, pos.coords.accuracy);
       if (step === 'keep') { state.follow = true; saveLoc(); geoSync(); if (manual) closeSheet(); render(); return; }
@@ -4723,7 +4745,7 @@ function locate(manual, coarse = false) {
     here.busy = false; geoSync();
     if (err.code !== 1 && !coarse) { locate(manual, true); return; } // no exact fix in time (indoors): the quick, coarse one
     if (manual) toast(err.code === 1 ? (NATIVE ? 'Geen toestemming voor je locatie. Sta die toe in Instellingen op je iPhone, bij Regen.' : 'Geen toestemming voor je locatie. Sta die toe bij de instellingen van je browser.') : 'Je locatie is nu niet te bepalen');
-  }, { enableHighAccuracy: !coarse, timeout: 10000, maximumAge: 120000 });
+  });
 }
 /* at start: follow if that is on; a place saved by the old button ("Huidige locatie", with coordinates for a
    name) was meant as where you are, so it follows from now on and gets its name */
@@ -4811,7 +4833,7 @@ function runTests() {
     chartSkyPalette, clearSky, cloudWord, compass, DAY_PARTS, dayHero, dayKind, dayKindOf, dayTimeLong,
     deriveCloudTotal, descKind, drawChart, dryFor, ECMWF_VARS, ENS_BAND, ensDayChance, BAND_NAME, errorNote, errorState,
     fmtDayTime, fmtMm, fmtNum, fmtProb, fmtTime, fmtVis, FOG_VIS, fogAhead, fogWhen, fogWords, forecastKind, freshOnly,
-    geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
+    geoSource, geoSync, goBack, h, haversineKm, here, hereStep, heroBlock, hideTooltip, HOUR, hourIcons, hourKind, hourStrip, ICON_WORDS,
     joinNl, KIND_RANK, kindWord, makeTree, makeWindField, maxHorizonHours, medianAt, medianKind, middleKind, MIN5,
     MODELS, monotonePath, nav, navSettle, nextRain, niceScale, nowKind, OBS_MAX_KM, obsSky, pageTitle,
     parseEcmwf, parseEnsemble, parseForecast, parseObs, parsePast, parsePoint, placeFromPdok, placesFromPdok, renderEnsDay,
