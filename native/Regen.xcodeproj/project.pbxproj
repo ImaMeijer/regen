@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		0C931F7D7ECE42C19038B003 /* RegenKern in Frameworks */ = {isa = PBXBuildFile; productRef = 0C931F7D7ECE42C19038B004 /* RegenKern */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		AC24E86730E9760A00689A40 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -31,7 +35,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0C931F7D7ECE42C19038B002 /* Uitzonderingen voor Regen */ = {
+		0C931F7D7ECE42C19038B002 /* Exceptions for "Regen" folder in "Regen" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -44,7 +48,7 @@
 		AC24E85B30E9760800689A40 /* Regen */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				0C931F7D7ECE42C19038B002 /* Uitzonderingen voor Regen */,
+				0C931F7D7ECE42C19038B002 /* Exceptions for "Regen" folder in "Regen" target */,
 			);
 			path = Regen;
 			sourceTree = "<group>";
@@ -66,6 +70,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0C931F7D7ECE42C19038B003 /* RegenKern in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -127,6 +132,7 @@
 			);
 			name = Regen;
 			packageProductDependencies = (
+				0C931F7D7ECE42C19038B004 /* RegenKern */,
 			);
 			productName = Regen;
 			productReference = AC24E85930E9760800689A40 /* Regen.app */;
@@ -210,6 +216,9 @@
 			);
 			mainGroup = AC24E85030E9760800689A40;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				AC24E89330E9872E00689A40 /* XCLocalSwiftPackageReference "RegenKern" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AC24E85A30E9760800689A40 /* Products */;
 			projectDirPath = "";
@@ -411,9 +420,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Regen/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_FILE = Regen/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -436,9 +445,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Regen/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_FILE = Regen/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -559,6 +568,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AC24E89330E9872E00689A40 /* XCLocalSwiftPackageReference "RegenKern" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = RegenKern;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0C931F7D7ECE42C19038B004 /* RegenKern */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RegenKern;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = AC24E85130E9760800689A40 /* Project object */;
 }
