@@ -13,6 +13,7 @@
 - Stap 5. Het pakket `RegenKern` heeft geen externe afhankelijkheden. Eén proeftest vergelijkt `APP_VERSION` met `app.js` en is op de Mac geslaagd. De 132 webtests staan hier los van.
 - Stap 6. Het teamnummer staat alleen in `native/Lokaal.xcconfig`. Vóór de eerste projectcommit zijn ook de tests gecontroleerd. De instellingen van Debug en Release zijn met het team op de Mac en zonder team in een schone kopie gecontroleerd.
 - Stap 7 is vóór de eerste start van Xcode gedaan. Git negeert de lokale instellingen, bouwmappen en `Lokaal.xcconfig`. Met `git check-ignore` gecontroleerd dat het project, het voorbeeld en de Swift-code wel meekunnen.
+- Stap 8. De taak ‘Regen proef’ draait bij een push in `native/` of een wijziging van de taak zelf. De taak test RegenKern, bouwt voor de simulator zonder ondertekening en controleert het kenmerk en de naam van de gebouwde app.
 - Stap 9 is op GitHub gecontroleerd. De aanpassing van `publiceren.yml` zelf startte [Zelftests en publiceren](https://github.com/ImaMeijer/regen/actions/runs/53327359069) nog één keer. De webtests, de tests van de server en het publiceren slaagden. De volgende push (`f50d263`, alleen `native/STAND.md`) startte geen enkele taak.
 - Stap 10 is meteen gedaan om elke volgende stap hier te kunnen bijhouden.
 
@@ -32,7 +33,7 @@ Geen open ontwerpkeuzes in deze fase.
 
 - [ ] Bouw en bekijk de app op de Mac zodra iOS klaar is. Controleer ook de tests van het beginscherm.
 - [ ] 5. Voeg in Xcode de lokale map `native/RegenKern` toe aan Regen en controleer de koppeling.
-- [ ] 8. Laat GitHub de test en de bouw voor de simulator uitvoeren.
+- [ ] 8. Controleer het resultaat van de eerste automatische bouw op GitHub.
 - [ ] Controleer de automatische tests op GitHub en laat Ima beide apps op de iPhone naast elkaar bekijken.
 
 ## Tests die zijn overgezet, later komen of vervallen

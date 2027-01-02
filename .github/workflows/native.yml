@@ -1,0 +1,35 @@
+name: Regen proef
+
+on:
+  push:
+    paths:
+      - 'native/**'
+      - '.github/workflows/native.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  controleren:
+    name: Rekenkern en iPhone-app
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: RegenKern testen
+        run: swift test --package-path native/RegenKern
+
+      - name: De proefapp bouwen voor de simulator
+        run: |
+          xcodebuild -project native/Regen.xcodeproj -scheme Regen \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/Regen" CODE_SIGNING_ALLOWED=NO build
+
+      - name: Controleren dat de proefapp naast de winkelapp past
+        run: |
+          info="$RUNNER_TEMP/Regen/Build/Products/Debug-iphonesimulator/Regen.app/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$info")" = 'nl.regenapp.proef'
+          test "$(plutil -extract CFBundleDisplayName raw "$info")" = 'Regen proef'
