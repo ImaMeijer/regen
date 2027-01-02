@@ -1,0 +1,235 @@
+HARMONIE-runs van verschillende leeftijd op de open dagen van 2026: 106 dagen, 2352 uitgiften, 52 stations, 60 tot 120 minuten vooruit (611468 rijen).
+CSI = raak / (raak + gemist + vals alarm). Bij HARMONIE alleen en bij de stapelmodellen is de grens zo gekozen dat er
+evenveel "nat" wordt verwacht als gemeten (verwacht/gemeten 1,00), anders is vergelijken oneerlijk. Interval 90 %,
+bootstrap over dagen. Leeftijd = uren tussen het begin van de run en het moment van de verwachting.
+
+Controle: het punt uit de run van 3 uur oud is gelijk aan het kenmerk h_regen van het model in 100.0 % van de rijen (grootste verschil 0.000 mm).
+
+=== regen vanaf 0.1 mm/u ===
+  A1. alle minuten (60-120), runs van 2, 3 en 4 uur oud: 556868 rijen, 12.2 % nat
+    ons model (beslisbomen)                      CSI 0.545  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.452  verwacht/gemeten 0.86
+    HARMONIE punt, run 2 uur oud                 CSI 0.361  verwacht/gemeten 1.00   verschil +0.003 [-0.001 +0.007]
+    HARMONIE punt, run 3 uur oud                 CSI 0.358  verwacht/gemeten 1.00
+    HARMONIE punt, run 4 uur oud                 CSI 0.359  verwacht/gemeten 1.00   verschil +0.000 [-0.003 +0.004]
+    HARMONIE gem10, run 2 uur oud                CSI 0.363  verwacht/gemeten 1.00   verschil +0.002 [-0.002 +0.005]
+    HARMONIE gem10, run 3 uur oud                CSI 0.361  verwacht/gemeten 1.00
+    HARMONIE gem10, run 4 uur oud                CSI 0.362  verwacht/gemeten 1.00   verschil +0.001 [-0.003 +0.005]
+    HARMONIE gem30, run 2 uur oud                CSI 0.373  verwacht/gemeten 1.00   verschil +0.001 [-0.003 +0.005]
+    HARMONIE gem30, run 3 uur oud                CSI 0.372  verwacht/gemeten 1.00
+    HARMONIE gem30, run 4 uur oud                CSI 0.375  verwacht/gemeten 1.00   verschil +0.003 [-0.001 +0.006]
+    HARMONIE nat30, run 2 uur oud                CSI 0.395  verwacht/gemeten 1.00   verschil +0.006 [+0.002 +0.009]
+    HARMONIE nat30, run 3 uur oud                CSI 0.389  verwacht/gemeten 1.00
+    HARMONIE nat30, run 4 uur oud                CSI 0.386  verwacht/gemeten 1.00   verschil -0.003 [-0.007 +0.000]
+    HARMONIE max30, run 2 uur oud                CSI 0.257  verwacht/gemeten 1.00   verschil +0.002 [-0.003 +0.007]
+    HARMONIE max30, run 3 uur oud                CSI 0.255  verwacht/gemeten 1.00
+    HARMONIE max30, run 4 uur oud                CSI 0.254  verwacht/gemeten 1.00   verschil -0.001 [-0.005 +0.003]
+  A2. 75-120 minuten, runs van 1 tot 4 uur oud: 424060 rijen, 12.1 % nat
+    ons model (beslisbomen)                      CSI 0.529  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.433  verwacht/gemeten 0.85
+    HARMONIE punt, run 1 uur oud                 CSI 0.366  verwacht/gemeten 1.00   verschil +0.007 [-0.000 +0.015]
+    HARMONIE punt, run 2 uur oud                 CSI 0.361  verwacht/gemeten 1.00   verschil +0.002 [-0.003 +0.007]
+    HARMONIE punt, run 3 uur oud                 CSI 0.359  verwacht/gemeten 1.01
+    HARMONIE punt, run 4 uur oud                 CSI 0.362  verwacht/gemeten 1.00   verschil +0.003 [-0.002 +0.007]
+    HARMONIE gem10, run 1 uur oud                CSI 0.368  verwacht/gemeten 1.00   verschil +0.006 [-0.001 +0.014]
+    HARMONIE gem10, run 2 uur oud                CSI 0.363  verwacht/gemeten 1.00   verschil +0.001 [-0.004 +0.007]
+    HARMONIE gem10, run 3 uur oud                CSI 0.361  verwacht/gemeten 1.00
+    HARMONIE gem10, run 4 uur oud                CSI 0.366  verwacht/gemeten 1.00   verschil +0.004 [-0.001 +0.009]
+    HARMONIE gem30, run 1 uur oud                CSI 0.375  verwacht/gemeten 1.00   verschil +0.002 [-0.006 +0.010]
+    HARMONIE gem30, run 2 uur oud                CSI 0.373  verwacht/gemeten 1.00   verschil -0.000 [-0.005 +0.004]
+    HARMONIE gem30, run 3 uur oud                CSI 0.374  verwacht/gemeten 1.00
+    HARMONIE gem30, run 4 uur oud                CSI 0.377  verwacht/gemeten 1.00   verschil +0.004 [-0.001 +0.008]
+    HARMONIE nat30, run 1 uur oud                CSI 0.399  verwacht/gemeten 1.00   verschil +0.009 [+0.002 +0.015]
+    HARMONIE nat30, run 2 uur oud                CSI 0.395  verwacht/gemeten 1.00   verschil +0.005 [+0.001 +0.009]
+    HARMONIE nat30, run 3 uur oud                CSI 0.390  verwacht/gemeten 1.00
+    HARMONIE nat30, run 4 uur oud                CSI 0.388  verwacht/gemeten 1.00   verschil -0.002 [-0.007 +0.002]
+    HARMONIE max30, run 1 uur oud                CSI 0.259  verwacht/gemeten 1.00   verschil +0.003 [-0.004 +0.009]
+    HARMONIE max30, run 2 uur oud                CSI 0.255  verwacht/gemeten 1.00   verschil -0.001 [-0.008 +0.005]
+    HARMONIE max30, run 3 uur oud                CSI 0.256  verwacht/gemeten 1.00
+    HARMONIE max30, run 4 uur oud                CSI 0.255  verwacht/gemeten 1.00   verschil -0.002 [-0.006 +0.003]
+  A3. 60 minuten, runs van 2 tot 5 uur oud: 105976 rijen, 12.2 % nat
+    ons model (beslisbomen)                      CSI 0.603  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.525  verwacht/gemeten 0.89
+    HARMONIE punt, run 2 uur oud                 CSI 0.354  verwacht/gemeten 1.00   verschil +0.002 [-0.005 +0.009]
+    HARMONIE punt, run 3 uur oud                 CSI 0.352  verwacht/gemeten 1.00
+    HARMONIE punt, run 4 uur oud                 CSI 0.345  verwacht/gemeten 1.00   verschil -0.007 [-0.013 -0.002]
+    HARMONIE punt, run 5 uur oud                 CSI 0.351  verwacht/gemeten 1.00   verschil -0.001 [-0.006 +0.005]
+    HARMONIE gem10, run 2 uur oud                CSI 0.353  verwacht/gemeten 1.00   verschil +0.000 [-0.007 +0.007]
+    HARMONIE gem10, run 3 uur oud                CSI 0.353  verwacht/gemeten 1.00
+    HARMONIE gem10, run 4 uur oud                CSI 0.346  verwacht/gemeten 1.00   verschil -0.006 [-0.012 -0.000]
+    HARMONIE gem10, run 5 uur oud                CSI 0.355  verwacht/gemeten 1.00   verschil +0.002 [-0.003 +0.008]
+    HARMONIE gem30, run 2 uur oud                CSI 0.362  verwacht/gemeten 1.00   verschil -0.001 [-0.009 +0.007]
+    HARMONIE gem30, run 3 uur oud                CSI 0.362  verwacht/gemeten 1.00
+    HARMONIE gem30, run 4 uur oud                CSI 0.360  verwacht/gemeten 1.00   verschil -0.002 [-0.007 +0.003]
+    HARMONIE gem30, run 5 uur oud                CSI 0.365  verwacht/gemeten 1.00   verschil +0.003 [-0.003 +0.009]
+    HARMONIE nat30, run 2 uur oud                CSI 0.385  verwacht/gemeten 1.00   verschil +0.002 [-0.004 +0.008]
+    HARMONIE nat30, run 3 uur oud                CSI 0.383  verwacht/gemeten 1.00
+    HARMONIE nat30, run 4 uur oud                CSI 0.374  verwacht/gemeten 1.00   verschil -0.009 [-0.014 -0.004]
+    HARMONIE nat30, run 5 uur oud                CSI 0.377  verwacht/gemeten 1.00   verschil -0.006 [-0.012 -0.001]
+    HARMONIE max30, run 2 uur oud                CSI 0.252  verwacht/gemeten 1.00   verschil +0.005 [-0.001 +0.011]
+    HARMONIE max30, run 3 uur oud                CSI 0.247  verwacht/gemeten 1.00
+    HARMONIE max30, run 4 uur oud                CSI 0.246  verwacht/gemeten 1.00   verschil -0.001 [-0.010 +0.007]
+    HARMONIE max30, run 5 uur oud                CSI 0.245  verwacht/gemeten 1.00   verschil -0.002 [-0.010 +0.006]
+  A4. de run zoals bij het leren (00/06/12/18 UTC, 3 tot 8 uur oud) tegen de run van 3 uur oud, zelfde rijen
+    leerrun 4-5 uur oud, gem10: vers             CSI 0.361  verwacht/gemeten 1.00
+    leerrun 4-5 uur oud, gem10: leerrun          CSI 0.360  verwacht/gemeten 1.00   verschil -0.001 [-0.012 +0.009]
+    leerrun 4-5 uur oud, nat30: vers             CSI 0.393  verwacht/gemeten 1.00
+    leerrun 4-5 uur oud, nat30: leerrun          CSI 0.390  verwacht/gemeten 1.00   verschil -0.002 [-0.011 +0.006]
+    leerrun 6-8 uur oud, gem10: vers             CSI 0.362  verwacht/gemeten 1.00
+    leerrun 6-8 uur oud, gem10: leerrun          CSI 0.364  verwacht/gemeten 1.00   verschil +0.002 [-0.009 +0.012]
+    leerrun 6-8 uur oud, nat30: vers             CSI 0.388  verwacht/gemeten 1.00
+    leerrun 6-8 uur oud, nat30: leerrun          CSI 0.387  verwacht/gemeten 1.00   verschil -0.001 [-0.012 +0.009]
+    leerrun 3-8 uur oud (alle), gem10: vers      CSI 0.362  verwacht/gemeten 1.00
+    leerrun 3-8 uur oud (alle), gem10: leerrun   CSI 0.362  verwacht/gemeten 1.00   verschil +0.001 [-0.006 +0.008]
+    leerrun 3-8 uur oud (alle), nat30: vers      CSI 0.389  verwacht/gemeten 1.00
+    leerrun 3-8 uur oud (alle), nat30: leerrun   CSI 0.388  verwacht/gemeten 1.00   verschil -0.001 [-0.007 +0.005]
+  A5. het gemiddelde van meerdere runs tegen alleen de run van 3 uur oud (556868 rijen)
+    gem10: run van 3 uur oud                     CSI 0.361  verwacht/gemeten 1.00
+    gem10: runs van 3 en 4 uur oud               CSI 0.376  verwacht/gemeten 1.00   verschil +0.015 [+0.011 +0.018]
+    gem10: runs van 3 en 4 uur oud en de leerrun CSI 0.378  verwacht/gemeten 1.00   verschil +0.017 [+0.012 +0.021]
+    gem10: runs van 2, 3 en 4 uur oud            CSI 0.382  verwacht/gemeten 1.00   verschil +0.021 [+0.016 +0.025]
+    gem10: alle runs van 1 tot 5 uur oud die er zijn CSI 0.385  verwacht/gemeten 1.00   verschil +0.024 [+0.018 +0.028]
+    gem30: run van 3 uur oud                     CSI 0.372  verwacht/gemeten 1.00
+    gem30: runs van 3 en 4 uur oud               CSI 0.385  verwacht/gemeten 1.00   verschil +0.013 [+0.010 +0.016]
+    gem30: runs van 3 en 4 uur oud en de leerrun CSI 0.389  verwacht/gemeten 1.00   verschil +0.017 [+0.012 +0.021]
+    gem30: runs van 2, 3 en 4 uur oud            CSI 0.389  verwacht/gemeten 1.00   verschil +0.017 [+0.012 +0.021]
+    gem30: alle runs van 1 tot 5 uur oud die er zijn CSI 0.391  verwacht/gemeten 1.00   verschil +0.019 [+0.014 +0.024]
+    nat30: run van 3 uur oud                     CSI 0.389  verwacht/gemeten 1.00
+    nat30: runs van 3 en 4 uur oud               CSI 0.401  verwacht/gemeten 1.00   verschil +0.012 [+0.008 +0.015]
+    nat30: runs van 3 en 4 uur oud en de leerrun CSI 0.403  verwacht/gemeten 1.00   verschil +0.014 [+0.009 +0.018]
+    nat30: runs van 2, 3 en 4 uur oud            CSI 0.408  verwacht/gemeten 1.00   verschil +0.019 [+0.015 +0.023]
+    nat30: alle runs van 1 tot 5 uur oud die er zijn CSI 0.408  verwacht/gemeten 1.00   verschil +0.019 [+0.015 +0.022]
+  C. een klein model bovenop de kans van ons model (556868 rijen, 12.2 % nat; leren op 9/10 van de dagen)
+    ons model zoals het is                       CSI 0.545  verwacht/gemeten 1.00
+    S0 alleen ons model                          CSI 0.544  verwacht/gemeten 1.00
+    S1 + de run van 3 uur oud (die het model al heeft) CSI 0.545  verwacht/gemeten 1.00   verschil +0.000 [-0.001 +0.002]
+    S2 + runs van 3 en 4 uur oud en de leerrun   CSI 0.544  verwacht/gemeten 1.00   verschil +0.000 [-0.002 +0.002]
+    S3 + ook de run van 2 uur oud (als die er was) CSI 0.546  verwacht/gemeten 1.00   verschil +0.002 [-0.000 +0.003]
+    S4 alleen de run van 2 uur oud erbij         CSI 0.546  verwacht/gemeten 1.00   verschil +0.002 [+0.000 +0.003]
+     dagen "buiig" (275028 rijen), zelfde grens als hierboven:
+      S0 alleen ons model                          CSI 0.470  verwacht/gemeten 0.96
+      S1 + de run van 3 uur oud (die het model al heeft) CSI 0.469  verwacht/gemeten 0.95   verschil -0.000 [-0.002 +0.002]
+      S2 + runs van 3 en 4 uur oud en de leerrun   CSI 0.468  verwacht/gemeten 0.94   verschil -0.002 [-0.005 +0.001]
+      S3 + ook de run van 2 uur oud (als die er was) CSI 0.469  verwacht/gemeten 0.94   verschil -0.001 [-0.004 +0.002]
+      S4 alleen de run van 2 uur oud erbij         CSI 0.469  verwacht/gemeten 0.94   verschil -0.001 [-0.003 +0.001]
+     dagen "aaneengesloten" (226980 rijen), zelfde grens als hierboven:
+      S0 alleen ons model                          CSI 0.600  verwacht/gemeten 1.03
+      S1 + de run van 3 uur oud (die het model al heeft) CSI 0.600  verwacht/gemeten 1.04   verschil +0.000 [-0.001 +0.002]
+      S2 + runs van 3 en 4 uur oud en de leerrun   CSI 0.601  verwacht/gemeten 1.04   verschil +0.001 [-0.001 +0.003]
+      S3 + ook de run van 2 uur oud (als die er was) CSI 0.603  verwacht/gemeten 1.04   verschil +0.003 [+0.001 +0.005]
+      S4 alleen de run van 2 uur oud erbij         CSI 0.602  verwacht/gemeten 1.04   verschil +0.002 [+0.001 +0.004]
+
+=== regen vanaf 1.0 mm/u ===
+  A1. alle minuten (60-120), runs van 2, 3 en 4 uur oud: 556868 rijen, 3.0 % nat
+    ons model (beslisbomen)                      CSI 0.344  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.230  verwacht/gemeten 0.75
+    HARMONIE punt, run 2 uur oud                 CSI 0.181  verwacht/gemeten 1.00   verschil +0.005 [-0.002 +0.011]
+    HARMONIE punt, run 3 uur oud                 CSI 0.177  verwacht/gemeten 1.00
+    HARMONIE punt, run 4 uur oud                 CSI 0.179  verwacht/gemeten 1.00   verschil +0.003 [-0.004 +0.009]
+    HARMONIE gem10, run 2 uur oud                CSI 0.194  verwacht/gemeten 1.00   verschil +0.006 [-0.001 +0.013]
+    HARMONIE gem10, run 3 uur oud                CSI 0.188  verwacht/gemeten 1.00
+    HARMONIE gem10, run 4 uur oud                CSI 0.192  verwacht/gemeten 1.00   verschil +0.004 [-0.003 +0.011]
+    HARMONIE gem30, run 2 uur oud                CSI 0.211  verwacht/gemeten 1.00   verschil +0.005 [-0.003 +0.012]
+    HARMONIE gem30, run 3 uur oud                CSI 0.206  verwacht/gemeten 1.00
+    HARMONIE gem30, run 4 uur oud                CSI 0.210  verwacht/gemeten 1.00   verschil +0.004 [-0.002 +0.011]
+    HARMONIE nat30, run 2 uur oud                CSI 0.181  verwacht/gemeten 1.18   verschil +0.005 [+0.001 +0.010]
+    HARMONIE nat30, run 3 uur oud                CSI 0.176  verwacht/gemeten 1.21
+    HARMONIE nat30, run 4 uur oud                CSI 0.177  verwacht/gemeten 1.23   verschil +0.002 [-0.003 +0.007]
+    HARMONIE max30, run 2 uur oud                CSI 0.124  verwacht/gemeten 1.00   verschil +0.005 [-0.002 +0.012]
+    HARMONIE max30, run 3 uur oud                CSI 0.119  verwacht/gemeten 1.00
+    HARMONIE max30, run 4 uur oud                CSI 0.120  verwacht/gemeten 1.00   verschil +0.001 [-0.005 +0.006]
+  A2. 75-120 minuten, runs van 1 tot 4 uur oud: 424060 rijen, 3.0 % nat
+    ons model (beslisbomen)                      CSI 0.324  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.214  verwacht/gemeten 0.74
+    HARMONIE punt, run 1 uur oud                 CSI 0.187  verwacht/gemeten 1.00   verschil +0.012 [+0.002 +0.022]
+    HARMONIE punt, run 2 uur oud                 CSI 0.180  verwacht/gemeten 1.01   verschil +0.006 [-0.003 +0.015]
+    HARMONIE punt, run 3 uur oud                 CSI 0.174  verwacht/gemeten 1.00
+    HARMONIE punt, run 4 uur oud                 CSI 0.180  verwacht/gemeten 1.00   verschil +0.005 [-0.003 +0.013]
+    HARMONIE gem10, run 1 uur oud                CSI 0.201  verwacht/gemeten 1.00   verschil +0.015 [+0.005 +0.026]
+    HARMONIE gem10, run 2 uur oud                CSI 0.194  verwacht/gemeten 1.00   verschil +0.008 [-0.000 +0.016]
+    HARMONIE gem10, run 3 uur oud                CSI 0.186  verwacht/gemeten 1.00
+    HARMONIE gem10, run 4 uur oud                CSI 0.194  verwacht/gemeten 1.00   verschil +0.007 [-0.000 +0.015]
+    HARMONIE gem30, run 1 uur oud                CSI 0.216  verwacht/gemeten 1.00   verschil +0.011 [+0.001 +0.023]
+    HARMONIE gem30, run 2 uur oud                CSI 0.211  verwacht/gemeten 1.00   verschil +0.007 [-0.003 +0.018]
+    HARMONIE gem30, run 3 uur oud                CSI 0.204  verwacht/gemeten 1.00
+    HARMONIE gem30, run 4 uur oud                CSI 0.212  verwacht/gemeten 1.00   verschil +0.008 [+0.000 +0.016]
+    HARMONIE nat30, run 1 uur oud                CSI 0.188  verwacht/gemeten 1.15   verschil +0.015 [+0.008 +0.021]
+    HARMONIE nat30, run 2 uur oud                CSI 0.179  verwacht/gemeten 1.16   verschil +0.006 [-0.001 +0.013]
+    HARMONIE nat30, run 3 uur oud                CSI 0.173  verwacht/gemeten 1.19
+    HARMONIE nat30, run 4 uur oud                CSI 0.177  verwacht/gemeten 1.23   verschil +0.004 [-0.003 +0.010]
+    HARMONIE max30, run 1 uur oud                CSI 0.135  verwacht/gemeten 1.00   verschil +0.018 [+0.005 +0.032]
+    HARMONIE max30, run 2 uur oud                CSI 0.123  verwacht/gemeten 1.00   verschil +0.005 [-0.004 +0.016]
+    HARMONIE max30, run 3 uur oud                CSI 0.118  verwacht/gemeten 1.00
+    HARMONIE max30, run 4 uur oud                CSI 0.122  verwacht/gemeten 1.00   verschil +0.005 [-0.003 +0.011]
+  A3. 60 minuten, runs van 2 tot 5 uur oud: 105976 rijen, 3.0 % nat
+    ons model (beslisbomen)                      CSI 0.424  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.299  verwacht/gemeten 0.79
+    HARMONIE punt, run 2 uur oud                 CSI 0.186  verwacht/gemeten 1.00   verschil +0.010 [-0.001 +0.020]
+    HARMONIE punt, run 3 uur oud                 CSI 0.176  verwacht/gemeten 1.00
+    HARMONIE punt, run 4 uur oud                 CSI 0.180  verwacht/gemeten 1.00   verschil +0.004 [-0.009 +0.016]
+    HARMONIE punt, run 5 uur oud                 CSI 0.177  verwacht/gemeten 1.00   verschil +0.001 [-0.012 +0.014]
+    HARMONIE gem10, run 2 uur oud                CSI 0.199  verwacht/gemeten 1.00   verschil +0.006 [-0.004 +0.016]
+    HARMONIE gem10, run 3 uur oud                CSI 0.193  verwacht/gemeten 1.00
+    HARMONIE gem10, run 4 uur oud                CSI 0.190  verwacht/gemeten 1.00   verschil -0.003 [-0.016 +0.008]
+    HARMONIE gem10, run 5 uur oud                CSI 0.193  verwacht/gemeten 1.00   verschil +0.000 [-0.013 +0.012]
+    HARMONIE gem30, run 2 uur oud                CSI 0.213  verwacht/gemeten 1.00   verschil +0.004 [-0.008 +0.017]
+    HARMONIE gem30, run 3 uur oud                CSI 0.209  verwacht/gemeten 1.00
+    HARMONIE gem30, run 4 uur oud                CSI 0.203  verwacht/gemeten 1.00   verschil -0.006 [-0.019 +0.007]
+    HARMONIE gem30, run 5 uur oud                CSI 0.213  verwacht/gemeten 1.00   verschil +0.003 [-0.009 +0.016]
+    HARMONIE nat30, run 2 uur oud                CSI 0.186  verwacht/gemeten 1.14   verschil +0.001 [-0.007 +0.010]
+    HARMONIE nat30, run 3 uur oud                CSI 0.185  verwacht/gemeten 1.15
+    HARMONIE nat30, run 4 uur oud                CSI 0.175  verwacht/gemeten 1.17   verschil -0.009 [-0.019 -0.000]
+    HARMONIE nat30, run 5 uur oud                CSI 0.180  verwacht/gemeten 1.21   verschil -0.005 [-0.017 +0.007]
+    HARMONIE max30, run 2 uur oud                CSI 0.129  verwacht/gemeten 1.00   verschil +0.008 [+0.001 +0.015]
+    HARMONIE max30, run 3 uur oud                CSI 0.122  verwacht/gemeten 1.00
+    HARMONIE max30, run 4 uur oud                CSI 0.118  verwacht/gemeten 1.00   verschil -0.004 [-0.016 +0.007]
+    HARMONIE max30, run 5 uur oud                CSI 0.120  verwacht/gemeten 1.00   verschil -0.002 [-0.013 +0.010]
+  A4. de run zoals bij het leren (00/06/12/18 UTC, 3 tot 8 uur oud) tegen de run van 3 uur oud, zelfde rijen
+    leerrun 4-5 uur oud, gem10: vers             CSI 0.191  verwacht/gemeten 1.00
+    leerrun 4-5 uur oud, gem10: leerrun          CSI 0.191  verwacht/gemeten 1.00   verschil +0.000 [-0.014 +0.014]
+    leerrun 4-5 uur oud, nat30: vers             CSI 0.179  verwacht/gemeten 1.35
+    leerrun 4-5 uur oud, nat30: leerrun          CSI 0.173  verwacht/gemeten 1.39   verschil -0.006 [-0.025 +0.012]
+    leerrun 6-8 uur oud, gem10: vers             CSI 0.192  verwacht/gemeten 1.00
+    leerrun 6-8 uur oud, gem10: leerrun          CSI 0.196  verwacht/gemeten 1.00   verschil +0.004 [-0.009 +0.017]
+    leerrun 6-8 uur oud, nat30: vers             CSI 0.180  verwacht/gemeten 1.12
+    leerrun 6-8 uur oud, nat30: leerrun          CSI 0.183  verwacht/gemeten 1.20   verschil +0.003 [-0.006 +0.011]
+    leerrun 3-8 uur oud (alle), gem10: vers      CSI 0.190  verwacht/gemeten 1.00
+    leerrun 3-8 uur oud (alle), gem10: leerrun   CSI 0.193  verwacht/gemeten 1.00   verschil +0.002 [-0.005 +0.010]
+    leerrun 3-8 uur oud (alle), nat30: vers      CSI 0.181  verwacht/gemeten 1.22
+    leerrun 3-8 uur oud (alle), nat30: leerrun   CSI 0.180  verwacht/gemeten 1.27   verschil -0.001 [-0.009 +0.007]
+  A5. het gemiddelde van meerdere runs tegen alleen de run van 3 uur oud (556868 rijen)
+    gem10: run van 3 uur oud                     CSI 0.188  verwacht/gemeten 1.00
+    gem10: runs van 3 en 4 uur oud               CSI 0.208  verwacht/gemeten 1.00   verschil +0.020 [+0.012 +0.027]
+    gem10: runs van 3 en 4 uur oud en de leerrun CSI 0.212  verwacht/gemeten 1.00   verschil +0.024 [+0.015 +0.032]
+    gem10: runs van 2, 3 en 4 uur oud            CSI 0.220  verwacht/gemeten 1.00   verschil +0.032 [+0.022 +0.041]
+    gem10: alle runs van 1 tot 5 uur oud die er zijn CSI 0.225  verwacht/gemeten 1.00   verschil +0.036 [+0.026 +0.046]
+    gem30: run van 3 uur oud                     CSI 0.206  verwacht/gemeten 1.00
+    gem30: runs van 3 en 4 uur oud               CSI 0.222  verwacht/gemeten 1.00   verschil +0.016 [+0.010 +0.021]
+    gem30: runs van 3 en 4 uur oud en de leerrun CSI 0.224  verwacht/gemeten 1.00   verschil +0.018 [+0.009 +0.025]
+    gem30: runs van 2, 3 en 4 uur oud            CSI 0.233  verwacht/gemeten 1.00   verschil +0.027 [+0.019 +0.034]
+    gem30: alle runs van 1 tot 5 uur oud die er zijn CSI 0.239  verwacht/gemeten 1.00   verschil +0.033 [+0.023 +0.041]
+    nat30: run van 3 uur oud                     CSI 0.176  verwacht/gemeten 1.21
+    nat30: runs van 3 en 4 uur oud               CSI 0.179  verwacht/gemeten 1.00   verschil +0.003 [-0.004 +0.009]
+    nat30: runs van 3 en 4 uur oud en de leerrun CSI 0.180  verwacht/gemeten 1.00   verschil +0.004 [-0.003 +0.011]
+    nat30: runs van 2, 3 en 4 uur oud            CSI 0.184  verwacht/gemeten 1.00   verschil +0.008 [+0.001 +0.014]
+    nat30: alle runs van 1 tot 5 uur oud die er zijn CSI 0.188  verwacht/gemeten 1.00   verschil +0.012 [+0.005 +0.018]
+  C. een klein model bovenop de kans van ons model (556868 rijen, 3.0 % nat; leren op 9/10 van de dagen)
+    ons model zoals het is                       CSI 0.344  verwacht/gemeten 1.00
+    S0 alleen ons model                          CSI 0.345  verwacht/gemeten 1.00
+    S1 + de run van 3 uur oud (die het model al heeft) CSI 0.346  verwacht/gemeten 1.00   verschil +0.001 [-0.002 +0.003]
+    S2 + runs van 3 en 4 uur oud en de leerrun   CSI 0.345  verwacht/gemeten 1.00   verschil +0.000 [-0.004 +0.004]
+    S3 + ook de run van 2 uur oud (als die er was) CSI 0.345  verwacht/gemeten 1.00   verschil +0.000 [-0.005 +0.005]
+    S4 alleen de run van 2 uur oud erbij         CSI 0.348  verwacht/gemeten 1.00   verschil +0.003 [-0.000 +0.006]
+     dagen "buiig" (275028 rijen), zelfde grens als hierboven:
+      S0 alleen ons model                          CSI 0.278  verwacht/gemeten 0.85
+      S1 + de run van 3 uur oud (die het model al heeft) CSI 0.279  verwacht/gemeten 0.86   verschil +0.000 [-0.004 +0.005]
+      S2 + runs van 3 en 4 uur oud en de leerrun   CSI 0.277  verwacht/gemeten 0.86   verschil -0.001 [-0.008 +0.005]
+      S3 + ook de run van 2 uur oud (als die er was) CSI 0.275  verwacht/gemeten 0.85   verschil -0.004 [-0.013 +0.005]
+      S4 alleen de run van 2 uur oud erbij         CSI 0.280  verwacht/gemeten 0.85   verschil +0.002 [-0.004 +0.007]
+     dagen "aaneengesloten" (226980 rijen), zelfde grens als hierboven:
+      S0 alleen ons model                          CSI 0.392  verwacht/gemeten 1.11
+      S1 + de run van 3 uur oud (die het model al heeft) CSI 0.393  verwacht/gemeten 1.10   verschil +0.001 [-0.002 +0.004]
+      S2 + runs van 3 en 4 uur oud en de leerrun   CSI 0.394  verwacht/gemeten 1.10   verschil +0.002 [-0.004 +0.007]
+      S3 + ook de run van 2 uur oud (als die er was) CSI 0.396  verwacht/gemeten 1.11   verschil +0.004 [-0.002 +0.009]
+      S4 alleen de run van 2 uur oud erbij         CSI 0.396  verwacht/gemeten 1.11   verschil +0.004 [-0.001 +0.009]
+

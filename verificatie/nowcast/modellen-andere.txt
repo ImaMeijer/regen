@@ -1,0 +1,226 @@
+HARMONIE, ICON-D2 en AROME naast elkaar op de open dagen sinds 2 april 2026, 60 tot 120 minuten vooruit. De runs komen van
+Open-Meteo: een run per drie uur, alleen de waarde op het roosterpunt bij het station (geen omgeving). CSI met de grens zo dat
+er evenveel "nat" wordt verwacht als gemeten, behalve bij de KNMI-nowcast. Interval 90 %, bootstrap over dagen.
+
+##### elk model minstens 3 uur oud (gelijke kansen): 80 dagen, 22 stations, 93269 rijen
+Controle: waar Open-Meteo en ons archief dezelfde HARMONIE-run hebben (34034 rijen) is het verschil op het punt gemiddeld 0.014 mm, binnen 0,1 mm in 99 %.
+=== regen vanaf 0.1 mm/u (12.4 % nat) ===
+  B1. elk model alleen
+    ons model (beslisbomen)                      CSI 0.549  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.440  verwacht/gemeten 0.84
+    HARMONIE eigen archief, punt, run 3 uur oud  CSI 0.356  verwacht/gemeten 1.00
+    HARMONIE eigen archief, binnen 10 km         CSI 0.355  verwacht/gemeten 1.00
+    HARMONIE eigen archief, nat deel 30 km       CSI 0.392  verwacht/gemeten 1.00
+    harmonie: punt, nieuwste run                 CSI 0.365  verwacht/gemeten 1.15
+    harmonie: punt, nieuwste en vorige run samen CSI 0.372  verwacht/gemeten 1.07
+    harmonie: natste kwartier binnen een half uur CSI 0.359  verwacht/gemeten 1.03
+    icon: punt, nieuwste run                     CSI 0.407  verwacht/gemeten 1.06
+    icon: punt, nieuwste en vorige run samen     CSI 0.412  verwacht/gemeten 1.08
+    icon: natste kwartier binnen een half uur    CSI 0.407  verwacht/gemeten 1.47
+    arome: punt, nieuwste run                    CSI 0.342  verwacht/gemeten 1.03
+    arome: punt, nieuwste en vorige run samen    CSI 0.353  verwacht/gemeten 1.08
+    arome: natste kwartier binnen een half uur   CSI 0.350  verwacht/gemeten 1.12
+    de drie modellen samen (gemiddelde, 2 runs elk) CSI 0.406  verwacht/gemeten 1.02
+  B2. per soort dag (CSI; grens per soort opnieuw gekozen)
+    buiig           (50094 rijen, 10.6 % nat): ons model 0.490, harmonie 0.290, icon 0.337, arome 0.265, drie samen 0.322
+    aaneengesloten  (34210 rijen, 18.3 % nat): ons model 0.604, harmonie 0.450, icon 0.487, arome 0.449, drie samen 0.492
+  B3. wat ons model mist: hoe vaak zegt een ander model dan wel "nat", en wat kost dat aan vals alarm
+    harmonie : ziet 33 % van onze 3382 missers, en zegt "nat" op 6.3 % van de 78287 droge rijen die wij ook droog hadden
+    icon     : ziet 31 % van onze 3382 missers, en zegt "nat" op 4.8 % van de 78287 droge rijen die wij ook droog hadden
+    arome    : ziet 32 % van onze 3382 missers, en zegt "nat" op 5.9 % van de 78287 droge rijen die wij ook droog hadden
+    minstens twee van de drie: 28 % van de missers, 3.6 % van de droge rijen
+  B4. een klein model bovenop de kans van ons model (leren op 9/10 van de dagen)
+    ons model zoals het is                       CSI 0.549  verwacht/gemeten 1.00
+    S0 alleen ons model                          CSI 0.549  verwacht/gemeten 1.00
+    T1 + HARMONIE (Open-Meteo, punt)             CSI 0.546  verwacht/gemeten 1.00   verschil -0.003 [-0.005 +0.000]
+    T2 + ICON-D2                                 CSI 0.551  verwacht/gemeten 1.00   verschil +0.002 [-0.001 +0.006]
+    T3 + AROME                                   CSI 0.554  verwacht/gemeten 1.00   verschil +0.005 [+0.001 +0.008]
+    T4 + ICON-D2 en AROME                        CSI 0.552  verwacht/gemeten 1.00   verschil +0.003 [-0.001 +0.007]
+    T5 + alle drie, met hoe eens ze het zijn     CSI 0.550  verwacht/gemeten 1.00   verschil +0.002 [-0.002 +0.006]
+    S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.547  verwacht/gemeten 1.00   verschil -0.002 [-0.006 +0.004]
+    T6 + S2 + ICON-D2 en AROME                   CSI 0.552  verwacht/gemeten 1.00   verschil +0.004 [-0.000 +0.008]
+    T6 tegen S2 (wat de andere modellen bovenop HARMONIE doen) CSI 0.552  verwacht/gemeten 1.00   verschil +0.005 [+0.002 +0.009]
+     dagen "buiig" (50094 rijen), zelfde grens:
+      S0 alleen ons model                          CSI 0.488  verwacht/gemeten 0.98
+      T1 + HARMONIE (Open-Meteo, punt)             CSI 0.483  verwacht/gemeten 0.97   verschil -0.005 [-0.008 -0.001]
+      T2 + ICON-D2                                 CSI 0.491  verwacht/gemeten 0.96   verschil +0.004 [-0.002 +0.009]
+      T3 + AROME                                   CSI 0.494  verwacht/gemeten 0.97   verschil +0.006 [+0.002 +0.011]
+      T4 + ICON-D2 en AROME                        CSI 0.491  verwacht/gemeten 0.95   verschil +0.003 [-0.002 +0.009]
+      T5 + alle drie, met hoe eens ze het zijn     CSI 0.490  verwacht/gemeten 0.96   verschil +0.003 [-0.003 +0.008]
+      S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.485  verwacht/gemeten 0.96   verschil -0.003 [-0.010 +0.005]
+      T6 + S2 + ICON-D2 en AROME                   CSI 0.493  verwacht/gemeten 0.96   verschil +0.006 [-0.001 +0.013]
+     dagen "aaneengesloten" (34210 rijen), zelfde grens:
+      S0 alleen ons model                          CSI 0.607  verwacht/gemeten 1.02
+      T1 + HARMONIE (Open-Meteo, punt)             CSI 0.606  verwacht/gemeten 1.03   verschil -0.001 [-0.005 +0.003]
+      T2 + ICON-D2                                 CSI 0.607  verwacht/gemeten 1.03   verschil +0.000 [-0.004 +0.005]
+      T3 + AROME                                   CSI 0.609  verwacht/gemeten 1.03   verschil +0.002 [-0.003 +0.008]
+      T4 + ICON-D2 en AROME                        CSI 0.608  verwacht/gemeten 1.04   verschil +0.001 [-0.005 +0.006]
+      T5 + alle drie, met hoe eens ze het zijn     CSI 0.606  verwacht/gemeten 1.04   verschil -0.001 [-0.007 +0.004]
+      S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.606  verwacht/gemeten 1.03   verschil -0.001 [-0.007 +0.006]
+      T6 + S2 + ICON-D2 en AROME                   CSI 0.608  verwacht/gemeten 1.04   verschil +0.001 [-0.004 +0.006]
+=== regen vanaf 1.0 mm/u (3.3 % nat) ===
+  B1. elk model alleen
+    ons model (beslisbomen)                      CSI 0.337  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.236  verwacht/gemeten 0.79
+    HARMONIE eigen archief, punt, run 3 uur oud  CSI 0.173  verwacht/gemeten 1.00
+    HARMONIE eigen archief, binnen 10 km         CSI 0.186  verwacht/gemeten 1.00
+    HARMONIE eigen archief, nat deel 30 km       CSI 0.166  verwacht/gemeten 1.02
+    harmonie: punt, nieuwste run                 CSI 0.162  verwacht/gemeten 1.07
+    harmonie: punt, nieuwste en vorige run samen CSI 0.171  verwacht/gemeten 1.01
+    harmonie: natste kwartier binnen een half uur CSI 0.161  verwacht/gemeten 1.08
+    icon: punt, nieuwste run                     CSI 0.213  verwacht/gemeten 1.10
+    icon: punt, nieuwste en vorige run samen     CSI 0.206  verwacht/gemeten 1.01
+    icon: natste kwartier binnen een half uur    CSI 0.196  verwacht/gemeten 1.18
+    arome: punt, nieuwste run                    CSI 0.172  verwacht/gemeten 1.03
+    arome: punt, nieuwste en vorige run samen    CSI 0.183  verwacht/gemeten 1.00
+    arome: natste kwartier binnen een half uur   CSI 0.182  verwacht/gemeten 1.06
+    de drie modellen samen (gemiddelde, 2 runs elk) CSI 0.211  verwacht/gemeten 1.00
+  B2. per soort dag (CSI; grens per soort opnieuw gekozen)
+    buiig           (50094 rijen, 2.9 % nat): ons model 0.301, harmonie 0.133, icon 0.179, arome 0.130, drie samen 0.170
+    aaneengesloten  (34210 rijen, 4.7 % nat): ons model 0.375, harmonie 0.207, icon 0.234, arome 0.233, drie samen 0.256
+  B3. wat ons model mist: hoe vaak zegt een ander model dan wel "nat", en wat kost dat aan vals alarm
+    harmonie : ziet 17 % van onze 1505 missers, en zegt "nat" op 2.2 % van de 88726 droge rijen die wij ook droog hadden
+    icon     : ziet 20 % van onze 1505 missers, en zegt "nat" op 1.9 % van de 88726 droge rijen die wij ook droog hadden
+    arome    : ziet 18 % van onze 1505 missers, en zegt "nat" op 2.0 % van de 88726 droge rijen die wij ook droog hadden
+    minstens twee van de drie: 13 % van de missers, 1.0 % van de droge rijen
+  B4. een klein model bovenop de kans van ons model (leren op 9/10 van de dagen)
+    ons model zoals het is                       CSI 0.337  verwacht/gemeten 1.00
+    S0 alleen ons model                          CSI 0.337  verwacht/gemeten 1.00
+    T1 + HARMONIE (Open-Meteo, punt)             CSI 0.335  verwacht/gemeten 1.00   verschil -0.002 [-0.009 +0.004]
+    T2 + ICON-D2                                 CSI 0.337  verwacht/gemeten 1.00   verschil +0.000 [-0.008 +0.007]
+    T3 + AROME                                   CSI 0.330  verwacht/gemeten 1.00   verschil -0.007 [-0.016 +0.001]
+    T4 + ICON-D2 en AROME                        CSI 0.335  verwacht/gemeten 1.00   verschil -0.002 [-0.013 +0.007]
+    T5 + alle drie, met hoe eens ze het zijn     CSI 0.335  verwacht/gemeten 1.00   verschil -0.001 [-0.013 +0.009]
+    S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.323  verwacht/gemeten 1.00   verschil -0.013 [-0.022 -0.006]
+    T6 + S2 + ICON-D2 en AROME                   CSI 0.328  verwacht/gemeten 1.00   verschil -0.009 [-0.022 +0.002]
+    T6 tegen S2 (wat de andere modellen bovenop HARMONIE doen) CSI 0.328  verwacht/gemeten 1.00   verschil +0.004 [-0.005 +0.012]
+     dagen "buiig" (50094 rijen), zelfde grens:
+      S0 alleen ons model                          CSI 0.291  verwacht/gemeten 0.92
+      T1 + HARMONIE (Open-Meteo, punt)             CSI 0.288  verwacht/gemeten 0.93   verschil -0.003 [-0.012 +0.008]
+      T2 + ICON-D2                                 CSI 0.293  verwacht/gemeten 0.94   verschil +0.002 [-0.008 +0.010]
+      T3 + AROME                                   CSI 0.280  verwacht/gemeten 0.91   verschil -0.011 [-0.024 +0.000]
+      T4 + ICON-D2 en AROME                        CSI 0.285  verwacht/gemeten 0.91   verschil -0.006 [-0.021 +0.009]
+      T5 + alle drie, met hoe eens ze het zijn     CSI 0.286  verwacht/gemeten 0.91   verschil -0.005 [-0.023 +0.012]
+      S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.273  verwacht/gemeten 0.93   verschil -0.018 [-0.029 -0.006]
+      T6 + S2 + ICON-D2 en AROME                   CSI 0.283  verwacht/gemeten 0.91   verschil -0.008 [-0.027 +0.010]
+     dagen "aaneengesloten" (34210 rijen), zelfde grens:
+      S0 alleen ons model                          CSI 0.378  verwacht/gemeten 1.08
+      T1 + HARMONIE (Open-Meteo, punt)             CSI 0.376  verwacht/gemeten 1.07   verschil -0.002 [-0.011 +0.007]
+      T2 + ICON-D2                                 CSI 0.377  verwacht/gemeten 1.05   verschil -0.001 [-0.015 +0.011]
+      T3 + AROME                                   CSI 0.375  verwacht/gemeten 1.08   verschil -0.003 [-0.014 +0.008]
+      T4 + ICON-D2 en AROME                        CSI 0.379  verwacht/gemeten 1.08   verschil +0.001 [-0.015 +0.012]
+      T5 + alle drie, met hoe eens ze het zijn     CSI 0.380  verwacht/gemeten 1.08   verschil +0.002 [-0.014 +0.013]
+      S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.370  verwacht/gemeten 1.07   verschil -0.008 [-0.020 +0.001]
+      T6 + S2 + ICON-D2 en AROME                   CSI 0.368  verwacht/gemeten 1.08   verschil -0.010 [-0.027 +0.002]
+
+##### zoals het live zou zijn: HARMONIE 3, ICON-D2 2, AROME 4 uur: 80 dagen, 22 stations, 92939 rijen
+Controle: waar Open-Meteo en ons archief dezelfde HARMONIE-run hebben (33869 rijen) is het verschil op het punt gemiddeld 0.014 mm, binnen 0,1 mm in 99 %.
+=== regen vanaf 0.1 mm/u (12.4 % nat) ===
+  B1. elk model alleen
+    ons model (beslisbomen)                      CSI 0.549  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.440  verwacht/gemeten 0.84
+    HARMONIE eigen archief, punt, run 3 uur oud  CSI 0.356  verwacht/gemeten 1.00
+    HARMONIE eigen archief, binnen 10 km         CSI 0.355  verwacht/gemeten 1.00
+    HARMONIE eigen archief, nat deel 30 km       CSI 0.392  verwacht/gemeten 1.00
+    harmonie: punt, nieuwste run                 CSI 0.366  verwacht/gemeten 1.15
+    harmonie: punt, nieuwste en vorige run samen CSI 0.373  verwacht/gemeten 1.07
+    harmonie: natste kwartier binnen een half uur CSI 0.360  verwacht/gemeten 1.03
+    icon: punt, nieuwste run                     CSI 0.414  verwacht/gemeten 1.09
+    icon: punt, nieuwste en vorige run samen     CSI 0.419  verwacht/gemeten 1.11
+    icon: natste kwartier binnen een half uur    CSI 0.409  verwacht/gemeten 1.52
+    arome: punt, nieuwste run                    CSI 0.336  verwacht/gemeten 1.02
+    arome: punt, nieuwste en vorige run samen    CSI 0.351  verwacht/gemeten 1.08
+    arome: natste kwartier binnen een half uur   CSI 0.342  verwacht/gemeten 1.11
+    de drie modellen samen (gemiddelde, 2 runs elk) CSI 0.408  verwacht/gemeten 1.02
+  B2. per soort dag (CSI; grens per soort opnieuw gekozen)
+    buiig           (49874 rijen, 10.5 % nat): ons model 0.491, harmonie 0.291, icon 0.338, arome 0.267, drie samen 0.321
+    aaneengesloten  (34100 rijen, 18.4 % nat): ons model 0.604, harmonie 0.450, icon 0.494, arome 0.441, drie samen 0.493
+  B3. wat ons model mist: hoe vaak zegt een ander model dan wel "nat", en wat kost dat aan vals alarm
+    harmonie : ziet 33 % van onze 3361 missers, en zegt "nat" op 6.3 % van de 78034 droge rijen die wij ook droog hadden
+    icon     : ziet 32 % van onze 3361 missers, en zegt "nat" op 5.0 % van de 78034 droge rijen die wij ook droog hadden
+    arome    : ziet 31 % van onze 3361 missers, en zegt "nat" op 5.9 % van de 78034 droge rijen die wij ook droog hadden
+    minstens twee van de drie: 29 % van de missers, 3.6 % van de droge rijen
+  B4. een klein model bovenop de kans van ons model (leren op 9/10 van de dagen)
+    ons model zoals het is                       CSI 0.549  verwacht/gemeten 1.00
+    S0 alleen ons model                          CSI 0.549  verwacht/gemeten 1.00
+    T1 + HARMONIE (Open-Meteo, punt)             CSI 0.546  verwacht/gemeten 1.00   verschil -0.003 [-0.005 -0.000]
+    T2 + ICON-D2                                 CSI 0.551  verwacht/gemeten 1.00   verschil +0.002 [-0.002 +0.005]
+    T3 + AROME                                   CSI 0.552  verwacht/gemeten 1.00   verschil +0.003 [-0.000 +0.007]
+    T4 + ICON-D2 en AROME                        CSI 0.552  verwacht/gemeten 1.00   verschil +0.003 [-0.001 +0.007]
+    T5 + alle drie, met hoe eens ze het zijn     CSI 0.551  verwacht/gemeten 1.00   verschil +0.002 [-0.002 +0.006]
+    S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.549  verwacht/gemeten 1.00   verschil -0.000 [-0.005 +0.005]
+    T6 + S2 + ICON-D2 en AROME                   CSI 0.554  verwacht/gemeten 1.00   verschil +0.004 [+0.000 +0.009]
+    T6 tegen S2 (wat de andere modellen bovenop HARMONIE doen) CSI 0.554  verwacht/gemeten 1.00   verschil +0.005 [+0.001 +0.008]
+     dagen "buiig" (49874 rijen), zelfde grens:
+      S0 alleen ons model                          CSI 0.488  verwacht/gemeten 0.98
+      T1 + HARMONIE (Open-Meteo, punt)             CSI 0.483  verwacht/gemeten 0.97   verschil -0.005 [-0.009 -0.001]
+      T2 + ICON-D2                                 CSI 0.493  verwacht/gemeten 0.96   verschil +0.004 [-0.002 +0.010]
+      T3 + AROME                                   CSI 0.494  verwacht/gemeten 0.97   verschil +0.005 [+0.000 +0.010]
+      T4 + ICON-D2 en AROME                        CSI 0.493  verwacht/gemeten 0.96   verschil +0.004 [-0.001 +0.010]
+      T5 + alle drie, met hoe eens ze het zijn     CSI 0.491  verwacht/gemeten 0.95   verschil +0.003 [-0.002 +0.009]
+      S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.487  verwacht/gemeten 0.96   verschil -0.001 [-0.007 +0.006]
+      T6 + S2 + ICON-D2 en AROME                   CSI 0.494  verwacht/gemeten 0.96   verschil +0.006 [-0.001 +0.013]
+     dagen "aaneengesloten" (34100 rijen), zelfde grens:
+      S0 alleen ons model                          CSI 0.607  verwacht/gemeten 1.02
+      T1 + HARMONIE (Open-Meteo, punt)             CSI 0.605  verwacht/gemeten 1.03   verschil -0.001 [-0.005 +0.002]
+      T2 + ICON-D2                                 CSI 0.605  verwacht/gemeten 1.03   verschil -0.002 [-0.006 +0.003]
+      T3 + AROME                                   CSI 0.607  verwacht/gemeten 1.03   verschil +0.001 [-0.005 +0.006]
+      T4 + ICON-D2 en AROME                        CSI 0.606  verwacht/gemeten 1.04   verschil -0.000 [-0.006 +0.005]
+      T5 + alle drie, met hoe eens ze het zijn     CSI 0.605  verwacht/gemeten 1.04   verschil -0.002 [-0.007 +0.003]
+      S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.607  verwacht/gemeten 1.03   verschil -0.000 [-0.006 +0.007]
+      T6 + S2 + ICON-D2 en AROME                   CSI 0.608  verwacht/gemeten 1.04   verschil +0.002 [-0.004 +0.008]
+=== regen vanaf 1.0 mm/u (3.3 % nat) ===
+  B1. elk model alleen
+    ons model (beslisbomen)                      CSI 0.338  verwacht/gemeten 1.00
+    KNMI-nowcast (eigen grens)                   CSI 0.236  verwacht/gemeten 0.79
+    HARMONIE eigen archief, punt, run 3 uur oud  CSI 0.172  verwacht/gemeten 1.00
+    HARMONIE eigen archief, binnen 10 km         CSI 0.185  verwacht/gemeten 1.00
+    HARMONIE eigen archief, nat deel 30 km       CSI 0.166  verwacht/gemeten 1.00
+    harmonie: punt, nieuwste run                 CSI 0.162  verwacht/gemeten 1.07
+    harmonie: punt, nieuwste en vorige run samen CSI 0.171  verwacht/gemeten 1.01
+    harmonie: natste kwartier binnen een half uur CSI 0.161  verwacht/gemeten 1.08
+    icon: punt, nieuwste run                     CSI 0.220  verwacht/gemeten 1.02
+    icon: punt, nieuwste en vorige run samen     CSI 0.223  verwacht/gemeten 1.00
+    icon: natste kwartier binnen een half uur    CSI 0.201  verwacht/gemeten 1.03
+    arome: punt, nieuwste run                    CSI 0.165  verwacht/gemeten 1.05
+    arome: punt, nieuwste en vorige run samen    CSI 0.182  verwacht/gemeten 1.01
+    arome: natste kwartier binnen een half uur   CSI 0.167  verwacht/gemeten 1.01
+    de drie modellen samen (gemiddelde, 2 runs elk) CSI 0.216  verwacht/gemeten 1.01
+  B2. per soort dag (CSI; grens per soort opnieuw gekozen)
+    buiig           (49874 rijen, 2.9 % nat): ons model 0.301, harmonie 0.133, icon 0.194, arome 0.129, drie samen 0.169
+    aaneengesloten  (34100 rijen, 4.7 % nat): ons model 0.375, harmonie 0.208, icon 0.251, arome 0.232, drie samen 0.261
+  B3. wat ons model mist: hoe vaak zegt een ander model dan wel "nat", en wat kost dat aan vals alarm
+    harmonie : ziet 17 % van onze 1498 missers, en zegt "nat" op 2.2 % van de 88415 droge rijen die wij ook droog hadden
+    icon     : ziet 19 % van onze 1498 missers, en zegt "nat" op 1.7 % van de 88415 droge rijen die wij ook droog hadden
+    arome    : ziet 19 % van onze 1498 missers, en zegt "nat" op 2.1 % van de 88415 droge rijen die wij ook droog hadden
+    minstens twee van de drie: 13 % van de missers, 1.0 % van de droge rijen
+  B4. een klein model bovenop de kans van ons model (leren op 9/10 van de dagen)
+    ons model zoals het is                       CSI 0.338  verwacht/gemeten 1.00
+    S0 alleen ons model                          CSI 0.336  verwacht/gemeten 1.00
+    T1 + HARMONIE (Open-Meteo, punt)             CSI 0.336  verwacht/gemeten 1.00   verschil +0.000 [-0.007 +0.008]
+    T2 + ICON-D2                                 CSI 0.340  verwacht/gemeten 1.00   verschil +0.004 [-0.004 +0.012]
+    T3 + AROME                                   CSI 0.327  verwacht/gemeten 1.00   verschil -0.009 [-0.018 -0.001]
+    T4 + ICON-D2 en AROME                        CSI 0.337  verwacht/gemeten 1.00   verschil +0.001 [-0.010 +0.009]
+    T5 + alle drie, met hoe eens ze het zijn     CSI 0.334  verwacht/gemeten 1.00   verschil -0.002 [-0.013 +0.006]
+    S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.324  verwacht/gemeten 1.00   verschil -0.012 [-0.021 -0.003]
+    T6 + S2 + ICON-D2 en AROME                   CSI 0.323  verwacht/gemeten 1.00   verschil -0.013 [-0.023 -0.003]
+    T6 tegen S2 (wat de andere modellen bovenop HARMONIE doen) CSI 0.323  verwacht/gemeten 1.00   verschil -0.001 [-0.011 +0.008]
+     dagen "buiig" (49874 rijen), zelfde grens:
+      S0 alleen ons model                          CSI 0.290  verwacht/gemeten 0.91
+      T1 + HARMONIE (Open-Meteo, punt)             CSI 0.290  verwacht/gemeten 0.92   verschil +0.000 [-0.007 +0.009]
+      T2 + ICON-D2                                 CSI 0.300  verwacht/gemeten 0.94   verschil +0.011 [-0.004 +0.024]
+      T3 + AROME                                   CSI 0.276  verwacht/gemeten 0.94   verschil -0.014 [-0.025 -0.002]
+      T4 + ICON-D2 en AROME                        CSI 0.288  verwacht/gemeten 0.91   verschil -0.001 [-0.016 +0.011]
+      T5 + alle drie, met hoe eens ze het zijn     CSI 0.281  verwacht/gemeten 0.90   verschil -0.008 [-0.023 +0.005]
+      S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.275  verwacht/gemeten 0.90   verschil -0.015 [-0.031 +0.002]
+      T6 + S2 + ICON-D2 en AROME                   CSI 0.275  verwacht/gemeten 0.90   verschil -0.014 [-0.031 +0.002]
+     dagen "aaneengesloten" (34100 rijen), zelfde grens:
+      S0 alleen ons model                          CSI 0.377  verwacht/gemeten 1.08
+      T1 + HARMONIE (Open-Meteo, punt)             CSI 0.378  verwacht/gemeten 1.07   verschil +0.000 [-0.013 +0.012]
+      T2 + ICON-D2                                 CSI 0.376  verwacht/gemeten 1.06   verschil -0.001 [-0.012 +0.008]
+      T3 + AROME                                   CSI 0.375  verwacht/gemeten 1.05   verschil -0.003 [-0.017 +0.007]
+      T4 + ICON-D2 en AROME                        CSI 0.379  verwacht/gemeten 1.08   verschil +0.002 [-0.013 +0.015]
+      T5 + alle drie, met hoe eens ze het zijn     CSI 0.380  verwacht/gemeten 1.09   verschil +0.003 [-0.011 +0.014]
+      S2 + HARMONIE eigen archief (3 runs, met omgeving) CSI 0.368  verwacht/gemeten 1.09   verschil -0.009 [-0.020 +0.000]
+      T6 + S2 + ICON-D2 en AROME                   CSI 0.366  verwacht/gemeten 1.09   verschil -0.011 [-0.026 +0.001]
+

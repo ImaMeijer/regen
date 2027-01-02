@@ -43,6 +43,12 @@ tot 7 januari 2026; of het daar ouder dan een jaar weggooit, is niet bekend. Daa
 Daarna de uurgegevens van alle stations (daggegevens.knmi.nl, alle grootheden, per maand in stations/<JJJJMM>.json.gz,
 zoals de kenmerken ze lezen): een maand die nog niet rond is wordt hoogstens eens per twaalf uur opnieuw gehaald.
 
+De andere weermodellen (sinds 27 december 2026, akkoord van Ima). Na het archief doet dezelfde taak een stukje van
+hoogstens 20 minuten van het ophalen bij Open-Meteo (tools/nowcast_modellen.py: ICON-D2 en AROME naast HARMONIE, voor de
+open dagen van 2026). Reden: dat ophalen duurt dagen door de daglimiet van de dienst, en als los proces stopte het bij
+een herstart van de laptop. Het heeft een eigen slot en een eigen logboek (<data>/onderzoek/modellen/ophalen.log), en
+als alles binnen is doet het niets meer.
+
 Loopt als geplande taak "Regen - archief ophalen", elk half uur, alleen aan de stroom. Zonder internet of op een bundel
 wacht het (zoals meet_nowcast.py); het logboek is <data>/onderzoek/archief/archief.log."""
 from __future__ import annotations
@@ -668,6 +674,11 @@ def main() -> None:
     a = ap.parse_args()
     if a.wat == 'ophalen':
         ophalen(a.alles, a.max_dagen)
+        try:   # de andere weermodellen bij Open-Meteo: een stukje per keer (zie boven en nowcast_modellen.py)
+            import nowcast_modellen
+            nowcast_modellen.ophalen(minutes=20, to_log=True)
+        except Exception as e:  # noqa: BLE001 - mag het archief niet storen
+            print(f'{stamp()} andere weermodellen: {e!r}', flush=True)
     elif a.wat == 'haal-harmonie':
         print(pull_harmonie(), 'maanden binnengehaald')
     elif a.wat == 'stand':

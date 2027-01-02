@@ -1849,3 +1849,194 @@ Gemeten op de server, op de eerste ochtend:
   grens, en begint hij opnieuw als een ronde langer dan tien minuten duurt.
 - **Nog te doen (L3):** een à twee weken blijven controleren of de uitkomst gelijk blijft en hoe vaak een ronde mislukt
   of een bron ontbreekt (`status.json`, `python -I tools/nowcast_server.py vergelijk`).
+
+## Meerdere weermodellen naast elkaar (27 december 2026)
+
+Idee van Ima: HARMONIE gaf winst naast de radar, en er zijn meer weermodellen met vakken van ongeveer 2 km die Nederland
+dekken. Combineer ze, kijk wanneer elk model slecht scoort en laat ze elkaars zwakke plekken aanvullen. Twee stappen,
+allebei alleen op de open dagen van 2026 (steekproef, 8 januari tot en met 11 december). De nieuwe dagen vanaf 12
+december zijn niet aangeraakt, en het vastgelegde model en de rekenscripts van de toets ook niet. Alles staat in één
+nieuw script, `backend/tools/nowcast_modellen.py`, dat alleen leest.
+
+### Stap 1: verse en meerdere runs van HARMONIE, uit ons eigen archief
+
+**Wat er ligt.** Van elke uur-run van HARMONIE op de steekproefdagen staan de uren 2 tot en met 6 in het archief, en van
+de runs van 00, 06, 12 en 18 UTC de uren 1 tot en met 11. Voor een verwachting van een tot twee uur vooruit zijn er dus
+runs van 1 tot 5 uur oud, plus de run "zoals bij het leren" (de nieuwste van 00, 06, 12 of 18 UTC, 3 tot 8 uur oud).
+Live is een run er na 2,5 uur, dus de nieuwste is dan 3 uur oud; daarmee rekende het model ook op 2026.
+
+**Hoe gemeten.** 106 dagen, 2.352 uitgiften (elk uur), 52 stations, 60 tot 120 minuten vooruit: 611.468 rijen, waarvan
+556.868 waar de runs van 2, 3 en 4 uur oud er allemaal zijn. De kansen van het model zijn die van de beslisbomen uit de
+verliesanalyse van 21 december (dezelfde als in de toets). Van HARMONIE nemen we de regen in het uur van het doel: op het
+punt, het gemiddelde binnen 10 en 30 km, het natte deel binnen 30 km en het maximum binnen 30 km (dezelfde vensters als
+de kenmerken van het model). De grens voor "nat" is steeds zo gekozen dat er evenveel nat wordt verwacht als gemeten
+(behalve bij de KNMI-nowcast), anders is vergelijken oneerlijk. Interval 90 %, bootstrap over dagen. Controle: het punt
+uit de run van 3 uur oud is in 100 % van de rijen gelijk aan het kenmerk `h_regen` van het model.
+
+**HARMONIE alleen, naar leeftijd van de run** (CSI; 0,1 mm/u met het natte deel binnen 30 km, 1 mm/u met het gemiddelde
+binnen 30 km, de beste van de vijf):
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| Ons model (beslisbomen) | 0,545 | 0,344 |
+| KNMI-nowcast (eigen grens, verwacht/gemeten 0,86 en 0,75) | 0,452 | 0,230 |
+| HARMONIE, run 2 uur oud (live niet beschikbaar) | 0,395 | 0,211 |
+| HARMONIE, run 3 uur oud (live de nieuwste) | 0,389 | 0,206 |
+| HARMONIE, run 4 uur oud | 0,386 | 0,210 |
+| 2 uur min 3 uur | +0,006 (+0,002 tot +0,009) | +0,005 (-0,003 tot +0,012) |
+| 4 uur min 3 uur | -0,003 (-0,007 tot +0,000) | +0,004 (-0,002 tot +0,011) |
+| Run zoals bij het leren (3 tot 8 uur oud) min 3 uur (1 mm/u: gemiddelde binnen 10 km) | -0,001 (-0,007 tot +0,005) | +0,002 (-0,005 tot +0,010) |
+| Run 1 uur oud min 3 uur (alleen 75-120 min; bestaat live niet) | +0,009 (+0,002 tot +0,015) | +0,011 (+0,001 tot +0,023) |
+
+**Meerdere runs gemiddeld** (HARMONIE alleen, verschil met alleen de run van 3 uur oud, gemiddelde binnen 10 km):
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| Runs van 3 en 4 uur oud | +0,015 (+0,011 tot +0,018) | +0,020 (+0,012 tot +0,027) |
+| Runs van 3 en 4 uur oud en de leerrun | +0,017 (+0,012 tot +0,021) | +0,024 (+0,015 tot +0,032) |
+| Runs van 2, 3 en 4 uur oud | +0,021 (+0,016 tot +0,025) | +0,032 (+0,022 tot +0,041) |
+
+**Bovenop ons model.** Een klein model (LightGBM, 200 bomen) krijgt de twee kansen van ons model en de minuten, en
+daarnaast de kenmerken van een of meer runs en hoe ze samen uitvallen. Het leert op negen tienden van de dagen en
+voorspelt het andere tiende, drie indelingen gemiddeld. S0 (alleen ons model) haalt hetzelfde als het model zelf (0,544
+en 0,345), dus het kleine model verliest niets.
+
+| Verschil met alleen ons model | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| + de run van 3 uur oud (die het model al heeft) | +0,000 (-0,001 tot +0,002) | +0,001 (-0,002 tot +0,003) |
+| + runs van 3 en 4 uur oud en de leerrun (wat live kan) | +0,000 (-0,002 tot +0,002) | +0,000 (-0,004 tot +0,004) |
+| + ook de run van 2 uur oud (als die er was) | +0,002 (-0,000 tot +0,003) | +0,000 (-0,005 tot +0,005) |
+| Alleen de run van 2 uur oud erbij | +0,002 (+0,000 tot +0,003) | +0,003 (-0,000 tot +0,006) |
+
+Op buiige dagen (275.028 rijen) is geen enkele variant beter (-0,004 tot +0,002); op dagen met aaneengesloten regen
+hoogstens +0,003 bij 0,1 mm/u en +0,004 bij 1 mm/u (dat laatste niet aangetoond).
+
+- **HARMONIE alleen is na een tot twee uur veel zwakker dan ons model**, en ook zwakker dan de KNMI-nowcast.
+- **Een verse run is niet beter dan een oude.** Tussen 2 en 8 uur oud maakt de leeftijd bijna niets uit. De gedachte
+  dat de bijdrage van HARMONIE te laag gemeten was doordat de runs bij het leren 2,5 tot 8,5 uur oud waren, klopt dus
+  niet. Pas een run van 1 uur oud is iets beter, en die bestaat live niet.
+- **Runs maken deels verschillende fouten.** Het gemiddelde van twee of drie runs is voor HARMONIE zelf duidelijk beter
+  dan één run. Dat is het mechanisme achter het idee om modellen te combineren.
+- **Bovenop ons model voegt het niets aantoonbaars toe.** Wat meerdere runs weten, haalt het model al uit één run en uit
+  de radar. Een winst groter dan ongeveer 0,003 zou hier zichtbaar zijn geweest.
+- **Wat dit niet meet:** een model dat helemaal opnieuw leert met meerdere runs, en andere modellen dan HARMONIE. Het
+  archief geeft hoogstens drie runs tegelijk; live zijn er meer.
+- **Fout onderweg:** de eerste uitdraai van de stapelmodellen gebruikte niet de grens "evenveel nat als gemeten" maar
+  kans boven 0,5 (verwacht/gemeten 0,79 en 0,44). Hersteld in `bias1`; de tabellen hierboven zijn van na het herstel.
+
+Nadoen: `python -I tools/nowcast_modellen.py runs` (5 minuten voor de gegevens, ±12 minuten voor de stapelmodellen;
+tussenuitkomsten in `backend/data/onderzoek/modellen/runs/` en `stapel/`). Uitvoer in `nowcast/modellen-runs.txt`.
+
+### Stap 2: ICON-D2 en AROME erbij (ophalen gestart 27 december 2026, 20:11)
+
+**Wat er te halen is** (nagegaan op 27 december):
+
+- Open-Meteo bewaart per run sinds 2 april 2026 (1 april geeft "niet beschikbaar"), één run per drie uur per model
+  (00, 03 ... 21 UTC; een run van 10 UTC bestaat er niet), op te vragen per punt via `single-runs-api.open-meteo.com`.
+  HARMONIE (KNMI), ICON-D2 (Duitse weerdienst) en AROME (Météo-France, rooster 0,01 graad) dekken alle 52 stations.
+  De uur-runs van ICON-D2 (ICON-D2-RUC) zijn er via deze weg niet.
+- Kwartierwaarden zijn alleen bij ICON-D2 echt; bij HARMONIE en AROME is het de uursom gedeeld door vier.
+- De openbare bestandenopslag van Open-Meteo (`openmeteo.s3.amazonaws.com`, map `data_run/`) heeft hele kaarten per
+  run, ook van ICON-D2-RUC, maar alleen van ongeveer de laatste drie maanden (op 27 december vanaf 24 september) en ook
+  daar één run per drie uur. Niet gebruikt; het bestandsformaat vraagt een extra pakket.
+- Grenzen van de gratis dienst: 600 verzoeken per minuut, 5.000 per uur, 10.000 per dag. Een verzoek voor n plekken telt
+  als n (afgelezen uit het antwoord: 11 voor 11 plekken met 9 kolommen, 62,4 voor 52 plekken met 12 kolommen).
+
+**Wat we ophalen.** Voor de 80 open dagen sinds 2 april de runs van 00, 03 ... 21 UTC en de eerste twee van de dag erna
+(730 runs), van de drie modellen: neerslag per uur en per kwartier en de onstabiliteit (CAPE) per uur, 12 uur vooruit,
+op het roosterpunt bij elk station. Geen omgeving, want elk extra punt telt als een verzoek. De stations gaan in vijf
+groepen van 10 of 11, elk verspreid van zuid naar noord, en de dagen in de volgorde van de steekproef: de eerste groep
+past in één dag (8.030 van 9.000), daarna is er voor alle 80 dagen een uitkomst op 11 stations. De andere vier groepen
+kosten nog ruim vier dagen. Het script telt zelf en blijft onder 9.000 per dag en 4.500 per uur.
+
+**Controle.** Waar Open-Meteo en ons archief dezelfde HARMONIE-run hebben (eerste 13 dagen, 3.795 rijen) is het verschil
+op het punt gemiddeld 0,011 mm en in 99 % van de rijen hoogstens 0,1 mm. De uren betekenen dus hetzelfde.
+
+**Aan de geplande taak gehangen (27 december, 21:40, akkoord van Ima).** Het ophalen liep eerst als los proces en zou bij
+een herstart van de laptop stoppen. Daarom doet de taak "Regen - archief ophalen" (elk half uur, alleen aan de stroom)
+nu na het archief ook een stukje van hoogstens 20 minuten: `nowcast_archief.py` roept `nowcast_modellen.ophalen(minutes=20)`
+aan. Dit is de reden voor de wijziging in `nowcast_archief.py`, een script dat alleen ophaalt (`nowcast/lat2.md` staat dat
+toe); aan wat het voor de toets ophaalt is niets veranderd. Een stukje stopt zodra de tijd om is, een grens van de
+dienst binnen die tijd niet meer vrijkomt of de dienst niet antwoordt, en gaat de volgende keer verder. Een slot (`openmeteo/ophalen.lock`)
+zorgt dat er nooit twee tegelijk ophalen. Als alles binnen is doet het niets meer. Beproefd: een stukje van een minuut
+haalde 41 runs, een tweede proces tegelijk werd geweigerd, en de taak met de hand gedraaid haalde 42 runs tot de
+daggrens (8.990) en stopte.
+
+Stand 27 december 21:40: groep 0 compleet op 3 runs na die Open-Meteo niet heeft (29 augustus 00, 11 september 09 en
+18 oktober 06 UTC; als één model een run mist, weigert de dienst het hele verzoek), dus 77 van de 80 dagen. Groep 1: 90
+van 730. De teller loopt over 24 uur, dus het gaat elke avond vanaf ongeveer 20:10 verder; nog ruim drie avonden.
+
+**Wanneer het loopt.** De taak start elk half uur (om :01 en :31), alleen als de laptop aan de stroom hangt, wakker is
+en Ima is aangemeld; hij wekt de laptop niet uit de slaapstand, en een gemiste keer wordt ingehaald zodra het kan. Aan
+de stroom gaat de laptop volgens de instelling niet uit zichzelf slapen. De rem is niet de laptop maar de teller van
+de dienst: die loopt over 24 uur, en de 9.000 van 27 december zijn tussen 20:11 en 21:40 gebruikt. Ze komen dus een dag
+later op dezelfde tijden weer vrij. 's Nachts aanlaten helpt niet; wat telt is dat de laptop elke avond tussen ongeveer
+20:15 en 22:00 aan de stroom staat. Staat hij dan uit, dan gebeurt het zodra hij weer aan is, en schuift het venster
+mee naar dat tijdstip.
+
+**Vanzelf meten als alles binnen is (27 december, 21:55, akkoord van Ima).** Zodra er niets meer op te halen is, draait
+dezelfde taak één keer `meet` op alle stations (`finish` in `nowcast_modellen.py`): op lagere voorrang, ongeveer een uur,
+uitvoer in `nowcast/modellen-andere.txt`. Wordt het afgebroken, dan begint het de volgende keer opnieuw en blijft wat al
+gerekend is bewaard; na drie mislukte pogingen niet meer. `stand` zegt of de meting gedaan is. Beproefd met een
+nagemaakte meting: één keer aangeroepen, daarna niet meer; een meting die mislukt stopt na drie pogingen.
+
+Stand: `python -I tools/nowcast_modellen.py stand`; logboek `backend/data/onderzoek/modellen/ophalen.log`. Met de hand
+kan ook: `... ophalen` (loopt door en wacht bij een grens) of `... ophalen --minuten 20`. De meting is
+`python -I tools/nowcast_modellen.py meet`, uitvoer in `nowcast/modellen-andere.txt`.
+
+### Stap 2: eerste uitkomst, op de eerste groep stations (27 december 2026, 21:44)
+
+Een tussenstand: 80 dagen, de 11 stations van groep 0 en op 9 dagen ook de 11 van groep 1, 93.269 rijen (een zesde van
+stap 1). Van elk model de regen in het uur van het doel op het roosterpunt bij het station, uit de nieuwste run van
+minstens 3 uur oud (dus 3 tot 5 uur) en de run daarvoor. Grens weer zo dat er ongeveer evenveel nat wordt verwacht als
+gemeten; bij de waarden van Open-Meteo, afgerond op 0,1 mm, lukt dat niet precies (verwacht/gemeten 1,00 tot 1,15).
+
+**Elk model alleen** (CSI, nieuwste run, op het punt):
+
+| | 0,1 mm/u | 1 mm/u | buiige dagen, 0,1 mm/u | aaneengesloten, 0,1 mm/u |
+|---|---|---|---|---|
+| Ons model (beslisbomen) | 0,549 | 0,337 | 0,490 | 0,604 |
+| KNMI-nowcast (eigen grens) | 0,440 | 0,236 | | |
+| ICON-D2 | 0,407 | 0,213 | 0,337 | 0,487 |
+| HARMONIE | 0,365 | 0,162 | 0,290 | 0,450 |
+| AROME | 0,342 | 0,172 | 0,265 | 0,449 |
+| De drie samen (gemiddelde van twee runs elk) | 0,406 | 0,211 | 0,322 | 0,492 |
+
+(De twee kolommen per soort dag zijn met de nieuwste en de vorige run samen en een eigen grens per soort.) Ter
+vergelijking, HARMONIE uit ons eigen archief op dezelfde rijen: punt 0,356, nat deel binnen 30 km 0,392. De omgeving
+meenemen scheelt dus ongeveer 0,035, en dat ontbreekt hier bij alle drie.
+
+**Wat ons model mist** (0,1 mm/u): van de 3.382 missers zegt HARMONIE bij 33 % wel "nat", ICON-D2 bij 31 % en AROME bij
+32 %. Maar ze zeggen ook "nat" op 6,3, 4,8 en 5,9 % van de 78.287 droge rijen die wij ook droog hadden. Minstens twee
+van de drie: 28 % van de missers en 3,6 % van die droge rijen, dat is ±950 keer raak tegen ±2.800 keer vals alarm. Een
+simpele regel "als de modellen regen zeggen, wij ook" maakt het dus slechter (CSI ±0,51).
+
+**Bovenop ons model** (klein model zoals in stap 1; verschil met alleen ons model):
+
+| | 0,1 mm/u | 1 mm/u |
+|---|---|---|
+| + HARMONIE (Open-Meteo, punt) | -0,003 (-0,005 tot +0,000) | -0,002 (-0,009 tot +0,004) |
+| + ICON-D2 | +0,002 (-0,001 tot +0,006) | +0,000 (-0,008 tot +0,007) |
+| + AROME | +0,005 (+0,001 tot +0,008) | -0,007 (-0,016 tot +0,001) |
+| + ICON-D2 en AROME | +0,003 (-0,001 tot +0,007) | -0,002 (-0,013 tot +0,007) |
+| + HARMONIE eigen archief, 3 runs met omgeving (S2 uit stap 1) | -0,002 (-0,006 tot +0,004) | -0,013 (-0,022 tot -0,006) |
+| + S2 + ICON-D2 en AROME | +0,004 (-0,000 tot +0,008) | -0,009 (-0,022 tot +0,002) |
+
+Met de leeftijden zoals ze live zouden zijn (HARMONIE 3, ICON-D2 2, AROME 4 uur; de laatste twee alleen uit tweede hand)
+is het beeld hetzelfde: ICON-D2 alleen 0,414 en 0,220, AROME 0,336 en 0,165; bovenop ons model + ICON-D2 +0,002 en
++0,004 (niet aangetoond), + AROME +0,003 (niet aangetoond) en -0,009 (-0,018 tot -0,001: net aantoonbaar slechter,
+bij deze kleine proef eerder ruis van het kleine model dan een eigenschap van AROME).
+
+- **ICON-D2 is van de drie het beste**, bij lichte en bij matige regen, en het duidelijkst op buiige dagen. AROME en
+  HARMONIE zijn ongeveer even goed; AROME is op buiige dagen het zwakst. Het gemiddelde van de drie is niet beter dan
+  ICON-D2 alleen.
+- **Alle drie blijven ver onder ons model**, en bij lichte regen ook onder de KNMI-nowcast.
+- **Bovenop ons model is nog niets aangetoond.** Bij lichte regen wijzen ICON-D2 en AROME licht de goede kant op
+  (+0,002 tot +0,005), maar dat is zo groot als de ruis van deze proef: HARMONIE erbij geeft hier -0,003, wat op
+  zichzelf niets kan betekenen. Bij 1 mm/u is de proef met een zesde van de rijen te klein: dezelfde variant S2 die in
+  stap 1 op alle stations +0,000 gaf, geeft hier -0,013. Daar leert het kleine model ruis.
+- **Wat er nog komt:** alle 52 stations (bijna vijf keer zoveel rijen), rond 31 december. Dan `meet` opnieuw. Pas dan is
+  te zeggen of er een winst van enkele duizendsten in zit of niets.
+
+Uitvoer: `nowcast/modellen-andere.txt` (wordt bij elke meting overschreven); deze tussenstand is bewaard als
+`nowcast/modellen-andere-groep0.txt`.

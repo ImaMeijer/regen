@@ -39,39 +39,67 @@ Er zijn twee momenten: een tussenoordeel na 28 dagen met momentopname en meting 
 ## Logboek
 
 - **24 december 2026 (opzet):** script geschreven. De iconen zijn op 48.000 willekeurige gevallen gelijk aan die van app.js, en de iconen-check van Schiphol (19 november t/m 21 december) komt er op alle 260 vergeleken uren gelijk uit. Eerste momentopname: die voor 25 december.
+- **2 januari 2027:** de momentopnames voor 1 en 2 januari ontbreken, omdat de taak op 31 december en 1 januari niet draaide. Die twee dagen tellen niet mee voor "een dag vooraf" en zijn niet meer in te halen. De momentopname voor 3 januari is bewaard.
 
 ---
 
 ## Stand
 
-_Bijgewerkt door het script op 26-12-2026._
+_Bijgewerkt door het script op 2-1-2027._
 
-**Oordeel (een dag vooraf):** nog niet te zeggen: 0 van de 28 dagen voor het tussenoordeel.
+**Oordeel (een dag vooraf):** nog niet te zeggen: 6 van de 28 dagen voor het tussenoordeel.
 
-Momentopnames: 3 bewaard, 0 met meting; nog zonder meting: 2026-12-25, 2026-12-26, 2026-12-27.
+Momentopnames: 8 bewaard, 6 met meting; nog zonder meting: 2026-12-31, 2027-01-03.
 
 ### Een dag vooraf
 
-Nog geen dagen met verwachting en meting.
-
-### Kort tevoren
-
-Dagen: 5. Lichte uren: 94, zonder de uren waarin HARMONIE neerslag of mist geeft.
+Dagen: 6. Lichte uren: 121, zonder de uren waarin HARMONIE neerslag of mist geeft.
 
 | | Uren | HARMONIE goed | ECMWF goed | Altijd "bewolkt" goed | HARMONIE grof fout | ECMWF grof fout |
 |---|---|---|---|---|---|---|
-| Alle stations | 94 | 59 (63 %) | 79 (84 %) | 79 (84 %) | 11 (12 %) | 3 (3 %) |
-| Vlissingen (kust) | 26 | 18 (69 %) | 22 (85 %) | 20 (77 %) | 1 (4 %) | 1 (4 %) |
-| De Bilt (midden) | 32 | 18 (56 %) | 30 (94 %) | 30 (94 %) | 6 (19 %) | 0 (0 %) |
-| Maastricht (zuidoost) | 36 | 23 (64 %) | 27 (75 %) | 29 (81 %) | 4 (11 %) | 2 (6 %) |
-| Gemeten bewolkt | 79 | 57 (72 %) | 77 (97 %) | 79 (100 %) | 11 (14 %) | 2 (3 %) |
-| Gemeten niet bewolkt | 15 | 2 (13 %) | 2 (13 %) | 0 (0 %) | 0 (0 %) | 1 (7 %) |
+| Alle stations | 121 | 91 (75 %) | 73 (60 %) | 93 (77 %) | 15 (12 %) | 19 (16 %) |
+| Vlissingen (kust) | 43 | 31 (72 %) | 24 (56 %) | 31 (72 %) | 5 (12 %) | 8 (19 %) |
+| De Bilt (midden) | 45 | 34 (76 %) | 30 (67 %) | 34 (76 %) | 5 (11 %) | 4 (9 %) |
+| Maastricht (zuidoost) | 33 | 26 (79 %) | 19 (58 %) | 28 (85 %) | 5 (15 %) | 7 (21 %) |
+| Gemeten bewolkt | 93 | 82 (88 %) | 61 (66 %) | 93 (100 %) | 9 (10 %) | 19 (20 %) |
+| Gemeten niet bewolkt | 28 | 9 (32 %) | 12 (43 %) | 0 (0 %) | 6 (21 %) | 0 (0 %) |
 
-- Verschil ECMWF − HARMONIE: +21,3 procentpunt (95%-interval +7,8 tot +37,2).
-- Dagicoon goed (dagen zonder regenicoon): HARMONIE 12 van 13 (92 %), ECMWF 13 van 13 (100 %).
+- Verschil ECMWF − HARMONIE: −14,9 procentpunt (95%-interval −33,3 tot +2,1).
+- Dagicoon goed (dagen zonder regenicoon): HARMONIE 14 van 15 (93 %), ECMWF 10 van 15 (67 %).
 
 | Dag | Vlissingen | De Bilt | Maastricht |
 |---|---|---|---|
+| 30-12 | bewolkt; uren goed H 3, E 3 van 3; dag H regen ✗, E regen ✗ | bewolkt; uren goed H 7, E 7 van 7; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 0, E 0 van 0; dag H regen ✗, E regen ✗ |
+| 29-12 | bewolkt; uren goed H 6, E 2 van 8; dag H bewolkt ✓, E half bewolkt ✗ | bewolkt; uren goed H 6, E 3 van 6; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 6, E 2 van 6; dag H bewolkt ✓, E bewolkt ✓ |
+| 28-12 | half bewolkt; uren goed H 4, E 2 van 8; dag H half bewolkt ✓, E half bewolkt ✓ | bewolkt; uren goed H 2, E 1 van 8; dag H bewolkt ✓, E half bewolkt ✗ | bewolkt; uren goed H 2, E 1 van 3; dag H regen ✗, E regen ✗ |
+| 27-12 | half bewolkt; uren goed H 2, E 3 van 8; dag H half bewolkt ✓, E dunne bewolking ✗ | half bewolkt; uren goed H 3, E 3 van 8; dag H half bewolkt ✓, E dunne bewolking ✗ | bewolkt; uren goed H 2, E 4 van 8; dag H half bewolkt ✗, E dunne bewolking ✗ |
+| 26-12 | bewolkt; uren goed H 8, E 7 van 8; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 8, E 8 van 8; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 8, E 4 van 8; dag H bewolkt ✓, E bewolkt ✓ |
+| 25-12 | bewolkt; uren goed H 8, E 7 van 8; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 8, E 8 van 8; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 8, E 8 van 8; dag H bewolkt ✓, E bewolkt ✓ |
+
+### Kort tevoren
+
+Dagen: 11. Lichte uren: 186, zonder de uren waarin HARMONIE neerslag of mist geeft.
+
+| | Uren | HARMONIE goed | ECMWF goed | Altijd "bewolkt" goed | HARMONIE grof fout | ECMWF grof fout |
+|---|---|---|---|---|---|---|
+| Alle stations | 186 | 128 (69 %) | 139 (75 %) | 145 (78 %) | 19 (10 %) | 12 (6 %) |
+| Vlissingen (kust) | 59 | 41 (69 %) | 40 (68 %) | 41 (69 %) | 5 (8 %) | 4 (7 %) |
+| De Bilt (midden) | 66 | 45 (68 %) | 54 (82 %) | 54 (82 %) | 8 (12 %) | 2 (3 %) |
+| Maastricht (zuidoost) | 61 | 42 (69 %) | 45 (74 %) | 50 (82 %) | 6 (10 %) | 6 (10 %) |
+| Gemeten bewolkt | 145 | 116 (80 %) | 127 (88 %) | 145 (100 %) | 16 (11 %) | 9 (6 %) |
+| Gemeten niet bewolkt | 41 | 12 (29 %) | 12 (29 %) | 0 (0 %) | 3 (7 %) | 3 (7 %) |
+
+- Verschil ECMWF − HARMONIE: +5,9 procentpunt (95%-interval −7,4 tot +20,2).
+- Dagicoon goed (dagen zonder regenicoon): HARMONIE 22 van 26 (85 %), ECMWF 21 van 26 (81 %).
+
+| Dag | Vlissingen | De Bilt | Maastricht |
+|---|---|---|---|
+| 30-12 | bewolkt; uren goed H 0, E 0 van 0; dag H regen ✗, E regen ✗ | bewolkt; uren goed H 0, E 0 van 0; dag H regen ✗, E regen ✗ | bewolkt; uren goed H 1, E 1 van 1; dag H regen ✗, E regen ✗ |
+| 29-12 | bewolkt; uren goed H 3, E 3 van 5; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 5, E 5 van 5; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 1, E 1 van 1; dag H regen ✗, E regen ✗ |
+| 28-12 | half bewolkt; uren goed H 5, E 1 van 7; dag H bewolkt ✗, E dunne bewolking ✗ | bewolkt; uren goed H 2, E 2 van 6; dag H bewolkt ✓, E half bewolkt ✗ | bewolkt; uren goed H 3, E 0 van 3; dag H regen ✗, E regen ✗ |
+| 27-12 | half bewolkt; uren goed H 3, E 3 van 8; dag H bewolkt ✗, E bewolkt ✗ | half bewolkt; uren goed H 5, E 3 van 8; dag H half bewolkt ✓, E dunne bewolking ✗ | bewolkt; uren goed H 2, E 4 van 8; dag H half bewolkt ✗, E half bewolkt ✗ |
+| 26-12 | bewolkt; uren goed H 8, E 6 van 8; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 8, E 7 van 8; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 8, E 8 van 8; dag H bewolkt ✓, E bewolkt ✓ |
+| 25-12 | bewolkt; uren goed H 4, E 5 van 5; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 7, E 7 van 7; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 4, E 4 van 4; dag H bewolkt ✓, E bewolkt ✓ |
 | 24-12 | bewolkt; uren goed H 5, E 5 van 7; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 3, E 4 van 6; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 7, E 7 van 8; dag H bewolkt ✓, E bewolkt ✓ |
 | 23-12 | bewolkt; uren goed H 6, E 6 van 7; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 8, E 8 van 8; dag H bewolkt ✓, E bewolkt ✓ | bewolkt; uren goed H 4, E 5 van 6; dag H bewolkt ✓, E bewolkt ✓ |
 | 22-12 | bewolkt; uren goed H 1, E 1 van 1; dag H regen ✗, E regen ✗ | bewolkt; uren goed H 3, E 7 van 7; dag H half bewolkt ✗, E bewolkt ✓ | bewolkt; uren goed H 3, E 7 van 8; dag H bewolkt ✓, E bewolkt ✓ |
