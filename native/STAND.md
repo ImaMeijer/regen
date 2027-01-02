@@ -2,13 +2,13 @@
 
 ## Waar we zijn
 
-2 januari 2027 · Fase 0, stap 3 is begonnen. De webtests slagen. Zodra Xcode is geïnstalleerd, maakt Ima het project Regen in de map `native/`. Maak geen nieuwe Git-repo aan.
+2 januari 2027 · Fase 0, stap 3 afgerond. Het eerste scherm is gemaakt. De iOS-simulator is nog in installatie.
 
 - De kopie met versie 72 had geen Git-geschiedenis. In de nieuwe map `regen-ios` staat de volledige repo op `main`. De eerste `git pull --rebase` bevestigde dat `098182c` de laatste wijziging was.
 - De GitHub-aanmelding werkt. Gebruik op deze Mac zo nodig `git -c credential.helper=manager push origin main` met de Git-versie uit Codex.
-- Stap 1. Bij de eerste controle ontbraken Xcode en de hulpmiddelen van Apple. Daardoor werken `xcodebuild`, `swift` en de standaardversies van Git en Python nog niet. Met Git 2.56.0 en Python 3.12.16 uit Codex lukt de voorbereiding wel.
+- Stap 1. Xcode 26.5 en Swift 6.3.2 werken op de Mac. De iOS-onderdelen werden bij de eerste controle van het project nog gedownload.
 - Stap 2. Alle 132 zelftests van versie 73 zijn op de Mac twee keer geslaagd met `bash .github/scripts/zelftest.sh`, Python 3.12.16 en een tijdelijke Chrome Headless Shell 159.0.8154.112. De web-app is ongewijzigd. Voor fase 1 is nog een vaste installatie van Chrome nodig.
-- Stappen 3 en 6 voorbereid. `Proef.xcconfig` bevat de instellingen voor de proefapp. Als eerste versienummer is 0.1 gekozen binnen de reeks 0.x uit het plan. `Lokaal.voorbeeld.xcconfig` is leeg op de plek van de Team ID. De instellingen zijn nog niet gekoppeld of in Xcode getest.
+- Stap 3. Ima heeft het project gemaakt. Open voortaan `native/Regen.xcodeproj`. Zowel Debug als Release gebruikt `Proef.xcconfig`. Naam, kenmerk, iOS 17.0, alleen iPhone, alleen staand en Nederlands zijn nagekeken met Xcode. De Swift-code van het eerste scherm is gecontroleerd. De naam en het versienummer komen uit de app. Voor de eerste versie is 0.1 gekozen binnen de reeks 0.x.
 - Stap 7 is vóór de eerste start van Xcode gedaan. Git negeert de lokale instellingen, bouwmappen en `Lokaal.xcconfig`. Met `git check-ignore` gecontroleerd dat het project, het voorbeeld en de Swift-code wel meekunnen.
 - Stap 9 is op GitHub gecontroleerd. De aanpassing van `publiceren.yml` zelf startte [Zelftests en publiceren](https://github.com/ImaMeijer/regen/actions/runs/53327359069) nog één keer. De webtests, de tests van de server en het publiceren slaagden. De volgende push (`f50d263`, alleen `native/STAND.md`) startte geen enkele taak.
 - Stap 10 is meteen gedaan om elke volgende stap hier te kunnen bijhouden.
@@ -27,7 +27,7 @@ Geen open ontwerpkeuzes in deze fase.
 
 ## Nog te doen in deze fase
 
-- [ ] 3. Controleer Xcode en Swift na installatie. Zet het door Ima gemaakte project op `native/Regen.xcodeproj`. Koppel `Proef.xcconfig` aan de app voor Debug en Release. Controleer Nederlands, de naam, het kenmerk en het versienummer. Toon naam en versie op het eerste scherm.
+- [ ] Bouw en bekijk de app op de Mac zodra iOS klaar is. Controleer ook de tests van het beginscherm.
 - [ ] 4. Neem de locatievraag en de verklaring over versleuteling over. Maak het proeficoon en het blauwe opstartscherm.
 - [ ] 5. Maak RegenKern met één proeftest, voeg het toe in Xcode en draai de test op de Mac.
 - [ ] 6. Zet de Team ID uit het nieuwe Xcode-project alleen in `native/Lokaal.xcconfig`. Controleer vóór de eerste commit van het project ook de testonderdelen.
