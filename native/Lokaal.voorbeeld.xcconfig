@@ -1,0 +1,3 @@
+// Bewaar een kopie in deze map als Lokaal.xcconfig.
+// Vul de Team ID alleen in die kopie in als je op een eigen iPhone wilt testen.
+DEVELOPMENT_TEAM =

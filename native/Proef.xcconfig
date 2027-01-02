@@ -1,0 +1,16 @@
+// Alleen voor de proefapp. Het eigen kenmerk houdt de winkelapp op de iPhone intact.
+PRODUCT_BUNDLE_IDENTIFIER = nl.regenapp.proef
+INFOPLIST_KEY_CFBundleDisplayName = Regen proef
+MARKETING_VERSION = 0.1
+CURRENT_PROJECT_VERSION = 1
+
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait
+
+// De simulator en GitHub kunnen zonder lokaal ontwikkelteam bouwen.
+#include? "Lokaal.xcconfig"
