@@ -1,0 +1,37 @@
+# Stand van de iPhone-app
+
+## Waar we zijn
+
+2 januari 2027 · Fase 0, stap 1 afgerond. De volgende stap is de web-app op de Mac testen.
+
+- De kopie met versie 72 had geen Git-geschiedenis. In de nieuwe map `regen-ios` staat de volledige repo op `main`. Bij de start was de repo na `git pull --rebase` bij op `098182c`.
+- Xcode en de hulpmiddelen van Apple ontbreken. Daardoor werken `xcodebuild`, `swift` en de standaardversies van Git en Python nog niet. Met Git 2.56.0 en Python 3.12.16 uit Codex lukt de voorbereiding wel. Chrome is nog niet geïnstalleerd.
+- Stap 10 is meteen gedaan om elke volgende stap hier te kunnen bijhouden.
+
+## Web-app gevolgd tot en met versie
+
+Versie 73 (`APP_VERSION` in `app.js`, wijziging `1749f5c`) is het uitgangspunt. De rekenregels komen in fase 1.
+
+## Besluiten van Ima
+
+Nog geen aparte besluiten over de keuzes in hoofdstuk 10. Voor fase 0 gelden voorlopig de voorstellen K1, K2 en K7 uit het bouwplan. Vanaf iOS 17.0, “Regen proef” (`nl.regenapp.proef`) naast de winkelapp, Team ID alleen lokaal.
+
+## Vragen voor Ima
+
+Geen open ontwerpkeuzes in deze fase.
+
+## Nog te doen in deze fase
+
+- [ ] 2. Draai de zelftests van de web-app in Chrome.
+- [ ] 3. Controleer Xcode en Swift na installatie. Maak samen met Ima het project Regen aan en stel de proefapp in. Toon de naam en het versienummer.
+- [ ] 4. Neem de locatievraag en de verklaring over versleuteling over. Maak het proeficoon en het blauwe opstartscherm.
+- [ ] 5. Maak RegenKern met één proeftest, voeg het toe in Xcode en draai de test op de Mac.
+- [ ] 6. Houd de Team ID buiten Git en voeg een leeg voorbeeld toe.
+- [ ] 7. Sluit lokale Xcode-bestanden en bouwmappen uit van Git.
+- [ ] 8. Laat GitHub de test en de bouw voor de simulator uitvoeren.
+- [ ] 9. Sluit wijzigingen aan alleen de proefapp uit van het publiceren van de website.
+- [ ] Controleer de automatische tests op GitHub en laat Ima beide apps op de iPhone naast elkaar bekijken.
+
+## Tests die zijn overgezet, later komen of vervallen
+
+Nog geen tests ingedeeld. In fase 1 krijgt elke zelftest uit `tests.js` een plek op een van de drie lijsten.
