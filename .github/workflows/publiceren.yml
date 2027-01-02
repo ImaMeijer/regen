@@ -6,6 +6,7 @@ name: Zelftests en publiceren
 on:
   push:
     branches: ['**']
+    paths-ignore: ['native/**', '.github/workflows/native.yml']
   workflow_dispatch:
 
 permissions:

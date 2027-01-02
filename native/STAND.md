@@ -7,6 +7,7 @@
 - De kopie met versie 72 had geen Git-geschiedenis. In de nieuwe map `regen-ios` staat de volledige repo op `main`. De eerste `git pull --rebase` bevestigde dat `098182c` de laatste wijziging was.
 - Xcode en de hulpmiddelen van Apple ontbreken. Daardoor werken `xcodebuild`, `swift` en de standaardversies van Git en Python nog niet. Met Git 2.56.0 en Python 3.12.16 uit Codex lukt de voorbereiding wel. Chrome is nog niet geïnstalleerd.
 - Stap 7 is vóór de eerste start van Xcode gedaan. Git negeert de lokale instellingen, bouwmappen en `Lokaal.xcconfig`. Met `git check-ignore` gecontroleerd dat het project, het voorbeeld en de Swift-code wel meekunnen.
+- Stap 9 is vóór de eerste push voorbereid en lokaal gecontroleerd. De push die `publiceren.yml` zelf wijzigt kan de site nog één keer publiceren. Controleer daarna op GitHub dat een wijziging in alleen `native/` de website ongemoeid laat.
 - Stap 10 is meteen gedaan om elke volgende stap hier te kunnen bijhouden.
 
 ## Web-app gevolgd tot en met versie
@@ -29,7 +30,7 @@ Geen open ontwerpkeuzes in deze fase.
 - [ ] 5. Maak RegenKern met één proeftest, voeg het toe in Xcode en draai de test op de Mac.
 - [ ] 6. Houd de Team ID buiten Git en voeg een leeg voorbeeld toe.
 - [ ] 8. Laat GitHub de test en de bouw voor de simulator uitvoeren.
-- [ ] 9. Sluit wijzigingen aan alleen de proefapp uit van het publiceren van de website.
+- [ ] 9. Controleer bij de eerste push met alleen wijzigingen in `native/` dat ‘Zelftests en publiceren’ uitblijft.
 - [ ] Meld Git op deze Mac aan bij GitHub. Ophalen lukt, terugsturen nog niet.
 - [ ] Controleer de automatische tests op GitHub en laat Ima beide apps op de iPhone naast elkaar bekijken.
 
