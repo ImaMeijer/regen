@@ -1,0 +1,34 @@
+{
+  "fill": {
+    "solid": "srgb:0.03922,0.07843,0.14902,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Regen proef",
+      "layers": [
+        {
+          "image-name": "Proef.svg",
+          "name": "Proef",
+          "glass": false
+        },
+        {
+          "image-name": "Regen.png",
+          "name": "Regen",
+          "glass": false
+        }
+      ],
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
